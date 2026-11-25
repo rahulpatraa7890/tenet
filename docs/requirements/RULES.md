@@ -93,7 +93,7 @@ Use the pattern named here for the situation named here. Do not add a pattern th
 | R-CODE-3 | No mutable static state. No singletons by `static`. |
 | R-CODE-4 | Every async method takes a `CancellationToken` and passes it on. No `.Result`, `.Wait()` or `async void`. |
 | R-CODE-5 | No `null` returns for collections (return empty). No magic strings or numbers: tool names, event kinds, statuses and exit codes are constants or enums defined once in `Tenet.Core`. |
-| R-CODE-6 | No `catch (Exception)` that swallows. The only top-level catch-all is in `Tenet.Cli` and in the hook entry point, where it logs and applies the fail-open / fail-closed table (SPEC.md §4). |
+| R-CODE-6 | No `catch (Exception)` that swallows. The only top-level catch-all is in `Tenet.Cli` and in the hook entry point, where it logs and applies the fail-open / fail-closed table (SPEC.md §4). One named exception (owner, 2026-11-25): the logger catches any failure of its own while producing or writing a log line and drops that line (SPEC.md §5.9). |
 | R-CODE-7 | No commented-out code, no `TODO` without a PLAN.md task id, no dead code, no speculative parameters or options (YAGNI). |
 | R-CODE-8 | Names say what a thing is in the domain language of ARCHITECTURE.md (session, event, AI edit, correction, cluster, rule candidate, rule, violation, handoff). Do not invent synonyms. |
 | R-CODE-9 | Public types and interface members have a one-line XML doc comment. Other comments explain *why*, never *what*. |

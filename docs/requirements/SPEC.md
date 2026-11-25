@@ -330,8 +330,12 @@ rules:
 - A file also rolls when it reaches 1 MiB (1,048,576 bytes; the next part gets a numbered suffix). At most 7 files are kept; older ones are deleted.
 - Minimum level: Information. Line format: `<timestamp> [<LVL>] <message>`, the timestamp in UTC, ISO 8601 (the "O" format), taken from `IClock`.
 - Every message is redacted (§8) before it reaches the file: Tenet's logger hands the sink only `Redacted<string>`.
-- Logging never breaks the caller: a failure to write a log line is swallowed.
-- Implementation: Microsoft.Extensions.Logging with the Serilog file sink (TECH_STACK), wired only in `Tenet.Cli`.
+- Logging never breaks the caller: any failure while producing or writing a log line (including an exception whose text cannot be produced) is caught inside the logger and that line is dropped (RULES R-CODE-6 names this exception). Only the levels Information to Critical are written.
+- **Links are refused:** if `.tenet`, `.tenet/logs` or any `tenet-*.log` is a symbolic link, junction or other reparse point, Tenet writes no log and deletes no file (fail open), because a link in a repository could otherwise redirect writes and old-log deletion outside it (found in the T1.14 review).
+- Line breaks (``, `
+`) in a message are escaped so text from a repository cannot forge log lines; the exception block keeps its line breaks.
+- The date in the file name is the local date (Serilog's rolling); the timestamps inside are UTC. A file may pass 1 MiB by the one line that reaches the limit.
+- Implementation: Microsoft.Extensions.Logging with Tenet's own redacting `ILoggerProvider` and the Serilog file sink (TECH_STACK), wired only in `Tenet.Cli`. Only the sink adapter uses the `Serilog` namespace (architecture test).
 
 ---
 
