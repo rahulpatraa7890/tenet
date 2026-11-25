@@ -1,0 +1,19 @@
+# SHA-256 of the pinned ast-grep release (tools/ast-grep/VERSION) — R-DEP-3.
+# Source: https://github.com/ast-grep/ast-grep/releases/tag/0.51.3 ; archive hashes equal GitHub's published digests.
+# Format: <rid> <archive|binary> <file name> <sha256>
+win-x64 archive app-x86_64-pc-windows-msvc.zip 1f27ff60ee033bdfe5d7ea781a869e410b2d882d6c84a6afea8280fc4bbf0716
+win-x64 binary ast-grep.exe 3b416132a62c85793d655b5967cdb724b91148ef707140ebe1074b2233e53399
+win-arm64 archive app-aarch64-pc-windows-msvc.zip 6a0f389cd8bbf15ff29231fedf728c08e1be414ffc88389d03732415c4110c5e
+win-arm64 binary ast-grep.exe cee3af753d2ef6cef3fa58efada6f2f1c315a30add28d21f8a3ff66ba93128aa
+osx-arm64 archive app-aarch64-apple-darwin.zip 7954eab1e2803d1485f263377be7f359db6d3915312b5d773cd575eb009330b1
+osx-arm64 binary ast-grep 692f48460b123f3abb00e86f85dcbf72ce963d91bd66e8e0372a2f6bf7089c60
+osx-x64 archive app-x86_64-apple-darwin.zip af04ed50179e51316a0139b8bb39502a3841d6c8e9fd9a4bac40987a8c7c3acd
+osx-x64 binary ast-grep c1b27353b20ecddab8c7b980687e24eb37a89488117707725f8c377fe83396a5
+linux-x64 archive app-x86_64-unknown-linux-gnu.zip 22803eb0c5bf83164fb7fd76d4721d355ecf0c8466ef47342c1ec7d80897ca47
+linux-x64 binary ast-grep 9abc33cdb0e75c909bead3cefb94deccb1e4d71751392ff5f5bff7d1d09d6861
+linux-arm64 archive app-aarch64-unknown-linux-gnu.zip 5b44fd68e78744934b359b07badce347d4197ed50b341d50f1f99d056ecedb08
+linux-arm64 binary ast-grep 9993c283496aff4e1bddebb7daad08d2536ca333fee9ba3a506357d1fa89cab4
+linux-musl-x64 archive app-x86_64-unknown-linux-musl.zip eb8eb81d91cc7a90284068bc69ed0c2427174ba6d3ac60139cf4018d7641e6c6
+linux-musl-x64 binary ast-grep b4947853aaf480f3b35852059c1aa1627bdf3c3ec06ed7d16eea992912ea3f1f
+linux-musl-arm64 archive app-aarch64-unknown-linux-musl.zip 9398d5c057aa9638a67f9fbe75ebe2c68ebce7bce90e65db288e9b11ba6a7b59
+linux-musl-arm64 binary ast-grep 9debd5d8616b0b3990131e67a0dfe81deeb3310d054e176c00a7a6b8e924c4e2

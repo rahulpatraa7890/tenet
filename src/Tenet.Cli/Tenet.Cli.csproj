@@ -24,4 +24,6 @@
     <ProjectReference Include="../../src/Tenet.Hooks/Tenet.Hooks.csproj" />
   </ItemGroup>
 
+  <Import Project="../../tools/ast-grep/AstGrep.targets" />
+
 </Project>

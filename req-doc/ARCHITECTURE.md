@@ -249,7 +249,7 @@ tenet/
 │   ├── Tenet.Hooks.Tests/
 │   ├── Tenet.Cli.Tests/
 │   └── fixtures/                # sample transcripts + sample repos
-├── tools/ast-grep/              # pinned ast-grep binaries per OS + VERSION file
+├── tools/ast-grep/              # VERSION, CHECKSUMS and AstGrep.targets; the build fetches the official binary per RID into tools/ast-grep/<rid>/ (git-ignored) and fails on a checksum mismatch
 ├── .github/workflows/           # build, test, AOT publish per OS, sign and package
 └── docs/
 ```

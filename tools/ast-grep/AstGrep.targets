@@ -1,0 +1,72 @@
+<Project>
+  <!--
+    R-DEP-3: the bundled ast-grep comes only from its official release, at the version in VERSION, and its bytes must
+    equal the SHA-256 committed in CHECKSUMS. Before every build of a project that imports this file:
+      1. if the binary for the RID being built is missing, download the official archive, check the archive's
+         SHA-256, and unpack it into tools/ast-grep/<rid>/ (git-ignored);
+      2. always check the binary's SHA-256. A mismatch fails the build.
+    Uses only built-in MSBuild tasks. The RID is $(RuntimeIdentifier) when publishing for one, else the build machine's.
+  -->
+  <PropertyGroup>
+    <_AstGrepToolsDir>$(MSBuildThisFileDirectory)</_AstGrepToolsDir>
+    <AstGrepRid Condition="'$(AstGrepRid)' == '' and '$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</AstGrepRid>
+    <AstGrepRid Condition="'$(AstGrepRid)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</AstGrepRid>
+    <_AstGrepReleaseBase>https://github.com/ast-grep/ast-grep/releases/download</_AstGrepReleaseBase>
+  </PropertyGroup>
+
+  <Target Name="VerifyAstGrep" BeforeTargets="Build">
+    <ReadLinesFromFile File="$(_AstGrepToolsDir)VERSION">
+      <Output TaskParameter="Lines" PropertyName="_AstGrepVersion" />
+    </ReadLinesFromFile>
+    <ReadLinesFromFile File="$(_AstGrepToolsDir)CHECKSUMS">
+      <Output TaskParameter="Lines" ItemName="_AstGrepChecksumLine" />
+    </ReadLinesFromFile>
+
+    <ItemGroup>
+      <_AstGrepArchiveLine Include="@(_AstGrepChecksumLine)" Condition="$([System.String]::Copy('%(Identity)').StartsWith('$(AstGrepRid) archive '))" />
+      <_AstGrepBinaryLine Include="@(_AstGrepChecksumLine)" Condition="$([System.String]::Copy('%(Identity)').StartsWith('$(AstGrepRid) binary '))" />
+    </ItemGroup>
+
+    <Error Code="TENETAG01" Condition="'@(_AstGrepArchiveLine)' == '' or '@(_AstGrepBinaryLine)' == ''"
+           Text="tools/ast-grep/CHECKSUMS has no archive and binary entry for RID '$(AstGrepRid)'." />
+
+    <!-- Item lists cannot be used inside property functions in a target, so copy each line to a property first. -->
+    <PropertyGroup>
+      <_AstGrepArchiveLineText>@(_AstGrepArchiveLine)</_AstGrepArchiveLineText>
+      <_AstGrepBinaryLineText>@(_AstGrepBinaryLine)</_AstGrepBinaryLineText>
+    </PropertyGroup>
+    <PropertyGroup>
+      <_AstGrepArchiveName>$(_AstGrepArchiveLineText.Split(' ')[2])</_AstGrepArchiveName>
+      <_AstGrepArchiveHash>$(_AstGrepArchiveLineText.Split(' ')[3].ToLowerInvariant())</_AstGrepArchiveHash>
+      <_AstGrepBinaryName>$(_AstGrepBinaryLineText.Split(' ')[2])</_AstGrepBinaryName>
+      <_AstGrepBinaryHash>$(_AstGrepBinaryLineText.Split(' ')[3].ToLowerInvariant())</_AstGrepBinaryHash>
+      <_AstGrepRidDir>$(_AstGrepToolsDir)$(AstGrepRid)</_AstGrepRidDir>
+      <AstGrepBinaryPath>$(_AstGrepRidDir)/$(_AstGrepBinaryName)</AstGrepBinaryPath>
+      <_AstGrepDownloadDir>$(_AstGrepToolsDir).download</_AstGrepDownloadDir>
+      <_AstGrepArchivePath>$(_AstGrepDownloadDir)/$(_AstGrepArchiveName)</_AstGrepArchivePath>
+    </PropertyGroup>
+
+    <!-- 1. Fetch from the official release when the binary is missing; the archive is checked before it is unpacked. -->
+    <DownloadFile Condition="!Exists('$(AstGrepBinaryPath)')"
+                  SourceUrl="$(_AstGrepReleaseBase)/$(_AstGrepVersion)/$(_AstGrepArchiveName)"
+                  DestinationFolder="$(_AstGrepDownloadDir)" Retries="2" />
+    <GetFileHash Condition="!Exists('$(AstGrepBinaryPath)')" Files="$(_AstGrepArchivePath)" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_AstGrepActualArchiveHash" />
+    </GetFileHash>
+    <Delete Condition="!Exists('$(AstGrepBinaryPath)') and '$(_AstGrepActualArchiveHash.ToLowerInvariant())' != '$(_AstGrepArchiveHash)'"
+            Files="$(_AstGrepArchivePath)" />
+    <Error Code="TENETAG02" Condition="!Exists('$(AstGrepBinaryPath)') and '$(_AstGrepActualArchiveHash.ToLowerInvariant())' != '$(_AstGrepArchiveHash)'"
+           Text="ast-grep archive $(_AstGrepArchiveName) has SHA-256 $(_AstGrepActualArchiveHash), expected $(_AstGrepArchiveHash) (tools/ast-grep/CHECKSUMS). It was deleted; nothing was unpacked." />
+    <Unzip Condition="!Exists('$(AstGrepBinaryPath)')" SourceFiles="$(_AstGrepArchivePath)"
+           DestinationFolder="$(_AstGrepRidDir)" Include="$(_AstGrepBinaryName)" />
+    <!-- Unzip does not keep the Unix execute bit. -->
+    <Exec Condition="'$(OS)' != 'Windows_NT'" Command="chmod +x &quot;$(AstGrepBinaryPath)&quot;" />
+
+    <!-- 2. Always: the binary's bytes must equal the committed checksum. -->
+    <GetFileHash Files="$(AstGrepBinaryPath)" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_AstGrepActualBinaryHash" />
+    </GetFileHash>
+    <Error Code="TENETAG03" Condition="'$(_AstGrepActualBinaryHash.ToLowerInvariant())' != '$(_AstGrepBinaryHash)'"
+           Text="ast-grep binary $(AstGrepBinaryPath) has SHA-256 $(_AstGrepActualBinaryHash), expected $(_AstGrepBinaryHash) (tools/ast-grep/CHECKSUMS). Delete the file to download the official one again." />
+  </Target>
+</Project>
