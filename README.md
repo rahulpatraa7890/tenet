@@ -31,6 +31,7 @@ pinned [ast-grep](https://ast-grep.github.io/) binary beside it.
 | [`tests/`](tests) | One test project per product project, shared helpers and redacted fixtures |
 | [`tools/ast-grep/`](tools/ast-grep) | The pinned ast-grep version and checksums; the build fetches and verifies the binary |
 | [`docs/requirements/`](docs/requirements) | The binding documents: requirements, architecture, tech stack, spec, rules, plan |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | Decision log: every owner decision and major change, newest first |
 | [`docs/spikes/`](docs/spikes) | Phase 0 findings |
 | [`docs/proposals/`](docs/proposals) | Design proposals and their approval status |
 | [`docs/research/`](docs/research) | Background research |

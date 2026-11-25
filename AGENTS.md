@@ -17,6 +17,7 @@ Read these, in this order, at the start of every session. Do not write code befo
 | 5 | `docs/requirements/RULES.md` | Binding engineering rules: architecture, SOLID, design patterns, AOT, tests, security |
 | 6 | `docs/requirements/PLAN.md` | The ordered task list; what to do next |
 | 7 | `docs/requirements/SKILLS.md` | Index of the step-by-step playbooks (S-1 … S-11). Each one is a Claude Code skill in `.claude/skills/<name>/SKILL.md`; in other tools, open that file and follow it |
+| 8 | `docs/DECISIONS.md` | Every owner decision and major change so far, newest first; what is still waiting for the owner |
 
 **If documents disagree:** do not pick one. Stop and report it (SKILLS.md S-11). Until the owner answers, scope follows REQUIREMENTS.md and behaviour follows SPEC.md.
 

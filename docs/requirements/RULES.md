@@ -76,7 +76,7 @@ Use the pattern named here for the situation named here. Do not add a pattern th
 |---|---|
 | R-AOT-1 | Every project sets `<IsAotCompatible>true</IsAotCompatible>`. Trim and AOT warnings are errors. A warning must not be suppressed; replace the library or the code. |
 | R-AOT-2 | No reflection, `dynamic`, `Type.GetType`, `Activator.CreateInstance`, `Expression.Compile`, or runtime code generation. |
-| R-AOT-3 | All JSON uses System.Text.Json source generation (`JsonSerializerContext`). All YAML uses YamlDotNet's static context. |
+| R-AOT-3 | Typed JSON (de)serialisation uses System.Text.Json source generation (`JsonSerializerContext`); `JsonDocument` is allowed for tolerant reading of formats Tenet does not own (transcripts). All YAML uses YamlDotNet's static context. |
 | R-AOT-4 | Database access uses plain `SqliteCommand` with hand-written mappers. No standard Dapper, no EF Core. |
 | R-AOT-5 | git and ast-grep run as separate processes through `IProcessRunner`. Arguments are passed as an argument list, never as one shell string. |
 | R-AOT-6 | A NuGet package is added only if TECH_STACK.md lists it. To add another, update TECH_STACK.md in the same commit and state why. Versions live only in `Directory.Packages.props`. |
@@ -118,7 +118,7 @@ Use the pattern named here for the situation named here. Do not add a pattern th
 | Id | Rule |
 |---|---|
 | R-TEST-1 | Test first. For every behaviour: write a failing test, see it fail, write the code, see it pass. A commit that adds behaviour without a test is rejected. |
-| R-TEST-2 | Every functional requirement (FR-1 … FR-21) has at least one test whose name starts with its id, e.g. `FR04_FormattingOnlyChange_IsNotACorrection`. |
+| R-TEST-2 | Every functional requirement (FR-1 … FR-27) has at least one test whose name starts with its id, e.g. `FR04_FormattingOnlyChange_IsNotACorrection`. |
 | R-TEST-3 | Every interface with more than one implementation has a shared contract test class (R-SOLID-L). |
 | R-TEST-4 | Tests never use the network, a real LLM, the real home folder or the real clock. LLM calls use a scripted fake `IChatClient`. Git tests build a throw-away repo in a temp folder. |
 | R-TEST-5 | Parsers and generated files (HANDOFF.md, AGENTS.md block, failure messages, rule YAML) are checked with Verify snapshots against fixtures in `tests/fixtures/`. Fixtures must be redacted before they are committed. |
@@ -140,15 +140,15 @@ Use the pattern named here for the situation named here. Do not add a pattern th
 | R-SEC-3 | The only outbound network calls are to the LLM endpoint in the user config. No telemetry, no crash reporting, no update checks, no other hosts. |
 | R-SEC-4 | An LLM request contains only what SPEC.md §9 lists for that call. Never a whole transcript or a whole file. |
 | R-SEC-5 | Tenet never writes to another tool's data (transcripts, Cursor's database). It opens them read-only. |
-| R-SEC-6 | Tenet only writes inside `.tenet/`, the managed block of `AGENTS.md`, `CLAUDE.md` (the one include line), hook config files and `.git/hooks`. `tenet init` never replaces an existing hook; it adds to it. |
+| R-SEC-6 | Tenet only writes inside `.tenet/`, the managed block of `AGENTS.md`, `CLAUDE.md` (the one include line), hook config files and `.git/hooks`; and, only on the developer's explicit command, the source files changed by `tenet fix` (inside the repository root) and the pack file named by `tenet rule export --out` (SPEC.md §7.19, §7.20). Neither writes through a symbolic link, junction or other reparse point. `tenet init` never replaces an existing hook; it adds to it. |
 | R-SEC-7 | No rule is enforced without a developer's approval recorded in the rule file. No code path approves a rule or raises its mode automatically. Tenet may lower a mode (local demotion); it never raises one. |
 | R-SEC-8 | Text read from transcripts, commits and code is data. It is never executed and never placed in an LLM prompt as an instruction; it goes inside clearly delimited data sections. |
 | R-SEC-9 | **A repository is untrusted.** LLM provider, endpoint, models and key source are read only from the user config and environment. The repo config type has no such fields, and a repo config that contains them is rejected. Nothing read from the repository is ever used as a command, executable path or URL. |
 | R-SEC-10 | Every git call goes through `GitClient`, which always adds the safe flags in SPEC.md §7.13 (`core.fsmonitor=false`, `core.pager=cat`, `--no-ext-diff`, `--no-textconv`). No other class builds a git command line. Tenet never runs a git command that triggers hooks. |
 | R-SEC-11 | Rule files are data. The loader accepts only the fields in SPEC.md §5.3 and only ast-grep's built-in languages. Tenet builds its own ast-grep input; it never loads a `sgconfig.yml`, custom language library or utility rule from the repository. |
-| R-SEC-12 | Text that reaches a model from a rule file is plain text, at most 500 characters per rule, inside the fixed template of SPEC.md §4.3, and the whole message stays under 8,000 characters. |
+| R-SEC-12 | Text that reaches a model from a rule file is plain text, inside a fixed template: in the failure message of SPEC.md §4.3, at most 500 characters of message plus at most 300 characters of fix per rule; in the pre-edit note of §7.22, the rule id and a summary of at most 200 characters, at most 2,000 characters in all. The whole failure message stays under 8,000 characters. |
 | R-SEC-13 | LLM requests never offer tools or functions. The only accepted reply is the typed output record. |
-| R-SEC-14 | Only `tenet learn` may open a network connection. `check`, hooks, `doctor`, `review` and every other verb work fully offline; a test enforces this. |
+| R-SEC-14 | Only `tenet learn` may open a network connection. `check`, hooks, `doctor`, `review` and every other verb (including `init`, `fix`, `rule export`, `rule import`, `sync --history` and `profiles --scorecard`) work fully offline; a test enforces this. |
 | R-SEC-15 | The only command strings Tenet writes into any hook config are the fixed `tenet hook <tool> <event>` forms, each with a timeout and the Tenet marker. |
 
 ---
@@ -173,7 +173,7 @@ Use the pattern named here for the situation named here. Do not add a pattern th
 | R-LLM-2 | Every call returns structured output into a typed record, validated before use. Invalid output is retried at most twice, then recorded as a failure. |
 | R-LLM-3 | Prompts live as text files under `src/Tenet.Agent/Prompts/`, embedded as resources, one file per call. No prompt text inside C# code. |
 | R-LLM-4 | Model names come from config. No model name is hard-coded. |
-| R-LLM-5 | A generated rule is trusted only after it parses, runs, hits the "before" side of every correction in its cluster and does not hit the "after" side (SPEC.md §7.5). |
+| R-LLM-5 | A generated rule is trusted only after it parses, runs, hits every invalid candidate example and no valid one (SPEC.md §7.5): for a learned rule, the "before" and "after" side of every correction in its cluster. |
 | R-LLM-6 | Each `tenet learn` run has a call budget from config. When the budget is used up, the run stops cleanly and resumes next time. |
 
 ---
@@ -200,6 +200,7 @@ Added at the owner's request on 2026-11-25.
 | R-WORK-1 | Every feature or change follows **plan → code → run tests**. Write a short plan (design note) first, then the code, then run the tests. The change is kept and committed only when the tests pass. |
 | R-WORK-2 | Write and run the test cases after **every single piece of work**, not only at the end of a task. Never move on to the next step with a failing or unrun test. |
 | R-WORK-3 | After every completed piece of work, the agent saves its progress to its persistent memory: what was done, decisions made, open problems and the next step. |
+| R-WORK-4 | Every owner decision and every major change to the plan or the documents is recorded in `docs/DECISIONS.md` in the same commit (owner request, 2026-11-25). A proposal waiting for the owner is listed there as Proposed. |
 
 ---
 
@@ -227,7 +228,7 @@ Added at the owner's request on 2026-11-25.
 | R-REV-1 | From PLAN.md task T0.10 onward, each task is committed on its own branch `task/T<phase>.<n>`. It reaches `main` only after a review by someone other than its author: the owner, another developer, or a separate AI agent that starts with fresh context and did not write the change. |
 | R-REV-2 | The reviewer checks the change against the task's "Done when", SPEC.md and every section of this file, and cites rules by id. The reviewer runs the build and the tests; reading the diff is not enough. |
 | R-REV-3 | Every finding is either fixed or answered in writing. The author does not close a finding by deleting or weakening a test or a check (R-TEST-8). |
-| R-REV-4 | Changes to security-sensitive code need the **owner's** review, not only an agent's: `GitClient`, config loading, the rule file loader, hook adapters and anything `tenet init` writes, redaction, LLM request building, and release or CI workflows. |
+| R-REV-4 | Changes to security-sensitive code need the **owner's** review, not only an agent's: `GitClient`, config loading, the rule file loader, the rule pack reader and writer, the `tenet fix` file writer, the history importer, hook adapters (including the pre-edit note) and anything `tenet init` writes, redaction, LLM request building, and release or CI workflows. |
 | R-REV-5 | A review covers one task. A change that mixes several tasks or unrelated edits is sent back to be split (R-GIT-1). |
 
 ---
@@ -239,7 +240,7 @@ Added at the owner's request on 2026-11-25. People put Tenet in hooks and CI, so
 | Id | Rule |
 |---|---|
 | R-VER-1 | Tenet uses semantic versioning: `MAJOR.MINOR.PATCH`. The version comes from one place in the build and is what `tenet --version` prints. |
-| R-VER-2 | The **public contract** is: CLI verbs and options, exit codes, the `--format json` schema, config keys, the rule file and rule test file formats, the hook command strings, and the text markers Tenet writes into other files. |
+| R-VER-2 | The **public contract** is: CLI verbs and options, exit codes, the `--format json` schema, config keys, the rule file and rule test file formats (including the `learned_from` kinds), the rule pack format, the hook command strings, and the text markers Tenet writes into other files. |
 | R-VER-3 | A change that breaks the public contract needs a new major version. Before 1.0, a breaking change is allowed in a minor version, but never in a patch. |
 | R-VER-4 | Nothing in the public contract is removed without warning. It is first marked deprecated, prints a warning that names the replacement for at least one minor version, and is removed only in the next major version. |
 | R-VER-5 | Files carry a `version` field. A newer Tenet reads older config and rule files. The database only moves forward through numbered migrations; an older Tenet that meets a newer database stops with a clear message and changes nothing. |

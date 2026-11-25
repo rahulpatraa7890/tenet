@@ -21,6 +21,11 @@
 # R-REV-4: the rule file loader
 /src/Tenet.Checks/RuleFiles/      @rahulpatraa7890
 
+# R-REV-4: rule pack reader and writer, `tenet fix` file writer, history importer
+/src/Tenet.Checks/RulePacks/      @rahulpatraa7890
+/src/Tenet.Checks/Fixes/          @rahulpatraa7890
+/src/Tenet.Capture/History/       @rahulpatraa7890
+
 # R-REV-4: hook adapters and anything `tenet init` writes
 /src/Tenet.Hooks/                 @rahulpatraa7890
 /src/Tenet.Cli/Init/              @rahulpatraa7890

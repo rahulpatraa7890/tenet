@@ -45,6 +45,10 @@ This table is the single source of truth for scope. ARCHITECTURE.md and TECH_STA
 | MCP server | — | Yes |
 | Rule health | Per-rule false-alarm rate with automatic local demotion | Weekly review: conflicts with today's code, retire unused rules |
 | Local dashboard (`tenet ui`) | — | Yes |
+| Rule from words (`tenet learn --rule`), day-one rules from history (`tenet sync --history`) | Yes (owner, 2026-11-25) | — |
+| Auto-fix: a fix per rule, shown to the model; `tenet fix` on the developer's command | Yes (owner, 2026-11-25) | — |
+| Shared rule packs (`tenet rule export` / `import`) | Yes (owner, 2026-11-25) | — |
+| Model scorecard (`tenet profiles --scorecard`), pre-edit rule warnings | Yes (owner, 2026-11-25) | — |
 
 ## 4. Functional requirements (first version)
 
@@ -90,7 +94,7 @@ Requirement *n* below is cited as **FR-n** in SPEC.md, PLAN.md and test names. E
     - Every rule has a mode: `off`, `shadow` (recorded, shown to nobody), `warn` (shown to the model and the developer, never blocks) or `block` (also blocks the commit and fails CI).
     - A newly approved rule starts in `warn` (configurable). Only a developer promotes a rule (`tenet rule mode`); Tenet never does.
     - Tenet tracks each rule's false-alarm rate over a recent window. A rule above the limit, with enough samples, is demoted one step on that developer's machine and listed in `tenet review`, where the developer can share the demotion, fix the rule or clear it.
-18. **Rule tests.** On approval Tenet writes a test file for the rule from the corrections it was learned from (code it must match, code it must not). `tenet rule test` and CI run them. A rule cannot be saved while its tests fail.
+18. **Rule tests.** On approval Tenet writes a test file for the rule from its examples: the corrections it was learned from, the confirmed examples of a rule from words, or an imported rule's tests (code it must match, code it must not). `tenet rule test` and CI run them. A rule cannot be saved while its tests fail.
 19. **Untrusted repositories.** Everything in a repository is treated as data:
     - Repo config cannot set the LLM provider, endpoint, models, key source or any command.
     - Tenet's own git calls cannot be made to run code by the repository's git config.
@@ -99,6 +103,12 @@ Requirement *n* below is cited as **FR-n** in SPEC.md, PLAN.md and test names. E
     - Only `tenet learn` uses the network. No telemetry, no update check.
 20. **`tenet doctor`** checks the installation (git, ast-grep, configs, hooks, database, rule files, rule tests) and gives a fix hint for each problem. **`tenet uninstall`** removes everything `init` added to hook configs and git hooks, and leaves rule files in place.
 21. **Bypass guard.** An agent hook denies an AI agent's `git commit` or `git push` that skips hooks (`--no-verify`). A developer can bypass a blocking rule with a stated reason, which is recorded and counts against the rule's health. CI cannot be bypassed.
+22. **Rule from words.** `tenet learn --rule "<statement>"` turns a rule a developer states in words into a candidate: Tenet proposes code that breaks it and code that follows it, the developer confirms or edits those examples, and the candidate then goes through the same validation, backtest, conflict check and approval as a learned rule (FR-7, FR-8, FR-9). Nothing is enforced before approval.
+23. **Day-one rules from history.** `tenet sync --history` reads the Claude Code transcripts that already exist for the repository and the commits of the last `learning.history_days` days, so `tenet learn` finds corrections and can propose rules on the first day. `tenet init` offers to run it. The independence rule (FR-6) and approval (FR-9) apply unchanged.
+24. **Auto-fix.** A rule may carry a fix (an ast-grep rewrite). The fix is generated with the rule and validated: applied to every correction's "before" code, it must give that correction's "after" code (ignoring whitespace), which the rule no longer matches; for a rule from words or an imported rule, one of its valid examples. The failure message (FR-11) shows the fix. `tenet fix` applies fixes to the working tree only when a developer runs it; no hook ever changes a file.
+25. **Shared rule packs.** `tenet rule export` writes approved rules and their tests to one file; `tenet rule import` reads such a file into another repository. Imported rules are untrusted data (FR-19): they are loaded with the same checks as rule files and become candidates that need approval, validation and a passing conflict check in the receiving repository. Import makes no network connection and no LLM call. The rule file records where it was imported from.
+26. **Model scorecard.** `tenet profiles --scorecard` reports, for each model used in the repository, breaks per 100 AI edits, per rule and in total, shows each rate with its uncertainty, and says one model breaks rules less often only when both have enough AI edits and the difference is clear.
+27. **Pre-edit warnings.** Before an AI edit, the agent hook tells the model which rules in `warn` or `block` mode apply to the file it is about to edit, with each rule's one-line summary. The note never grants or denies permission; no check runs and nothing is blocked at that point.
 
 ## 5. Non-functional requirements
 
@@ -108,7 +118,7 @@ Requirement *n* below is cited as **FR-n** in SPEC.md, PLAN.md and test names. E
 | False alarms | **Per rule:** fewer than 1 in 10 reported violations are false alarms, over a 30-day window with at least 10 reported violations. A false alarm is a violation marked wrong, suppressed or bypassed (behaviour, not only explicit clicks) |
 | Security | A hostile repository cannot make Tenet run code, leak the API key, or redirect LLM traffic (FR-19). Release binaries, including the bundled ast-grep, are signed and published with checksums |
 | Network | Only `tenet learn` opens a network connection, and only to the LLM endpoint in the user config. No telemetry |
-| Privacy | Local by default. What is sent to the LLM, and nothing else: (a) the user message and the AI edit it refers to, to detect a chat correction; (b) correction diffs, to cluster and write a rule; (c) the rule plus the matched code snippet, to judge a borderline backtest hit. All of it is redacted first. Never whole transcripts or whole files. With Ollama nothing leaves the machine |
+| Privacy | Local by default. What is sent to the LLM, and nothing else: (a) the user message and the AI edit it refers to, to detect a chat correction; (b) correction diffs, to cluster and write a rule; (c) the rule plus the matched code snippet, to judge a borderline backtest hit; (d) a rule a developer states in words, with the examples the developer gives, to write examples and the check (FR-22). All of it is redacted first. Never whole transcripts or whole files. With Ollama nothing leaves the machine |
 | Platforms | Windows, macOS, Linux glibc and Linux musl (Alpine); Native AOT builds for x64 and arm64 |
 | Startup time | Hook command starts in < 100 ms (Native AOT); measured in CI on all three operating systems |
 | Reliability | If Tenet crashes, the AI tools keep working. See the table below |
@@ -129,20 +139,20 @@ Requirement *n* below is cited as **FR-n** in SPEC.md, PLAN.md and test names. E
 |---|---|---|
 | 0. Spike | 1 | .NET 10 solution scaffold; parse one Claude Code transcript; list its edits and the user's corrections. Prove the risky parts: Native AOT build with SQLite and YAML, calling ast-grep as a process, hook start under 100 ms, and whether a Cursor hook can return a failure message to the model |
 | 1. Capture + store | 3 | Hook-driven capture, SQLite store, redaction, git commit capture, user and repo config, hardened git calls, model resolution, `tenet init`, `doctor`, `uninstall`; first Native AOT build |
-| 2. Corrections | 3 | Silent corrections with the noise rules, chat corrections, clustering with the independence rule |
-| 3. Rules | 3 | Rule generation (ast-grep), validation, backtesting, rule tests, conflict check, CLI approval |
-| 4. Enforcement | 3 | Claude Code + Cursor hooks, pre-commit, CI Action, rule modes, rule health and demotion, changed-lines filtering, failure messages, feedback and suppression, bypass guard |
-| 5. Profiles + handoff | 1 | Violation counts and attribution, HANDOFF.md, AGENTS.md block |
+| 2. Corrections | 3.5 | Silent corrections with the noise rules, chat corrections, clustering with the independence rule, history import (`tenet sync --history`) |
+| 3. Rules | 4 | Rule generation (ast-grep), validation, backtesting, rule tests, conflict check, CLI approval, rule from words, fix generation, rule packs, day-one rules in `tenet init` |
+| 4. Enforcement | 3.5 | Claude Code + Cursor hooks, pre-commit, CI Action, rule modes, rule health and demotion, changed-lines filtering, failure messages, feedback and suppression, bypass guard, fixes in messages and `tenet fix`, pre-edit warnings |
+| 5. Profiles + handoff | 1 | Violation counts and attribution, HANDOFF.md, AGENTS.md block, model scorecard |
 | 6. Packaging + release | 2 | Per-OS builds (glibc and musl) with bundled ast-grep, signing and notarization, checksums, third-party notices, security policy, privacy page, winget, Homebrew, npm wrapper, CI recipes |
 | 7. Measured dogfood | 3 | Measure against the exit criteria below |
 
-About 19 weeks for one developer working with AI help. Weeks are estimates.
+About 21 weeks for one developer working with AI help, including about 2 weeks for the six features added on 2026-11-25 (FR-22 to FR-27) in Phases 2 to 4. Weeks are estimates.
 
 **Dogfood starts early.** From the end of Phase 2, Tenet runs on two of our own projects so real corrections pile up while Phases 3–6 are built. Phase 7 is the measured period.
 
 **Phase 7 exit criteria:**
 
-- At least 5 approved rules per project, each learned from real corrections.
+- At least 5 approved rules per project, each learned from real corrections (rules from words and imported rules do not count).
 - No rule in `block` mode with a false-alarm rate above 1 in 10 (rules with fewer than 10 reported violations are listed as "not enough data", not counted as passing).
 - Check speed target met.
 - No AI session blocked by a Tenet failure.

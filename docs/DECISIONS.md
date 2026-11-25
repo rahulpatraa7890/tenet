@@ -1,0 +1,81 @@
+# Decision log
+
+Every owner decision and every major change to Tenet's plan or documents, newest first. Updated in the same commit
+as the change it records (RULES.md R-WORK-4). "Recorded in" names the document that now holds the decision.
+
+Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
+owner's approval before merge.
+
+## Decided by the owner on 2026-11-25 ("merge docs and go"): P1–P24
+
+These were proposed on branch `docs/v1-features` and approved by the owner when it was merged into `main`. Nothing is Proposed now.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| P1 | The six new features below are v1, with requirements FR-22 to FR-27 and plan tasks in the phase where each can be built; the estimate grows from 19 to about 21 weeks (Phases 2, 3 and 4 longer) | REQUIREMENTS §3, §4, §6; SPEC; ARCHITECTURE; PLAN |
+| P2 | Redactor interface is `Redacted<string> Redact(string)` (a generic `Redact(T)` would need reflection, R-AOT-2); stores accept only records whose text fields are `Redacted<string>` | SPEC §6 |
+| P3 | Redaction kinds and the rest of the rules written down (the colon and env rules are already Decided): 14 named kinds plus `extra`; CLI flags and query strings always; a quoted value without its closing quote is redacted to the end of the line; a private key block without END is redacted to the end of the text; URL passwords up to 128 characters | SPEC §8 |
+| P4 | Residual risk: in code, an unquoted plain word of up to 15 letters after `password =` (e.g. `password = correcthorse`) is not redacted, so `token = refreshToken` stays readable | SPEC §8 |
+| P5 | Config limits: files at most 64 KiB and 32 nesting levels; value ranges for every number; `redaction.extra_patterns` at most 100 patterns of 1000 characters, linear-time engine, no zero-width match, repetition total at most 1000; a repo config that is a link is refused; the user config may be a link | SPEC §5.1, §5.2 |
+| P6 | `ISqliteConnectionFactory` is the database abstraction of R-ARCH-4. Hook connections use a 250 ms busy timeout; the library's own retry makes a locked statement wait about 1.5 s (measured in T1.4), so a hook takes the write lock once (`BEGIN IMMEDIATE`), stays inside 2 s and fails open. CLI verbs use 5000 ms | SPEC §5.7, §6 |
+| P7 | Every timestamp in the database is ISO 8601 text in UTC (`"O"` format); rule files and packs use plain dates | SPEC §5.7 |
+| P8 | `Hit.Line` is 1-based; ast-grep's 0-based lines are converted in the adapter | SPEC §1 |
+| P9 | `sessions.status` is `active` or `ended`; `codex` dropped from `sessions.tool` (Codex is v2) | ARCHITECTURE §5 |
+| P10 | Transcript reading: `isMeta` user lines are skipped; sub-agent (sidechain) user lines are not user messages but their edits are AI edits (T1.7 parser); `Edit` with `replace_all` is one AI edit; `NotebookEdit` recorded as a tool call, not an AI edit; `MultiEdit` not handled (not in the current hooks reference); a stored offset beyond the end of the file restarts reading at 0 with a warning (ingest, T1.8). History import reads only a transcript's first line to check its `cwd` before skipping it | SPEC §3.2, §7.1 |
+| P11 | R-AOT-3 wording: typed (de)serialisation uses source generation; `JsonDocument` is allowed for tolerant reading | RULES R-AOT-3 |
+| P12 | The process timeout is set on the `TimeoutProcessRunner` decorator, one per consumer, not per request | SPEC §6 |
+| P13 | This decision log exists and is kept current (R-WORK-4) | RULES §12, AGENTS §1 |
+| P14 | R-SEC-6 amended: on the developer's explicit command only, `tenet fix` may write source files inside the repository and `tenet rule export --out` may write the named pack file; never through a link | RULES R-SEC-6; SPEC §7.19, §7.20 |
+| P15 | R-SEC-12 amended: per rule, message ≤ 500 plus fix ≤ 300 characters in the failure message; rule id plus a summary of ≤ 200 characters in the pre-edit note (≤ 2,000 in all); `summary` capped at 200 and `rationale` at 1,000 characters in rule files | RULES R-SEC-12; SPEC §5.3, §7.22 |
+| P16 | R-LLM-5 and FR-18 generalised to "candidate examples": learned rules use their corrections, rules from words their confirmed examples, imported rules their pack tests. Validation, the conflict check and rule test files all use this set | RULES R-LLM-5; REQUIREMENTS FR-18; SPEC §7.5, §7.7 |
+| P17 | Pre-edit warnings: the PreToolUse matcher widens to `Bash\|Edit\|Write`; the note goes only through `additionalContext` with no permission decision. Tenet never returns `allow`, because that would skip the user's permission prompt. If the channel does not reach the model, the owner decides | SPEC §3.1, §7.22; PLAN T4.16 |
+| P18 | History import reads Claude Code's folder (`CLAUDE_CONFIG_DIR` or `~/.claude`) only for the repository's own project folders, through an injectable `IClaudeHome`. `tenet init` offers the import and prints the `tenet learn` command but never uses the network itself | SPEC §6, §7.18 |
+| P19 | Rule import makes no LLM call and no network connection: one validation pass, one fix check without retry, backtest without C5; a failing rule is refused | SPEC §7.6, §7.20 |
+| P20 | A fix is accepted only when the fixed "before" equals the correction's "after" (or a confirmed valid example) ignoring whitespace, parses with no error nodes, is no longer hit, and breaks no approved rule. `tenet fix` writes the replacement itself from ast-grep's JSON, skips links, and does not store violations | SPEC §7.19 |
+| P21 | Scorecard counts only live AI edits (`ai_edits.source`); per rule, only edits to matching files after approval; shows counts and a 95 % exact Poisson interval on breaks per 100 edits (no new column needed); says one model breaks rules less often only when both have ≥ 50 edits and the intervals do not overlap; never ranks models overall | SPEC §7.21; ARCHITECTURE §5 |
+| P22 | Rule from words: snippets capped at `learning.max_correction_lines`, statement ≤ 500 characters, needs a terminal, not with `--detach`; review marks it "from words"; it does not count as learned from real corrections in Phase 7 | SPEC §7.7, §7.17; REQUIREMENTS §6 |
+| P23 | New security-sensitive folders, owner-reviewed (R-REV-4, CODEOWNERS): `src/Tenet.Checks/RulePacks/`, `src/Tenet.Checks/Fixes/`, `src/Tenet.Capture/History/`. R-VER-2 adds the rule pack format and `learned_from` kinds to the public contract; R-SEC-14's list and the T4.14 network test cover the new verbs; R-TEST-2 covers FR-1 to FR-27 | RULES R-REV-4, R-VER-2, R-SEC-14, R-TEST-2; ARCHITECTURE §7; `.github/CODEOWNERS`; PLAN T4.14 |
+| P24 | Hook database writes: ast-grep and reads run outside transactions; writes are short `BEGIN IMMEDIATE` transactions (R-PERF-5). `tenet rule import` exits 0 when at least one candidate is stored, 1 when none, 2 when the pack cannot be read. Rule-from-words snippets also capped at 4,000 characters. `ai_edits.source` is created in migration 001 (T1.5) | SPEC §5.7, §7.17, §7.20; PLAN T1.5 |
+
+### The six features (P1)
+
+| FR | Feature | What it does | Phase / tasks |
+|---|---|---|---|
+| FR-22 | Rule from words | `tenet learn --rule "<statement>"`: Tenet writes examples, the developer confirms them, then the check is written, validated and backtested; the developer approves | Phase 3, T3.11 |
+| FR-23 | Day-one rules from history | `tenet sync --history` reads the existing Claude Code transcripts and recent commits of the repository, so `tenet learn` can propose rules on the first day | Phase 2, T2.9; Phase 3, T3.14 |
+| FR-24 | Auto-fix | A rule can carry a fix (ast-grep rewrite) that must reproduce the developer's own correction; the failure message shows the concrete fix; `tenet fix` applies fixes on the developer's command only | Phase 3, T3.12; Phase 4, T4.15 |
+| FR-25 | Shared rule packs | `tenet rule export` / `tenet rule import`; imported rules are untrusted data, checked offline, and become candidates that need approval in the receiving repository | Phase 3, T3.13 |
+| FR-26 | Model scorecard | `tenet profiles --scorecard`: breaks per 100 live AI edits per model, with uncertainty; a comparison only when the data supports it | Phase 5, T5.6 |
+| FR-27 | Pre-edit warnings | Before an AI edit, the agent hook tells the model which rules apply to the file it is about to edit; it never grants or denies permission | Phase 4, T4.16 |
+
+## Decided
+
+| Date | Decision | By | Recorded in |
+|---|---|---|---|
+| 2026-11-25 | P1–P24 above approved; `docs/v1-features` merged into `main` | Owner | all documents listed in P1–P24 |
+| 2026-11-25 | Add all six new features to v1 (none deferred to v2); documents first, then build in plan order; keep a decision log of what was discussed and changed | Owner | REQUIREMENTS §3 (via P1), this file |
+| 2026-11-25 | Redactor: colon form redacted only for quoted values or a YAML key at line start; env values only for secret-ish key names | Owner | SPEC §8 |
+| 2026-11-25 | Parallel waves: independent tasks may run at the same time, each with its own agent, branch, worktree and review, merged one at a time in plan order | Owner | AGENTS rule 1, PLAN |
+| 2026-11-25 | Approved folders for security-sensitive code; `.github/CODEOWNERS` names the owner for them | Owner | ARCHITECTURE §7 |
+| 2026-11-25 | Professional repository layout: `docs/requirements/`, `docs/research/`, `docs/agents/`, `tests/Shared/`, `README.md` | Owner | ARCHITECTURE §7 |
+| 2026-11-25 | First check language: TypeScript. Licence: MIT. Gate 0 closed by the owner (the GitHub Actions run not yet observed) | Owner | REQUIREMENTS §7, LICENSE, docs/phases/phase-0-report.md |
+| 2026-11-25 | The ast-grep binary is fetched at build time from the official release and checked against committed SHA-256 values; binaries are not committed | Owner | ARCHITECTURE §7, tools/ast-grep |
+| 2026-11-25 | Cursor: adapter built from Cursor's documentation, confirmed with a live capture in T4.8; `PostModelSwitch` live capture moved to T1.13 | Owner | SPEC §3, PLAN |
+| 2026-11-25 | LLM cost pipeline minimum: C1 pre-filter, result cache, usage table, stable-prefix prompts, effort escalation | Owner | SPEC §9.1, docs/proposals/llm-cost-pipeline.md |
+| 2026-11-25 | AGENTS.md block tells models that `tenet:` messages are the project's own rules (a model may otherwise ignore hook feedback) | Owner | SPEC §5.5 |
+| 2026-11-25 | ast-grep always runs with Tenet's own `--config` (it otherwise reads the repository's `sgconfig.yml`) | Owner | SPEC §7.13 |
+| 2026-11-25 | Claude is called through the Messages API directly (`HttpClient` + source-generated JSON), not the Anthropic C# SDK, which fails under Native AOT | Owner | TECH_STACK |
+| 2026-11-25 | Owner rules added: R-DEP (dependency safety), R-REV (review by someone other than the author, owner review for security-sensitive code), R-VER (versioning) | Owner | RULES §13–§15 |
+| 2026-11-25 | Document conflicts resolved: `IChatClient` lives in Microsoft.Extensions.AI and only `Tenet.Agent` uses it; rule test files are v1; one test project per source project | Owner | RULES, ARCHITECTURE, PLAN |
+| 2026-11-25 | Working-loop rules: plan, code, tests in order; tests after every step; progress saved to memory | Owner | RULES §12 (R-WORK-1 … R-WORK-3) |
+| 2026-11-25 | Push to GitHub after every piece of work: a standing request from the owner ("after every work or some time interval push to git"); R-GIT-2 and AGENTS rule 13 allow a push when the owner asks. Merging to `main` still needs the owner's word | Owner | this file |
+| 2026-11-25 | .NET SDK pinned to 10.0.404 (`global.json`, `rollForward: disable`); VS 2026 Build Tools installed for local Native AOT | Owner | global.json, README |
+
+## Change history of the documents
+
+| Date | Branch / commit | Change |
+|---|---|---|
+| 2026-11-25 | `docs/v1-features` b17df4b | First draft: FR-22 to FR-27 across REQUIREMENTS, SPEC, ARCHITECTURE, PLAN; pending decisions P2–P13 written in; R-WORK-4 and this file |
+| 2026-11-25 | `docs/v1-features` 5be3894 | Fresh-context review: REQUEST CHANGES (5 blocking, 16 should-fix). Fixed: pre-edit note never uses `allow` (P17); import makes no LLM call (P19); R-SEC-6 and R-SEC-12 amended (P14, P15); fix validation must reproduce the correction (P20); candidate examples (P16); scorecard method (P21); history-import scope (P18); rule-from-words limits (P22); security folders and contract (P23); MultiEdit dropped (P10); weeks, gates, network test, config keys; this log corrected (Decided vs Proposed, push rule) |
+| 2026-11-25 | merge into `main` | Owner approved all proposals ("merge docs and go"); P1–P24 moved to Decided; also: ARCHITECTURE §7 security folders and SPEC §8 no longer say "proposed" |
+| 2026-11-25 | `docs/v1-features` 7ee9d09, d489cf8 | Re-review: APPROVE WITH COMMENTS. Fixed: leftover "cluster" wording (§5.4, §7.5, C3, FR-18 row), C6 row in TECH_STACK, FR-26 no longer "ranks", Phase 4 weeks (3.5; total 21), fix validation for imported rules, short hook transactions, Poisson interval, import exit codes, snippet character cap, sibling-folder check, `NotebookEdit` wording; P24 added |

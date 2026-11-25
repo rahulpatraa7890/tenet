@@ -37,6 +37,8 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 
 **Gate 0:** all spikes have a findings file; every [verify] mark in SPEC.md is resolved; CI runs the dependency audit and locked restore; tasks from T0.10 on were reviewed before reaching `main`; the owner has decided the open items in REQUIREMENTS.md §7 that block Phase 1 (first check language; Cursor fallback; licence).
 
+*Note (2026-11-25):* SPEC.md §7.22 added a new [verify] (FR-27) after Gate 0 closed; T4.16 resolves it.
+
 ---
 
 ## Phase 1 — Capture + store (3 weeks) — FR-1, FR-2, FR-3, FR-15, FR-16, FR-19, FR-20
@@ -45,7 +47,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [x] **T1.2** `IProcessRunner` + `TimeoutProcessRunner` (argument list, timeout, cancellation).
 - [ ] **T1.3** `IRedactor` with every built-in kind in SPEC.md §8, one positive and one negative test per kind (FR-15).
 - [x] **T1.4** SQLite connection factory (WAL, busy timeout, foreign keys) and the migration runner with `schema_version`.
-- [ ] **T1.5** Migration 001: tables for sessions, events, ai_edits, commits. Stores: `ISessionStore`, `IEventStore`, `IAiEditStore`, `ICommitStore` (accept only `Redacted<T>`).
+- [ ] **T1.5** Migration 001: tables for sessions, events, ai_edits (with `source`, `live` by default; ARCHITECTURE.md §5), commits. Stores: `ISessionStore`, `IEventStore`, `IAiEditStore`, `ICommitStore` (accept only `Redacted<T>`).
 - [x] **T1.6** Config: `IUserConfig` (SPEC.md §5.1) and `IRepoConfig` (§5.2), loaded separately. Unknown key = error; an `llm` section, endpoint, key or command in repo config = error with an explanation (FR-19).
 - [x] **T1.7** `ITranscriptParser` contract tests + `ClaudeCodeTranscriptParser` (offset-based, tolerant; FR-3).
 - [ ] **T1.8** Ingest pipeline: parse → redact → store, offset advanced in the same transaction; missing or lagging transcript handled per SPEC.md §7.1 (FR-1, FR-2).
@@ -63,7 +65,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 
 ---
 
-## Phase 2 — Corrections (3 weeks) — FR-4, FR-5, FR-6
+## Phase 2 — Corrections (3.5 weeks) — FR-4, FR-5, FR-6, FR-23 (history import)
 
 - [ ] **T2.1** Migration 002: corrections, clusters. Stores: `ICorrectionStore`, `IClusterStore`.
 - [ ] **T2.2** Final-AI-text builder: the AI's last version of each edited region in a session.
@@ -73,12 +75,13 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [ ] **T2.6** Call C1 and `ChatCorrectionDetector` per SPEC.md §7.3, with the C1 pre-filter of §9.1 (FR-5).
 - [ ] **T2.7** Call C2 and `IClusterer`; cluster lifecycle transitions; independent size per SPEC.md §7.4 (FR-6).
 - [ ] **T2.8** `tenet learn` (find + cluster only) and `--detach`, ending with the cost line of SPEC.md §9.1; Stop and post-commit hooks start it when `learning.auto` is on.
+- [ ] **T2.9** `IHistoryImporter` and `tenet sync --history` per SPEC.md §7.18: the existing Claude Code transcripts of the repository (fixture home folder in tests) and the commits of the last `learning.history_days` days; a second run stores nothing new. Adds `IClaudeHome` (fixture folder in tests), the repo config key `learning.history_days`; history edits are stored with `ai_edits.source = history` (FR-23).
 
-**Gate 2:** acceptance rows FR-4, FR-5, FR-6 pass. **Dogfood starts here:** install the build on the two test projects and leave it running.
+**Gate 2:** acceptance rows FR-4, FR-5, FR-6 pass, and the history-import part of FR-23. **Dogfood starts here:** install the build on the two test projects and leave it running.
 
 ---
 
-## Phase 3 — Rules (3 weeks) — FR-7, FR-8, FR-9, FR-18
+## Phase 3 — Rules (4 weeks) — FR-7, FR-8, FR-9, FR-18, FR-22, FR-23, FR-24 (generation), FR-25
 
 - [ ] **T3.1** `IRuleFileStore`: load, validate and save rule files per SPEC.md §5.3, including the data-only checks and the `mode` and `rationale` fields; `IRuleIndex` rebuilt from files (FR-19).
 - [ ] **T3.2** `ICheckEngine` contract tests + `AstGrepCheckEngine` (validate; run once with many rules; run on a snippet; JSON → hits; never loads repository ast-grep config).
@@ -90,12 +93,16 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [ ] **T3.8** `IRuleConflictChecker` per SPEC.md §7.7.
 - [ ] **T3.9** `tenet review`: approve / edit / reject per SPEC.md §7.7; approval writes the rule in the initial mode and its test file (FR-9, FR-18).
 - [ ] **T3.10** `IAgentsBlockWriter` per SPEC.md §5.5, rewritten only on rule change.
+- [ ] **T3.11** Rule from words: call C6 and `tenet learn --rule` with example confirmation; candidates with origin `words` go through SPEC.md §7.5, §7.6 and §7.7 (FR-22).
+- [ ] **T3.12** Auto-fix generation: C4's `Fix`, the fix validation of SPEC.md §7.19, `check.fix` in rule files, fixes checked by rule tests; `IFixApplier` on snippets (FR-24).
+- [ ] **T3.13** Rule packs: `IRulePackStore`, `tenet rule export` and `tenet rule import` per SPEC.md §5.8 and §7.20; imported rules become candidates; import makes no LLM call; hostile-pack fixtures (FR-25).
+- [ ] **T3.14** `tenet init` offers `tenet sync --history` and `tenet learn` (day-one rules, SPEC.md §7.18 step 4); end-to-end test from history to a proposal (FR-23).
 
-**Gate 3:** acceptance rows FR-7, FR-8, FR-9, FR-18 pass; at least one real rule from the dogfood projects has been proposed and reviewed by the owner.
+**Gate 3:** acceptance rows FR-7, FR-8, FR-9, FR-18, FR-22, FR-23, FR-25 and the generation part of FR-24 pass; at least one real rule from the dogfood projects has been proposed and reviewed by the owner.
 
 ---
 
-## Phase 4 — Enforcement (3 weeks) — FR-10, FR-11, FR-12, FR-17, FR-21
+## Phase 4 — Enforcement (3.5 weeks) — FR-10, FR-11, FR-12, FR-17, FR-21, FR-24 (fixes in use), FR-27
 
 - [ ] **T4.1** Migration 004: violations (with mode, content hash, reason and the statuses in ARCHITECTURE.md §5), rule_local_demotions. `IViolationStore`, `IRuleHealthStore` and status transitions.
 - [ ] **T4.2** `IHitFilter` chain: `ChangedLinesFilter`, `SuppressionFilter` (reason required).
@@ -110,21 +117,24 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [ ] **T4.11** GitHub Action that runs `tenet check --changed --ci --format github`.
 - [ ] **T4.12** Benchmark fixture (5,000 files, 50 rules, 20 changed files); tests that the 2 s check target and the 100 ms hook start hold, run in CI on Windows, macOS and Linux (FR-10).
 - [ ] **T4.13** Cross-platform hook tests: PowerShell and bash invocation, paths with spaces, CRLF checkouts, LF hook scripts.
-- [ ] **T4.14** Network test: `check`, hooks, `doctor` and `review` open no network connection (FR-19).
+- [ ] **T4.14** Network test: `check`, hooks, `doctor`, `review`, `init`, `fix`, `rule export`, `rule import`, `sync --history` and `profiles --scorecard` open no network connection (FR-19, R-SEC-14).
+- [ ] **T4.15** Fixes in failure messages (SPEC.md §4.3) and `tenet fix` with `--dry-run` per SPEC.md §7.19; a test proves no hook or CI run changes a file (FR-24).
+- [ ] **T4.16** Pre-edit warnings in `tenet hook claude-code pre-tool-use` per SPEC.md §7.22. First confirm the [verify] channel (`additionalContext`, no permission decision) against the hooks reference and a live payload; if it does not reach the model, stop and ask the owner (S-11), never use `allow`. Adds the repo config key `hooks.pre_edit_warnings`; widens the PreToolUse matcher that `tenet init` writes to `Bash|Edit|Write` and updates `doctor` and `uninstall` for it; Cursor only if T4.8 showed a channel (FR-27).
 
-**Gate 4:** acceptance rows FR-10, FR-11, FR-12, FR-17, FR-19, FR-21 pass; fail-open and fail-closed behaviour proven by tests that kill ast-grep and corrupt the database.
+**Gate 4:** acceptance rows FR-10, FR-11, FR-12, FR-17, FR-19, FR-21, FR-24 and FR-27 pass; fail-open and fail-closed behaviour proven by tests that kill ast-grep and corrupt the database.
 
 ---
 
-## Phase 5 — Profiles + handoff (1 week) — FR-13, FR-14
+## Phase 5 — Profiles + handoff (1 week) — FR-13, FR-14, FR-26
 
 - [ ] **T5.1** `IModelAttributor` strategies (session; AI-edit line match; unknown) per SPEC.md §7.9.
 - [ ] **T5.2** `model_profiles` view and `tenet profiles` (FR-13).
 - [ ] **T5.3** Migration 005: handoffs. Handoff state builder from stored events (task, todo list, half-done files, rejected approaches).
 - [ ] **T5.4** `IHandoffWriter` per SPEC.md §5.6 and §7.10; atomic write; multi-session sections; `tenet handoff` (FR-14).
 - [ ] **T5.5** Model warnings in the handoff from the profile.
+- [ ] **T5.6** `IModelScorecard` and `tenet profiles --scorecard` per SPEC.md §7.21; counts only live AI edits (FR-26).
 
-**Gate 5:** acceptance rows FR-13, FR-14 pass; a session stopped in Claude Code is continued in a second tool from the handoff alone.
+**Gate 5:** acceptance rows FR-13, FR-14, FR-26 pass; a session stopped in Claude Code is continued in a second tool from the handoff alone.
 
 ---
 
