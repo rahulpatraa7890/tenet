@@ -188,3 +188,15 @@ Use the pattern named here for the situation named here. Do not add a pattern th
 | R-DOC-1 | The documents in `req-doc/` are the source of truth. Code that differs from them is wrong, unless the document is changed first, in its own commit, with the owner's approval. |
 | R-DOC-2 | When a task changes behaviour described in a document, the document is updated in the same commit. |
 | R-DOC-3 | PLAN.md is updated in the same commit as the task it tracks: tick the box, nothing else. |
+
+---
+
+## 12. Working loop rules (R-WORK)
+
+Added at the owner's request on 2026-11-25.
+
+| Id | Rule |
+|---|---|
+| R-WORK-1 | Every feature or change follows **plan → code → run tests**. Write a short plan (design note) first, then the code, then run the tests. The change is kept and committed only when the tests pass. |
+| R-WORK-2 | Write and run the test cases after **every single piece of work**, not only at the end of a task. Never move on to the next step with a failing or unrun test. |
+| R-WORK-3 | After every completed piece of work, the agent saves its progress to its persistent memory: what was done, decisions made, open problems and the next step. |
