@@ -3,7 +3,7 @@
 Date: 2026-11-25. Written per `.claude/skills/tenet-close-phase` (S-10). All 13 tasks (T0.1 … T0.13) are ticked in
 `docs/requirements/PLAN.md` and merged into `main` (last merge 7395962, folder record c66534e).
 
-**Gate 0 result: NOT PASSED yet.** Two owner decisions are open and the CI run has not been observed. Details below.
+**Gate 0 result: closed by the owner on 2026-11-25.** The owner decided the open items (TypeScript, MIT) and started Phase 1. The GitHub Actions run was still not observed at that point; that item stays open below.
 
 ## What was built
 
@@ -40,13 +40,13 @@ Date: 2026-11-25. Written per `.claude/skills/tenet-close-phase` (S-10). All 13 
 | Every [verify] mark in SPEC.md is resolved | **Met** | `grep "[verify]" SPEC.md` finds only the definition line. Claude Code items confirmed with live payloads. Cursor items and the `PostModelSwitch` live payload: resolved by owner decision (2026-11-25) as documentation-confirmed now, live capture in T4.8 and T1.13 |
 | CI runs the dependency audit and locked restore | **Configured, not evidenced** | `Directory.Build.props` (audit, lock files, locked mode when `CI=true`), `ci.yml` sets `CI: "true"`. Proven locally: tampered lock file fails (NU1004/NU1403); `Newtonsoft.Json 12.0.1` fails NU1903. **No GitHub Actions run has been observed** (private repo, no `gh` CLI here) |
 | Tasks from T0.10 on were reviewed before reaching `main` | **Met** | T0.10 – T0.13 and the layout change each reviewed by a fresh-context agent before merge, findings fixed; T0.10, T0.11, T0.13 also reviewed and approved by the owner (R-REV-4); every merge on the owner's instruction |
-| Owner decided the open items blocking Phase 1 | **Partly** | Cursor fallback: **decided** (option 1, 2026-11-25). First check language (TypeScript or Python): **open**. Licence: **open** |
+| Owner decided the open items blocking Phase 1 | **Met** | All decided 2026-11-25: Cursor fallback (option 1), first check language **TypeScript**, licence **MIT** (REQUIREMENTS.md §7) |
 
 ## Open problems
 
 1. **CI never observed.** The T0.4 Done-when ("workflow is green") and the CI part of T0.10 rest on local evidence and
    owner approval. Needed: a look at the Actions tab, or the GitHub CLI on this machine.
-2. **Two owner decisions** (REQUIREMENTS.md §7): first check language; licence.
+2. ~~Two owner decisions~~: decided (TypeScript, MIT).
 3. **macOS, Linux and musl** are covered only by CI (AOT publish, the ast-grep `chmod`, the version test running
    `tenet` without `.exe`).
 4. **First launch of a new exe** takes 240–290 ms on Windows (Defender check), once per install; re-measure after

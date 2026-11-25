@@ -150,8 +150,10 @@ About 19 weeks for one developer working with AI help. Weeks are estimates.
 ## 7. Open decisions
 
 - Final name check: GitHub, npm, domain availability for "Tenet".
-- Licence: open source (MIT/Apache) vs open core.
-- First language for checks: TypeScript or Python.
-- Cursor feedback: if the Phase 0 spike shows a Cursor hook cannot return a failure message to the model, Cursor enforcement in v1 falls back to pre-commit plus the rules in AGENTS.md.
 
-Decided: `HANDOFF.md` is git-ignored by default (a config switch can commit it).
+Decided:
+
+- `HANDOFF.md` is git-ignored by default (a config switch can commit it).
+- Licence: **MIT** (owner, 2026-11-25).
+- First language for checks: **TypeScript** (owner, 2026-11-25). The first rules, fixtures and dogfood checks target TypeScript; ast-grep's other built-in languages stay allowed in rule files.
+- Cursor feedback: the Cursor adapter is built from Cursor's hooks documentation (the `stop` follow-up message as the dependable channel) and confirmed with a live Cursor capture in T4.8 before release; if that capture shows no channel reaches the model, Cursor enforcement falls back to pre-commit plus the rules in AGENTS.md (owner, 2026-11-25).

@@ -64,5 +64,5 @@ and a review by someone other than the author before `main`. User-visible change
 
 ## Licence
 
-Not chosen yet (an open decision in [REQUIREMENTS.md](docs/requirements/REQUIREMENTS.md) §7).
+[MIT](LICENSE).
 Third-party components: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
