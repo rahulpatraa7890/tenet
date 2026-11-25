@@ -52,6 +52,7 @@ These were proposed on branch `docs/v1-features` and approved by the owner when 
 
 | Date | Decision | By | Recorded in |
 |---|---|---|---|
+| 2026-11-25 | Migration 001 before it freezes (T1.5 review): events and ai_edits keyed by (session_id, line_offset, seq) so re-reads never duplicate; commits.patch_id NULL for merge and empty commits; keys and hashes are plain format-checked strings, free text stays Redacted; a locked database is a Result with ErrorCode.DatabaseBusy, and hooks fail open | Owner | ARCHITECTURE §5; SPEC §6, §7.1 |
 | 2026-11-25 | Ingest saves events, AI edits and the new read offset together through one `ICaptureBatchStore` (one transaction), using the existing Repository pattern; no Unit-of-Work pattern. Raised by T1.5 for T1.8 | Owner | SPEC §6 |
 | 2026-11-25 | Logging (T1.14 was blocked: no rolling rules in the documents): Serilog file sink, Serilog pinned to 4.3.0 (4.2.0 is not AOT-clean); one shared daily file `.tenet/logs/tenet-<date>.log` for CLI and hooks, also rolls at 1 MB, 7 files kept, level Information, UTC ISO 8601 timestamps, every message redacted, failures never reach the caller | Owner | SPEC §5.9, TECH_STACK |
 | 2026-11-25 | P1–P24 above approved; `docs/v1-features` merged into `main` | Owner | all documents listed in P1–P24 |
