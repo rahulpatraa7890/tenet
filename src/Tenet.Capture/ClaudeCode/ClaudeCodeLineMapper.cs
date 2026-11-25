@@ -62,13 +62,22 @@ internal static class ClaudeCodeLineMapper
 
             return type switch
             {
-                UserLine when IsNotTypedByTheUser(root) => MappedLine.Nothing,
-                UserLine => MapMessageLine(root, ClaudeCodeUserMessage.Map),
+                UserLine => MapUserLine(root),
                 AssistantLine => MapMessageLine(root, ClaudeCodeAssistantMessage.Map),
                 _ when KnownUnusedLineTypes.Contains(type) => MappedLine.Nothing,
                 _ => MappedLine.UnknownKind,
             };
         }
+    }
+
+    /// <summary>
+    /// A user line is read first, so a malformed one still gives a warning (FR-3); its events are then dropped when the
+    /// human did not type it.
+    /// </summary>
+    private static MappedLine MapUserLine(JsonElement root)
+    {
+        var mapped = MapMessageLine(root, ClaudeCodeUserMessage.Map);
+        return mapped.SkipReason is null && IsNotTypedByTheUser(root) ? MappedLine.Nothing : mapped;
     }
 
     /// <summary>

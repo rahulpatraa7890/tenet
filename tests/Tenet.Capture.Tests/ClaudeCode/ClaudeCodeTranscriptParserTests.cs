@@ -269,7 +269,7 @@ public sealed class ClaudeCodeTranscriptParserTests
 
     [Theory]
     [MemberData(nameof(UserLinesNotTypedByTheUser))]
-    public async Task FR02_UserLineNotTypedByTheUser_IsSkippedQuietly(string line)
+    public async Task FR01_UserLineNotTypedByTheUser_IsSkippedQuietly(string line)
     {
         var bytes = Encoding.UTF8.GetBytes(line + "\n" + NextLine + "\n");
 
@@ -278,6 +278,44 @@ public sealed class ClaudeCodeTranscriptParserTests
         Assert.Equal((await ParseAsync(Encoding.UTF8.GetBytes(NextLine + "\n"), 0)).Events, result.Events);
         Assert.Empty(result.Warnings);
         Assert.Equal(bytes.Length, result.NextOffset);
+    }
+
+    /// <summary>The flags are booleans; any value other than a JSON <c>true</c> leaves the line a user message.</summary>
+    public static TheoryData<string> UserLinesWithAFlagThatIsNotTrue =>
+    [
+        """{"type":"user","isMeta":"true","message":{"content":"Typed."},"timestamp":"2026-11-25T10:00:00.000Z"}""",
+        """{"type":"user","isMeta":1,"message":{"content":"Typed."},"timestamp":"2026-11-25T10:00:00.000Z"}""",
+        """{"type":"user","isSidechain":"true","message":{"content":"Typed."},"timestamp":"2026-11-25T10:00:00.000Z"}""",
+        """{"type":"user","isMeta":null,"message":{"content":"Typed."},"timestamp":"2026-11-25T10:00:00.000Z"}""",
+    ];
+
+    [Theory]
+    [MemberData(nameof(UserLinesWithAFlagThatIsNotTrue))]
+    public async Task FR01_UserLineWithAFlagThatIsNotTrue_IsAUserMessage(string line)
+    {
+        var result = await ParseAsync(Encoding.UTF8.GetBytes(line + "\n"), 0);
+
+        var message = Assert.IsType<UserMessageEvent>(Assert.Single(result.Events));
+        Assert.Equal("Typed.", message.Text);
+        Assert.Empty(result.Warnings);
+    }
+
+    /// <summary>Meta and sub-agent user lines whose needed fields are missing or of the wrong type.</summary>
+    public static TheoryData<string> MalformedUserLinesNotTypedByTheUser =>
+    [
+        """{"type":"user","isMeta":true,"message":{"content":42},"timestamp":"2026-11-25T10:00:00.000Z"}""",
+        """{"type":"user","isSidechain":true,"message":{"content":"No timestamp."}}""",
+    ];
+
+    // FR-3: skipping a line the user did not type must not hide that the line is malformed.
+    [Theory]
+    [MemberData(nameof(MalformedUserLinesNotTypedByTheUser))]
+    public async Task FR03_MalformedUserLineNotTypedByTheUser_IsSkippedWithAWarning(string line)
+    {
+        var result = await ParseAsync(Encoding.UTF8.GetBytes(line + "\n"), 0);
+
+        Assert.Empty(result.Events);
+        Assert.Equal([new TranscriptWarning(0, TranscriptWarningReason.MalformedLine)], result.Warnings);
     }
 
     // P10: a sub-agent's edits change the user's files, so they are AI edits like the main agent's.
