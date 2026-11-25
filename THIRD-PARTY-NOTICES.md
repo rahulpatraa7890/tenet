@@ -49,9 +49,27 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 - Source: https://sqlite.org
 - Licence: public domain (https://sqlite.org/copyright.html). Built and packaged by SQLitePCLRaw.
 
+## Microsoft.Extensions.Logging (with Microsoft.Extensions.Logging.Abstractions, Microsoft.Extensions.DependencyInjection, Microsoft.Extensions.DependencyInjection.Abstractions, Microsoft.Extensions.Options, Microsoft.Extensions.Primitives)
+
+- Source: https://github.com/dotnet/dotnet
+- Licence: MIT
+- Copyright (c) Microsoft Corporation. All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## Serilog and Serilog.Sinks.File
+
+- Source: https://github.com/serilog/serilog and https://github.com/serilog/serilog-sinks-file
+- Licence: Apache License 2.0 (full text below)
+- Copyright (c) Serilog Contributors
+
 ## Apache License 2.0
 
-This text applies to SQLitePCLRaw.
+This text applies to SQLitePCLRaw, Serilog and Serilog.Sinks.File.
 
 ```
                               Apache License
