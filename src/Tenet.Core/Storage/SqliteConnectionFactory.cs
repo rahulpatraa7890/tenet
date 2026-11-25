@@ -29,8 +29,10 @@ public sealed class SqliteConnectionFactory : ISqliteConnectionFactory
         // No pooling: Tenet runs as short processes, and a pooled connection would keep the file open after use,
         // which blocks deleting it (tenet uninstall --purge) on Windows.
         // DefaultTimeout: Microsoft.Data.Sqlite retries a busy database until this many seconds have passed (30 by
-        // default, and 0 would mean forever), each retry waiting busy_timeout again. Setting it to the busy timeout,
-        // rounded up to whole seconds, bounds the total wait. It does not limit how long a statement may run.
+        // default, and 0 would mean forever), each retry waiting busy_timeout again. Setting it to the busy timeout
+        // rounded up to whole seconds bounds the total wait at roughly the busy timeout plus that rounded value
+        // (measured: 250 ms gives about 1.5 s, 1,500 ms about 3.8 s, 5,000 ms about 6 s). Cancellation is not
+        // observed during the wait. DefaultTimeout does not limit how long a statement may run.
         connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = databasePath,

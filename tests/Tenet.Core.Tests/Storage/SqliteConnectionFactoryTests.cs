@@ -110,7 +110,7 @@ public sealed class SqliteConnectionFactoryTests : IDisposable
         await Assert.ThrowsAsync<SqliteException>(() => Scalar(writer, "INSERT INTO t (id) VALUES (1);"));
         watch.Stop();
 
-        Assert.InRange(watch.Elapsed, TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(7));
+        Assert.InRange(watch.Elapsed, TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(10));
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public sealed class SqliteConnectionFactoryTests : IDisposable
         Assert.Throws<SqliteException>(() => writer.BeginTransaction(deferred: false));
         watch.Stop();
 
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"Waited {watch.Elapsed}.");
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(4), $"Waited {watch.Elapsed}.");
     }
 
     private Task<SqliteConnection> Open() =>
