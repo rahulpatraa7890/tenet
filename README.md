@@ -19,7 +19,8 @@ pinned [ast-grep](https://ast-grep.github.io/) binary beside it.
    it, and backtest it on the project's history.
 3. **Approve** (`tenet review`). The developer approves, edits or rejects each proposed rule. Approved rules live in
    `.tenet/rules/*.yml` and are reviewed in pull requests like code.
-4. **Enforce.** Rules run after every AI edit (Claude Code and Cursor hooks), at git pre-commit and in CI, in under
+4. **Enforce.** Rules run after every AI edit (Claude Code hooks; Cursor hooks built from Cursor's documentation and
+   confirmed on a live Cursor before release), at git pre-commit and in CI, in under
    two seconds, with no LLM call. Failures go straight back to the model with the fix.
 
 ## Repository map
@@ -32,7 +33,7 @@ pinned [ast-grep](https://ast-grep.github.io/) binary beside it.
 | [`docs/requirements/`](docs/requirements) | The binding documents: requirements, architecture, tech stack, spec, rules, plan |
 | [`docs/spikes/`](docs/spikes) | Phase 0 findings |
 | [`docs/proposals/`](docs/proposals) | Design proposals and their approval status |
-| [`docs/research/`](docs/research) | Background research and the original concept |
+| [`docs/research/`](docs/research) | Background research |
 | [`docs/agents/`](docs/agents) | The prompt that starts or resumes an AI coding session |
 | [`spikes/`](spikes) | Throw-away Phase 0 experiments |
 | [`AGENTS.md`](AGENTS.md) | Rules every AI agent working in this repository must follow |
@@ -50,8 +51,8 @@ dotnet publish src/Tenet.Cli -c Release -r <rid> -p:PublishAot=true   # one nati
 ```
 
 `<rid>` is one of `win-x64`, `win-arm64`, `osx-arm64`, `osx-x64`, `linux-x64`, `linux-arm64`, `linux-musl-x64`,
-`linux-musl-arm64`. Package versions are locked (`packages.lock.json`), and the build fails on any known-vulnerable
-package. On Windows, publish from a "Developer PowerShell", or add
+`linux-musl-arm64`. Package versions are locked (`packages.lock.json`), and the build fails on a package with a
+known high or critical vulnerability (any severity in a Release build). On Windows, publish from a "Developer PowerShell", or add
 `C:\Program Files (x86)\Microsoft Visual Studio\Installer` to `PATH`.
 
 ## Contributing

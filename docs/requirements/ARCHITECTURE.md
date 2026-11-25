@@ -263,7 +263,7 @@ tenet/
     ├── requirements/            # the binding documents: REQUIREMENTS, ARCHITECTURE, TECH_STACK, SPEC, RULES, PLAN, SKILLS
     ├── spikes/                  # Phase 0 findings and redacted sample payloads
     ├── proposals/               # design proposals and their approval status
-    ├── research/                # background research and the original concept document
+    ├── research/                # background research
     └── agents/                  # MASTER_PROMPT.md: the prompt that starts or resumes an AI coding session
 ```
 
