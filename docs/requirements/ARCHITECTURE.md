@@ -186,11 +186,11 @@ The handoff is written by plain code, with no LLM call. Each field has a concret
 | `schema_version` | version, applied_at | Drives migrations when Tenet is upgraded |
 | `sessions` | id, tool (claude-code / cursor), model, transcript_path, read_offset, started_at, ended_at, status (active / ended) | One AI session, and how far its transcript has been read |
 | `events` | id, session_id, ts, kind (user_msg / ai_msg / tool_call / edit), file, payload_json | Normalised transcript events (redacted) |
-| `ai_edits` | id, session_id, model, file, before_hash, after_text, ts | What the AI wrote |
+| `ai_edits` | id, session_id, model, file, before_hash, after_text, ts, source (live / history) | What the AI wrote |
 | `commits` | sha, patch_id, ts, author, message, files_json | Git commits; `patch_id` lets an amended or rebased commit be counted once |
 | `clusters` | id, rule_statement, language, status (open / proposed / closed), close_reason, independent_size | A group of similar corrections; `independent_size` counts distinct commits or sessions |
 | `corrections` | id, source (chat / silent_git / review / bugfix), session_id, model, commit_sha, file, before, after, rule_statement, cluster_id, evidence_ref | A single observed correction |
-| `rule_candidates` | id, origin (learned / words / imported), cluster_id (learned only), summary, check_kind, check_body, fix, examples_json (words and imported), backtest_json, status (proposed / approved / rejected) | Proposed rule with evidence |
+| `rule_candidates` | id, origin (learned / words / imported), cluster_id (learned only), summary, check_kind, check_body, fix, fix_rejected_reason, examples_json (words and imported), source_pack and source_rule (imported only), backtest_json, status (proposed / approved / rejected) | Proposed rule with evidence |
 | `rules` | id (slug), summary, check_path, created_from, approved_by, approved_at, mode | Index of `.tenet/rules/*.yml`, rebuilt from the files |
 | `violations` | id, rule_id, mode (shadow / warn / block), model (or `unknown`), tool, source (hook / pre-commit / ci), session_id, file, line, content_hash, ts, status (open / fixed / wrong / not_wanted / suppressed / bypassed), reason | Every check failure. Unique per rule, file, line, session and content hash |
 | `rule_local_demotions` | rule_id, demoted_to, false_alarm_rate, sample, at | A demotion applied on this machine only; the rule file is not changed |
@@ -266,6 +266,7 @@ tenet/
 ├── spikes/                      # Phase 0 throw-away experiments (not in the solution)
 ├── .github/workflows/           # build, test, AOT publish per OS, sign and package
 └── docs/
+    ├── DECISIONS.md             # decision log: owner decisions and major changes (R-WORK-4)
     ├── requirements/            # the binding documents: REQUIREMENTS, ARCHITECTURE, TECH_STACK, SPEC, RULES, PLAN, SKILLS
     ├── spikes/                  # Phase 0 findings and redacted sample payloads
     ├── proposals/               # design proposals and their approval status
@@ -286,6 +287,9 @@ tenet/
 | Hook adapters | `src/Tenet.Hooks/` (the whole project) |
 | What `tenet init` writes | `src/Tenet.Cli/Init/`, and the AGENTS.md block writer in `src/Tenet.Handoff/AgentsBlock/` |
 | LLM request building and prompt files | `src/Tenet.Agent/Llm/`, `src/Tenet.Agent/Prompts/` |
+| Rule pack reader and writer (proposed 2026-11-25) | `src/Tenet.Checks/RulePacks/` |
+| `tenet fix` file writer (proposed 2026-11-25) | `src/Tenet.Checks/Fixes/` |
+| History importer, which reads the Claude Code folder (proposed 2026-11-25) | `src/Tenet.Capture/History/` |
 | Release and CI workflows | `.github/` |
 
 ---
@@ -318,7 +322,6 @@ check:
           field: source
           regex: "(/|[\"'])db(/|[\"'])|prisma"
       - pattern: db.$METHOD($$$)
-  fix: "orderRepository.$METHOD($$$)"   # optional (FR-24), validated before approval
 message: >
   Database access belongs in src/repositories/. Move this call into a repository
   function and call that from the route.

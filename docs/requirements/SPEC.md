@@ -36,11 +36,11 @@ One executable, `tenet`. Every verb is one Command + one Handler (R-PAT-5).
 
 | Verb | Arguments | What it does | FR |
 |---|---|---|---|
-| `tenet init` | `[--no-hooks]` | Creates `.tenet/`, the repo `config.yml`, `.gitignore` entries, the AGENTS.md block, CLAUDE.md include line, Claude Code and Cursor hook config, git pre-commit and post-commit hooks. Safe to run twice (no duplicates) | FR-16 |
+| `tenet init` | `[--no-hooks]` | Creates `.tenet/`, the repo `config.yml`, `.gitignore` entries, the AGENTS.md block, CLAUDE.md include line, Claude Code and Cursor hook config, git pre-commit and post-commit hooks. Safe to run twice (no duplicates). At the end it offers `tenet sync --history` and prints the `tenet learn` command (§7.18) | FR-16 |
 | `tenet doctor` | `[--format text\|json]` | Checks the installation and prints one line per check with a fix hint (§7.14) | FR-20 |
 | `tenet uninstall` | `[--purge]` | Removes everything `init` added to hook configs and git hooks; `--purge` also deletes `.tenet/tenet.db` and logs. Rule files are never deleted (§7.15) | FR-20 |
 | `tenet sync` | `[--history]` | Reads all unread transcript lines and unrecorded commits for this repo. `--history` also reads the existing Claude Code transcripts of this repository and the commits of the last `learning.history_days` days (§7.18) | FR-1, FR-23 |
-| `tenet learn` | `[--detach] [--rule "<statement>" [--bad <file>] [--good <file>]]` | Runs the agent: find corrections → cluster → generate → validate → backtest → store candidates. The only verb that calls an LLM | FR-4…FR-8 |
+| `tenet learn` | `[--detach] [--rule "<statement>" [--bad <file>] [--good <file>]]` | Runs the agent: find corrections → cluster → generate → validate → backtest → store candidates. `--rule` turns a rule stated in words into a candidate (§7.17). The only verb that calls an LLM | FR-4…FR-8, FR-22 |
 | `tenet review` | — | Interactive: for each candidate show summary, check, evidence, conflicts; approve / edit / reject. Also lists rules with poor health and offers to demote them | FR-9, FR-17 |
 | `tenet backtest` | `<candidate-id \| rule-id>` | Re-runs the backtest and prints catches and hits with commit links | FR-8 |
 | `tenet check` | `[--changed \| --staged \| --all] [--files <path>…] [--format text\|json\|github] [--ci]` | Runs approved rules. Default `--changed` (working tree vs HEAD). `--all` also reports unused suppressions | FR-10 |
@@ -52,7 +52,7 @@ One executable, `tenet`. Every verb is one Command + one Handler (R-PAT-5).
 | `tenet fix` | `[--files <path>…] [--rule <id>] [--dry-run]` | Applies the fixes of `warn` and `block` rules to the working tree, on the developer's command only (§7.19) | FR-24 |
 | `tenet rule export` | `<rule-id>… --out <file>` | Writes approved rules and their tests to a rule pack (§5.8, §7.20) | FR-25 |
 | `tenet rule import` | `<file>` | Reads a rule pack; each rule becomes a candidate that needs approval (§7.20) | FR-25 |
-| `tenet hook` | `<tool> <event>` | Entry point for hooks; reads the payload on stdin. See §3 | FR-1, FR-10, FR-11, FR-21 |
+| `tenet hook` | `<tool> <event>` | Entry point for hooks; reads the payload on stdin. See §3 | FR-1, FR-10, FR-11, FR-21, FR-27 |
 
 Output formats: `text` is for people; `json` is a stable, source-generated schema; `github` prints GitHub Actions workflow commands (`::error file=…,line=…::…` for block-mode violations, `::warning` for warn-mode) so violations appear as annotations on the pull request.
 
@@ -66,7 +66,7 @@ Output formats: `text` is for people; `json` is a stable, source-generated schem
 |---|---|---|
 | `tenet hook claude-code session-start` | Claude Code SessionStart | Registers the session and its model when the payload has one; runs a time-boxed `sync` |
 | `tenet hook claude-code model-switch` | Claude Code PostModelSwitch (documented, payload `from_model`, `to_model`; a headless run cannot switch model, so the live payload is captured in T1.13 from an interactive `/model` switch) | Updates the session's current model |
-| `tenet hook claude-code pre-tool-use` | Claude Code PreToolUse, matcher `Bash\|Edit\|Write\|MultiEdit` | For `Bash`: bypass guard (§7.16), denies a `git commit` or `git push` that skips hooks. For an edit: pre-edit warnings (§7.22), a note on the rules for that file; never denies |
+| `tenet hook claude-code pre-tool-use` | Claude Code PreToolUse, matcher `Bash\|Edit\|Write` | For `Bash`: bypass guard (§7.16), denies a `git commit` or `git push` that skips hooks. For an edit: pre-edit warnings (§7.22), a note on the rules for that file through `additionalContext`; never returns a permission decision for an edit |
 | `tenet hook claude-code post-tool-use` | Claude Code PostToolUse, matcher `Edit\|Write` | Ingests new transcript lines; runs checks on the edited file, changed lines only; updates the handoff |
 | `tenet hook claude-code stop` | Claude Code Stop | Ingests the rest; closes the session; starts `tenet learn --detach` if `learning.auto` is on |
 | `tenet hook cursor after-edit` | Cursor `afterFileEdit` (documented; live capture in T4.8) | Runs checks on the edited file |
@@ -92,7 +92,7 @@ Each tool has one `IHookAdapter` (R-PAT-2). It turns the tool's payload into a `
 - Hooks that match the same event run in parallel, so Tenet must not assume it runs after a formatter hook.
 - Hooks also run in headless `claude -p` runs, where the workspace is treated as trusted.
 - The transcript file may lag behind the conversation or be absent (the user can turn transcript writing off). Both are normal; see §7.1. Besides `user` and `assistant` lines it holds many other line types (`attachment`, `system`, `api-request`, `cost-state`, …); the parser skips every type it does not know (FR-3).
-- `isMeta: true` user lines (slash-command expansions, injected notes) are not user messages and are skipped. Sub-agent (`isSidechain: true`) user lines are the parent agent's prompt, not the human's, so they are not user messages; edits made in sub-agent lines are AI edits. A `MultiEdit` call gives one AI edit per entry of its `edits` list.
+- `isMeta: true` user lines (slash-command expansions, injected notes) are not user messages and are skipped. Sub-agent (`isSidechain: true`) user lines are the parent agent's prompt, not the human's, so they are not user messages; edits made in sub-agent lines are AI edits (parser, T1.7). An `Edit` with `replace_all: true` gives one AI edit. `NotebookEdit` calls are ignored in v1 (notebooks are not checked). `MultiEdit` is not handled: it is not in the current Claude Code hooks reference (T1.7 research).
 - On Windows the hook shell is Git Bash when installed, else PowerShell. Hook commands are a bare `tenet hook …` with no shell syntax, so they work in any shell.
 
 **Cursor** (checked against Cursor's hooks documentation in T0.8. Cursor was not installed on the dev machine; by the owner's decision of 2026-11-25 the adapter is built from the documentation and confirmed with a live capture in T4.8, before release):
@@ -156,7 +156,7 @@ tenet: 1 rule broken
 - Rule text is placed inside this fixed template only. A rule's `message` is plain text of at most 500 characters (§5.3), so a rule file cannot inject long instructions into the model.
 - At pre-commit and in `tenet check`, each block ends with `  False alarm? tenet wrong <violation-id> --reason mismatch|not-wanted`.
 - That line must **not** appear in messages sent to a model. Only a developer marks a violation wrong.
-- When the rule has a fix (§7.19), the block shows it under the message as `  Fix: <code>`, at most 5 lines and 300 characters, in both the model-facing and the developer-facing message.
+- When the rule has a fix (§7.19), the block shows the concrete replacement for that hit (ast-grep's `replacement`, never the template with its `$` variables) under the message as `  Fix: <code>`, at most 5 lines and 300 characters, in both the model-facing and the developer-facing message. R-SEC-12 counts it in the rule's text budget.
 
 ---
 
@@ -221,15 +221,15 @@ redaction:
 - **Limits for every config file** (user and repo; FR-19): at most 64 KiB, read with a bound that never trusts the reported file length; a stream that cannot seek is refused; at most 32 nesting levels; exactly one YAML document whose root is a mapping. A value is never echoed in an error message.
 - **Repo config only:** a `.tenet/config.yml` or `.tenet` folder that is a symbolic link, junction or other reparse point is refused. The user config may be a link (dotfile managers).
 - **Value ranges** (inclusive): `learning.cluster_threshold` 2–100; `learning.backtest_commits` 1–10,000; `learning.max_generation_attempts` 1–10; `learning.max_correction_lines` 1–1,000; `learning.history_days` 1–365; `rules.health_window_days` 1–365; `rules.health_min_sample` 1–10,000; `rules.max_false_alarm_rate` a finite number 0–1; `checks.timeout_ms` 100–2,000 (it is the hook budget of §3.3); `rules.initial_mode` exactly `shadow`, `warn` or `block`. In the user config, `llm.call_budget` 1–1,000, and `llm.base_url` must be an absolute `http(s)` URL without a user name or password.
-- **`redaction.extra_patterns`:** at most 100 patterns of at most 1,000 characters; each must compile with the linear-time engine (no back-references or lookarounds), must not match the empty string or produce a zero-width match on short sample text, and the repetition counts in a pattern may add up to at most 1,000.
+- **`redaction.extra_patterns`:** at most 100 patterns of at most 1,000 characters; each must compile with the linear-time engine (no back-references or lookarounds), must not match the empty string or produce a zero-width match on the fixed sample texts kept with the check (`ExtraPatternCheck`), and the repetition counts in a pattern may add up to at most 1,000.
 
 ### 5.3 Rule file `.tenet/rules/<id>.yml` (committed)
 
 | Field | Required | Notes |
 |---|---|---|
 | `id` | yes | Slug; equals the file name |
-| `summary` | yes | One sentence; shown in AGENTS.md |
-| `rationale` | yes | Why the rule exists, in one or two sentences |
+| `summary` | yes | One sentence, at most 200 characters; shown in AGENTS.md and in pre-edit warnings (§7.22) |
+| `rationale` | yes | Why the rule exists, in one or two sentences, at most 1,000 characters |
 | `mode` | yes | `off`, `shadow`, `warn` or `block` |
 | `learned_from` | yes | List of `{kind, commits}` or `{kind, session}` (kinds `silent_git`, `chat`), `{kind: words, by}` (§7.17) or `{kind: imported, pack, source_rule}` (§7.20) |
 | `backtest` | yes | `past_catches`, `current_hits` |
@@ -295,11 +295,11 @@ A field with no data is written as `—`. A session is dropped from the file 7 d
 ### 5.7 Other
 
 - `.tenet/tenet.db` and `.tenet/logs/` are git-ignored. Schema: ARCHITECTURE.md §5.
-- Database connection: `journal_mode=WAL`, `busy_timeout=5000`, `foreign_keys=ON`; the library's own retry is bounded by the busy timeout. Hook connections use `busy_timeout=250` and fail open with a warning when the database stays locked (§4.2). Every stored timestamp is ISO 8601 text in UTC (the "O" format). Migrations are numbered SQL scripts embedded as resources, applied in order, tracked in `schema_version`.
+- Database connection: `journal_mode=WAL`, `busy_timeout=5000`, `foreign_keys=ON`. Hook connections use `busy_timeout=250`. Microsoft.Data.Sqlite adds its own retry on top, and T1.4 measured about 1.5 s of waiting for one locked statement, so a hook takes the write lock once at the start of its single transaction (`BEGIN IMMEDIATE`), stays inside the 2 s limit of §3.3, and fails open with a warning when the database stays locked (§4.2). Every timestamp stored in the database is ISO 8601 text in UTC (the "O" format); rule files and packs use plain dates. Migrations are numbered SQL scripts embedded as resources, applied in order, tracked in `schema_version`.
 
 ### 5.8 Rule pack file (FR-25)
 
-Written by `tenet rule export`, read by `tenet rule import` (§7.20). Data only; unknown keys refused; at most 1 MiB.
+Written by `tenet rule export`, read by `tenet rule import` (§7.20). Data only; unknown keys refused; at most 1 MiB and the nesting limit of §5.2. `name` and every rule `id` are slugs of at most 64 characters (an id is checked before it is used in a file name). Each rule obeys the limits of §5.3 (`summary` ≤ 200, `rationale` ≤ 1,000, `message` ≤ 500, `fix` ≤ 2,000 characters; built-in languages only). Test cases are redacted (§8) before they are stored.
 
 ```yaml
 version: 1
@@ -333,7 +333,7 @@ All defined in Core; implemented elsewhere; wired only in `Tenet.Cli` (R-ARCH-3)
 | `IProcessRunner` | Run an external process with an argument list, timeout and cancellation | Decorated by `TimeoutProcessRunner`; the time limit is set per decorator (one per consumer), not per request |
 | `IGitClient` | log, diff, show, patch-id, staged diff, notes; returns domain types; adds the safe flags of §7.13 to every call | Adapter over `IProcessRunner` |
 | `IUserConfig`, `IRepoConfig` | The two config files of §5.1 and §5.2, loaded and validated separately | — |
-| `IRedactor` | `Redacted<string> Redact(string)`: callers redact text fields, then build their records (a generic `Redact(T)` would need reflection, R-AOT-2) | — |
+| `IRedactor` | `Redacted<string> Redact(string)`: callers redact text fields, then build their records (a generic `Redact(T)` would need reflection, R-AOT-2). Stores accept only records whose text fields are `Redacted<string>` (R-SEC-1) | — |
 | `ITranscriptParser` | `Tool`; parse a stream from a byte offset into events | Strategy |
 | `ISessionStore`, `IEventStore`, `IAiEditStore`, `ICommitStore`, `ICorrectionStore`, `IClusterStore`, `IRuleCandidateStore`, `IRuleIndex`, `IViolationStore`, `IRuleHealthStore`, `IHandoffStore` | One store per aggregate | Repository |
 | `IRuleFileStore` | Load, validate and save rule files and rule test files | Repository |
@@ -358,6 +358,7 @@ All defined in Core; implemented elsewhere; wired only in `Tenet.Cli` (R-ARCH-3)
 | `IFixApplier` | Apply rule fixes to files or snippets through the check engine (§7.19) | — |
 | `IRulePackStore` | Write and read rule packs (§5.8, §7.20) | Repository |
 | `IModelScorecard` | Compute the model scorecard (§7.21) | — |
+| `IClaudeHome` | The Claude Code data folder: `CLAUDE_CONFIG_DIR`, else `~/.claude`; injected so tests use a fixture folder (R-TEST-4) | — |
 
 Expected failures return `Result<T>` with an `ErrorCode` (R-PAT-9). All async members take a `CancellationToken`.
 
@@ -370,7 +371,7 @@ Expected failures return `Result<T>` with an `ErrorCode` (R-PAT-9). All async me
 1. The hook adapter yields `session_id`, `transcript_path`, `cwd`.
 2. Find the repo root from `cwd`. If it has no `.tenet/`, exit 0 and do nothing.
 3. If the transcript file is missing, record that once in the log and continue with the rest of the hook (checks still run). If it is present but has no new complete lines yet, do nothing; the next hook call or `tenet sync` reads them.
-4. Read the transcript from `sessions.read_offset` to the end. Only complete lines are consumed; a half-written last line waits for the next call. A stored offset beyond the end of the file means the transcript was replaced: reading restarts at 0 with a warning, and events already stored are not stored twice.
+4. Read the transcript from `sessions.read_offset` to the end. Only complete lines are consumed; a half-written last line waits for the next call. A stored offset beyond the end of the file means the transcript was replaced: reading restarts at 0 with a warning, and events already stored are not stored twice (ingest, T1.8).
 5. The parser maps each line to zero or more events. Unknown fields are ignored; an unknown event kind or a malformed line is skipped with a warning (R-ERR-2).
 6. Each event is redacted, then stored. Edit tool calls also produce an `ai_edits` row (file, model, before hash, after text).
 7. `read_offset` is advanced in the same transaction as the inserts, so a line is never stored twice.
@@ -407,14 +408,16 @@ Each new correction gets a one-line rule statement (from C1 for chat, from call 
 
 ### 7.5 Rule generation and validation (FR-7)
 
+**Candidate examples.** Every candidate has a set of *invalid* examples (code the rule must hit) and *valid* examples (code it must not hit): for a learned candidate, the `before` and `after` text of its cluster's corrections; for a rule from words, the confirmed examples (§7.17); for an imported rule, the pack's test cases (§7.20). Validation, the conflict check (§7.7) and the rule test file (§5.4) all use this set.
+
 1. The strong model receives the cluster's correction diffs and returns a typed candidate: id, summary, rationale, language, files globs, ast-grep rule object, message (C3, C4).
 2. **Validate**, in this order; all must pass (R-LLM-5):
    - the rule file loads against §5.3, including the data-only checks;
    - ast-grep accepts the rule;
-   - the rule hits the `before` text of **every** correction in the cluster;
-   - the rule hits the `after` text of **none** of them.
+   - the rule hits **every** invalid example;
+   - the rule hits **no** valid example.
 3. On failure, the failure reason is sent back and generation is retried, at most `learning.max_generation_attempts` times.
-4. **"No rule" is a normal result.** Many conventions cannot be written as a pattern. After the last failed attempt the cluster is marked `closed` with the reason `not_expressible`, and nothing is proposed.
+4. **"No rule" is a normal result.** Many conventions cannot be written as a pattern. After the last failed attempt the cluster is marked `closed` with the reason `not_expressible`, and nothing is proposed. For a rule from words, nothing is stored and the reason is printed (exit 1). An imported rule is not retried (§7.20).
 
 ### 7.6 Backtest (FR-8)
 
@@ -423,19 +426,19 @@ For the last `learning.backtest_commits` commits that touch files matching the r
 - **Past catch:** a hit on a line that a commit added and a later commit changed or removed.
 - **Current hit:** a hit in the code at HEAD.
 
-Borderline current hits may be sent to the small model to label as likely real or likely false alarm (C5). The evidence (counts, commit links, file and line of every current hit) is stored in `backtest_json` and shown in `tenet review`.
+Borderline current hits may be sent to the small model to label as likely real or likely false alarm (C5), only inside `tenet learn`; `tenet rule import` makes no LLM call and shows them unlabelled. The evidence (counts, commit links, file and line of every current hit) is stored in `backtest_json` and shown in `tenet review`.
 
 ### 7.7 Approval (FR-9, FR-18)
 
-`tenet review` shows one candidate at a time: summary, rationale, the check, the corrections it came from, the backtest evidence, and any conflicts.
+`tenet review` shows one candidate at a time: summary, rationale, the check, its origin and examples, the backtest evidence, and any conflicts. A learned candidate shows the corrections it came from. A rule from words is marked "from words, not learned from corrections" and shows which examples the developer gave and which the LLM wrote; its backtest is shown even when it has zero past catches. An imported rule shows the pack and the source rule id.
 
-**Conflict check.** Before a candidate can be approved, `IRuleConflictChecker` runs every approved rule (mode not `off`) on the `after` text of the cluster's corrections. A hit means the code this candidate asks for breaks another rule. Conflicts are shown, and approval is refused until the developer edits the candidate or changes the other rule.
+**Conflict check.** Before a candidate can be approved, `IRuleConflictChecker` runs every approved rule (mode not `off`) on the candidate's valid examples (§7.5). A hit means the code this candidate asks for breaks another rule. Conflicts are shown, and approval is refused until the developer edits the candidate or changes the other rule.
 
 Choices:
 
-- **approve**: writes the rule file with `mode` = `rules.initial_mode`, `approved_by` from `git config user.name` and today's date; writes the rule test file (§5.4) and runs it; rewrites the AGENTS.md block.
+- **approve**: writes the rule file with `mode` = `rules.initial_mode`, `approved_by` from `git config user.name` and today's date; writes the rule test file (§5.4) from the candidate examples and runs it; rewrites the AGENTS.md block.
 - **edit**: opens the YAML in `$EDITOR`, then validates again per §7.5 and re-runs the conflict check.
-- **reject**: stores the status; the cluster is closed.
+- **reject**: stores the status; a learned candidate's cluster is closed.
 
 Nothing else creates a rule file.
 
@@ -538,46 +541,53 @@ AI agents sometimes skip local hooks. When `hooks.bypass_guard` is on:
 
 ### 7.17 Rule from words (FR-22)
 
-1. `tenet learn --rule "<statement>" [--bad <file>] [--good <file>]`. The statement and any example files are redacted first. It is a `learn` run, so it is the only kind of run that may call the LLM (R-SEC-14) and counts against `llm.call_budget`.
+1. `tenet learn --rule "<statement>" [--bad <file>] [--good <file>]`. The statement is at most 500 characters; each example file is a snippet of at most `learning.max_correction_lines` lines (longer is refused, exit 2), never a whole source file. Both are redacted first. `--rule` cannot be combined with `--detach` and needs an interactive terminal (otherwise exit 2), because the developer must confirm. It is a `learn` run, so it is the only kind of run that may call the LLM (R-SEC-14) and counts against `llm.call_budget`.
 2. Call C6 (strong) returns, from the statement and the given examples: `Language`, `FilesGlobs`, up to five `Invalid` snippets (code that breaks the rule) and up to five `Valid` snippets (code that follows it). Examples the developer gave are kept as they are.
-3. The developer sees the examples and confirms them, edits them in `$EDITOR`, or cancels. Nothing is stored before this confirmation.
-4. The confirmed examples take the place of the corrections' "before" (invalid) and "after" (valid) code: calls C3 and C4 and the validation ladder of §7.5 run on them, then the backtest of §7.6.
+3. The developer sees the examples and confirms them, edits them in `$EDITOR`, or cancels. No candidate or example is stored before this confirmation (the usage row of §9.1 is recorded, as for every call).
+4. The confirmed examples are the candidate examples (§7.5). C3 runs on them for `Id`, `Summary`, `Rationale` and `Message`; `Language` and `FilesGlobs` come from C6 or the developer's edit, and C3's values for them are ignored. Then C4, the validation of §7.5 and the backtest of §7.6 run. The same model wrote the examples and the check, so validation proves less than for a learned rule; review marks the candidate (§7.7), and such rules do not count as "learned from real corrections" in Phase 7.
 5. A candidate that passes is stored with origin `words` and is reviewed like any other (§7.7). On approval the rule file records `learned_from: [{kind: words, by: <git user.name>}]` and the rule test file is written from the confirmed examples.
 
 ### 7.18 Day-one rules from history (FR-23)
 
 1. `tenet sync --history` does a normal sync, then also:
-   - reads the Claude Code transcripts that already exist for this repository (the session folder Claude Code keeps per working directory under `~/.claude/projects/`; only sessions whose recorded `cwd` is inside the repository root), from offset 0, with the capture rules of §7.1. Sessions already stored continue from their stored offset;
+   - reads the Claude Code transcripts that already exist for this repository (the folders `<claude>/projects/<encoded path>` whose encoded path is the repository root or a folder inside it, where `<claude>` is `CLAUDE_CONFIG_DIR` or else `~/.claude`, through `IClaudeHome`; a transcript is ingested only when its recorded `cwd` is inside the repository root, and no other file under the Claude folder is opened), from offset 0, with the capture rules of §7.1. Sessions already stored continue from their stored offset;
    - records the commits of the last `learning.history_days` days through `IGitClient` (§7.1 commits).
 2. Transcripts are opened read-only (R-SEC-5) and everything is redacted before storage (R-SEC-1). No network is used.
 3. Silent corrections (§7.2) are then found for those commits wherever AI edits recorded before the commit exist; chat corrections (§7.3) come from the history transcripts when `tenet learn` runs.
-4. `tenet init` ends by offering `tenet sync --history`, and `tenet learn` when an LLM provider is set. The independence rule (§7.4) and approval (§7.7) are unchanged, so a day-one rule still needs three independent corrections.
+4. `tenet init` ends by offering `tenet sync --history` (no network) and, when an LLM provider is set, printing the `tenet learn` command for the developer to run; `init` itself never opens a network connection (R-SEC-14). The independence rule (§7.4) and approval (§7.7) are unchanged, so a day-one rule still needs three independent corrections.
+5. History import is best effort: transcripts the AI tool already deleted are simply missing (§7.1). AI edits read from history are stored with `source = history`; the scorecard does not count them (§7.21).
 
 ### 7.19 Auto-fix (FR-24)
 
 1. Call C4 may return a `Fix` with the rule: an ast-grep `fix` template, plain text, at most 2,000 characters. The rule file stores it as `check.fix` (§5.3).
-2. **Fix validation**, run after the four steps of §7.5: Tenet applies the fix to each correction's "before" code (or each `Invalid` example), in a temporary copy outside the repository, using ast-grep with Tenet's own config (§7.13). Every result must be accepted by ast-grep and must no longer be hit by the rule. A fix that fails is retried within `learning.max_generation_attempts`; after that the rule is kept without a fix and the reason is recorded in the candidate.
+2. **Fix validation**, run after the four steps of §7.5: Tenet applies the fix to each correction's "before" code (or each `Invalid` example), in a temporary copy outside the repository, using ast-grep with Tenet's own config (§7.13). Every result must: parse with no error nodes; equal, after normalising whitespace, that correction's "after" text (learned rule) or a confirmed valid example (rule from words); no longer be hit by the rule; and not be hit by any approved rule (the conflict check of §7.7). So a fix that deletes or garbles the code fails. Inside `tenet learn` a failed fix is retried within `learning.max_generation_attempts`; after that the rule is kept without a fix and the reason is recorded in the candidate (`fix_rejected_reason`).
 3. Rule tests (§5.4) also check the fix: for every `invalid` case, the fixed code must not be hit.
-4. The failure message (§4.3) shows the fix under the rule's message, as plain text inside the fixed template, at most 5 lines and 300 characters (longer fixes end with `…`).
-5. `tenet fix [--files <path>…] [--rule <id>] [--dry-run]` finds the hits like `tenet check --changed` (or in the given files) and applies the fixes of rules in `warn` or `block` mode to the working tree, then prints a summary of the changed lines. `--dry-run` prints the changes and writes nothing. Only files inside the repository root are written. No hook and no CI run ever applies a fix. Exit codes: 0 done (or nothing to fix), 1 a fix could not be applied, 2 usage.
+4. The failure message (§4.3) shows the concrete replacement for the hit under the rule's message, as plain text inside the fixed template, at most 5 lines and 300 characters (longer fixes end with `…`).
+5. `tenet fix [--files <path>…] [--rule <id>] [--dry-run]` finds the hits like `tenet check --changed` (or in the given files) and applies the fixes of rules whose effective mode (after any demotion) is `warn` or `block` to the working tree, then prints a summary of the changed lines. `--dry-run` prints the changes and writes nothing. Tenet computes the new text itself from ast-grep's JSON output (each hit's `replacement` and byte range) and writes the file; ast-grep's own update mode is never used. A file outside the repository root, or one that is a symbolic link, junction or other reparse point, is skipped with a warning. Hits found by `tenet fix` are not stored as violations. No hook and no CI run ever applies a fix. Exit codes: 0 done (or nothing to fix), 1 a fix could not be applied, 2 usage.
 
 ### 7.20 Shared rule packs (FR-25)
 
-1. `tenet rule export <rule-id>… --out <file>` writes a rule pack (§5.8): for each approved rule its `id`, `summary`, `rationale`, `check` (including `fix`), `message` and its test cases. It leaves out `mode`, `approved_by`, `approved_at`, `backtest` and `learned_from`, which belong to the exporting repository.
-2. `tenet rule import <file>` reads a pack chosen by the developer. The pack is untrusted data (FR-19): it is read with a size cap of 1 MiB and the nesting limit of §5.2, every rule must pass the rule-file checks of §5.3 (data only, built-in languages, message ≤ 500 characters, fix ≤ 2,000 characters), and unknown keys are refused. No network is used.
-3. Each imported rule becomes a **candidate** with origin `imported`, never a rule file. Its test cases are the validation examples: steps 2–4 of §7.5 and the fix validation of §7.19 run on them, then the backtest on this repository and the conflict check of §7.7.
-4. A rule id that already exists here gets a numbered suffix in the candidate, shown in review. On approval the rule file records `learned_from: [{kind: imported, pack: <pack name>, source_rule: <original id>}]`.
+1. `tenet rule export <rule-id>… --out <file>` writes a rule pack (§5.8) to the path the developer names (a link there is refused; R-SEC-6): for each approved rule its `id`, `summary`, `rationale`, `check` (including `fix`), `message` and its test cases. It leaves out `mode`, `approved_by`, `approved_at`, `backtest` and `learned_from`, which belong to the exporting repository.
+2. `tenet rule import <file>` reads a pack chosen by the developer. The pack is untrusted data (FR-19): it is read with a size cap of 1 MiB and the nesting limit of §5.2, every rule must pass the rule-file checks of §5.3 and the pack limits of §5.8, and unknown keys are refused. Import makes **no network connection and no LLM call** (R-SEC-14).
+3. Each imported rule becomes a **candidate** with origin `imported`, never a rule file. Its test cases are its candidate examples (§7.5). Import runs the validation of §7.5 step 2 and the fix validation of §7.19 once, without retry, then the backtest of §7.6 without C5. A rule that fails validation is refused and no candidate is stored for it; a fix that fails is dropped and the candidate keeps the reason. The conflict check of §7.7 runs at approval.
+4. A rule id that already exists here gets a numbered suffix in the candidate, shown in review. The pack name and the source rule id are stored in the candidate (`source_pack`, `source_rule`). On approval the rule file records `learned_from: [{kind: imported, pack: <pack name>, source_rule: <original id>}]`.
 
 ### 7.21 Model scorecard (FR-26)
 
-`tenet profiles --scorecard [--format text|json]` reports, over the last `rules.health_window_days` days, for each model with a known name: its AI edits (rows in `ai_edits`), its breaks (violations counted as breaks by §7.9), and breaks per 100 AI edits in total and per rule. It names the model with the fewest breaks per 100 AI edits only when every model compared has at least 50 AI edits in the window; otherwise it says "not enough data" for the models below that. No LLM is used.
+`tenet profiles --scorecard [--format text|json]` reports, over the last `rules.health_window_days` days, for each model with a known name:
+
+- **AI edits:** edits captured live by the hooks (`ai_edits.source = live`; edits read by `--history` are not counted). Per rule, only edits to files the rule's globs match, made after the rule's `approved_at`.
+- **Breaks:** violations counted as breaks by §7.9, in total and per rule.
+- **Rates:** breaks per 100 AI edits, and the share of AI edits with at least one break with its 95 % Wilson interval, always next to the counts behind them.
+
+A model with fewer than 50 AI edits in the window is listed as "not enough data" and left out of every comparison. The scorecard says a model breaks rules less often than another only when both have at least 50 AI edits and their intervals do not overlap; otherwise it says the difference is not clear. It never ranks models as better overall, because models are often used for different tasks, and the output says so. No LLM is used.
 
 ### 7.22 Pre-edit warnings (FR-27)
 
-1. When `hooks.pre_edit_warnings` is on, the `pre-tool-use` hook for an edit tool (`Edit`, `Write`, `MultiEdit`) makes the target path repo-relative and finds the rules in effective `warn` or `block` mode whose `files` globs match it.
-2. If there are any, it returns a short note to the model and **allows** the edit: `tenet: rules for <file>: [<id>] <summary>; …`, at most 10 rules and 2,000 characters. With no matching rule it returns nothing.
-3. No check runs, nothing is written to the database, and the hook stays inside the start-up budget of §3.3. On any error it allows the edit silently (fail open).
-4. **[verify] in T4.16:** the channel that shows text to the model while allowing the call (`additionalContext` or an allow decision with a reason) is confirmed against the Claude Code hooks reference and a live payload before T4.16 is built. Cursor gets the same note through its `preToolUse` hook only if the T4.8 capture shows that channel reaches the model.
+1. When `hooks.pre_edit_warnings` is on, the `pre-tool-use` hook for an edit tool (`Edit`, `Write`) makes the target path repo-relative and finds the rules in effective `warn` or `block` mode whose `files` globs match it.
+2. If there are any, it returns a short note to the model in `hookSpecificOutput.additionalContext` and **no** `permissionDecision`, so Claude Code's own permission handling is unchanged: `tenet: rules for <file>: [<id>] <summary>; …`, at most 10 rules and 2,000 characters (R-SEC-12). With no matching rule it returns nothing.
+3. No check runs, nothing is written to the database, and the hook stays inside the start-up budget of §3.3. On any error it exits 0 with empty output (fail open).
+4. **[verify] in T4.16** (added after Gate 0): that `additionalContext` returned from PreToolUse reaches the model is confirmed against the Claude Code hooks reference and a live payload before T4.16 is built. If it does not, the owner is asked (S-11). Tenet never returns `allow` to carry the note: that would skip the user's permission prompt. Cursor gets the note in T4.16 only if the T4.8 capture shows a channel that reaches the model without a permission decision.
 
 ---
 
@@ -587,13 +597,13 @@ AI agents sometimes skip local hooks. When `hooks.bypass_guard` is on:
 
 **Kinds** (the marker text is part of stored data and committed rule test files, so these names are fixed): `anthropic-key`, `openai-key`, `google-key`, `aws-key`, `github-token`, `slack-token` (including Slack webhook URLs), `stripe-key` (including `whsec_` webhook secrets), `bearer-token`, `auth-header` (`Authorization: Basic|token …`, `x-api-key:`), `jwt`, `private-key` (PEM, OpenSSH, PGP blocks), `connection-string`, `assignment`, `env-value`, and `extra` for patterns from `redaction.extra_patterns`.
 
-**Rules for the generic kinds** (owner decisions, 2026-11-25):
+**Rules for the generic kinds** (the `assignment` colon form and the `env-value` key rule: owner decision, 2026-11-25; the rest: proposed, DECISIONS.md P3):
 
 - `assignment`: a secret-ish name (`password`, `passwd`, `pwd`, `pass`, `secret`, `token`, `api_key`, `auth`, `private_key`, `client_secret`, also inside longer names such as `aws_secret_access_key`) followed by `=`, `:=`, or `:` with a **quoted** value, or `:` when the name starts a line (YAML). TypeScript types and object members with identifiers (`password?: string`, `{ token: newToken }`) are kept.
 - Command-line flags (`--password=…`, `-p=…`) and query strings (`?token=…&`) are always redacted.
 - `env-value`: an `UPPER_KEY=value` line (with optional `export`, quotes, spaces, or a diff `+`/`-`) only when a `_`-separated part of the key is a secret word (KEY, SECRET, TOKEN, PASSWORD, PASSWD, PASS, PWD, CREDENTIAL(S), AUTH, PRIVATE, CERT, SIGNATURE, SALT). `MAX_RETRIES=3` and `NODE_ENV=production` are kept.
 - A quoted value without its closing quote is redacted to the end of the line; a `BEGIN … PRIVATE KEY` block without its END line is redacted to the end of the text. URL passwords are redacted up to 128 characters.
-- **Accepted residual risk (owner, 2026-11-25):** in code, an unquoted value after `=` that is a plain word of up to 15 letters without digits (e.g. `password = correcthorse`), an identifier, a member access, a call, `null`/`None`/`true`/`false`, or a `$VAR`/`${VAR}` reference is kept, so code like `token = refreshToken` stays readable in correction diffs. Quoted values, flags, query strings and `.env` lines are always redacted.
+- **Residual risk (proposed, DECISIONS.md P4):** in code, an unquoted value after `=` that is a plain word of up to 15 letters without digits (e.g. `password = correcthorse`), an identifier, a member access, a call, `null`/`None`/`true`/`false`, or a `$VAR`/`${VAR}` reference is kept, so code like `token = refreshToken` stays readable in correction diffs. Quoted values, flags, query strings and `.env` lines are always redacted.
 - Every built-in pattern runs in linear time; a test runs hostile inputs of 400 KB against each and requires < 2 s. Extra patterns are compiled with the linear-time engine (`RegexOptions.NonBacktracking`) and checked when the config loads (§5.2).
 
 ---
@@ -650,9 +660,9 @@ A requirement is met when its tests (named `FRnn_…`, R-TEST-2) pass and its ro
 | FR-19 | A repo config with an `llm` section is rejected; a fixture repo whose git config sets `core.fsmonitor`, an external diff and a textconv to a marker script runs none of them during any Tenet verb; a rule file with a custom language or an unknown key is not loaded; no LLM request offers tools; `check` and hooks open no network connection |
 | FR-20 | `doctor` reports each broken fixture (missing ast-grep, edited hook entry, failing rule test, forbidden config key) with a fix hint; `uninstall` restores hook configs and git hooks byte-for-byte to their pre-`init` state |
 | FR-21 | The pre-tool-use hook denies `git commit --no-verify`, `git commit -n` and `git push --no-verify` and allows a normal commit; `TENET_BYPASS` with a reason records `bypassed`; without a reason it is refused; CI ignores it |
-| FR-22 | With a scripted fake LLM, `tenet learn --rule` writes examples, waits for confirmation, and a confirmed statement becomes a candidate that passes validation, backtest and approval like a learned rule; nothing is stored before confirmation; nothing is enforced before approval |
+| FR-22 | With a scripted fake LLM, `tenet learn --rule` writes examples, waits for confirmation, and a confirmed statement becomes a candidate that passes validation, backtest and approval like a learned rule; no candidate is stored before confirmation; `--rule` without a terminal or with `--detach` exits 2; an example file over the line cap is refused; nothing is enforced before approval |
 | FR-23 | On a fixture home folder and repository, `tenet sync --history` ingests only the transcripts of that repository and the commits inside `learning.history_days`; a second run stores nothing new; three independent historical corrections produce one proposal, fewer produce none |
-| FR-24 | A generated fix that leaves a hit is rejected and the rule is kept without it; an accepted fix appears in the failure message within its cap; `tenet fix --dry-run` writes nothing; `tenet fix` changes only files inside the repository; no hook or CI run changes a file |
-| FR-25 | Export then import round-trips a rule into a candidate (never a rule file); a hostile pack (unknown key, custom language, oversized, deep nesting, long message) is refused without echoing values; an imported rule needs approval and a passing conflict check |
-| FR-26 | On a fixture database the scorecard's breaks per 100 AI edits equal the expected values; a model under 50 AI edits is marked "not enough data" and no recommendation names it |
-| FR-27 | An edit to a file matched by a `warn` rule gets the note and is allowed; a file with no rules gets no output; `off` and `shadow` rules are never listed; the hook stays within the start-up budget; an error allows the edit silently |
+| FR-24 | A generated fix that leaves a hit, deletes the code, or does not give the correction's "after" text is rejected and the rule is kept without it; the message shows the concrete replacement, never `$` variables; an accepted fix appears in the failure message within its cap; `tenet fix --dry-run` writes nothing; `tenet fix` changes only files inside the repository and skips links; no hook or CI run changes a file |
+| FR-25 | Export then import round-trips a rule into a candidate (never a rule file); a hostile pack (unknown key, custom language, oversized, deep nesting, long message) is refused without echoing values; a rule id that is not a slug (e.g. `../x`) is refused; import opens no network connection and makes no LLM call; an imported rule needs approval and a passing conflict check |
+| FR-26 | On a fixture database the scorecard's breaks per 100 AI edits equal the expected values; a model under 50 AI edits is marked "not enough data" and is left out of comparisons; edits read by `--history` are not counted; overlapping intervals give "not clear" |
+| FR-27 | An edit to a file matched by a `warn` rule gets the note in `additionalContext` and no permission decision; a file with no rules gets no output; `off` and `shadow` rules are never listed; the hook stays within the start-up budget; an error gives exit 0 and empty output |
