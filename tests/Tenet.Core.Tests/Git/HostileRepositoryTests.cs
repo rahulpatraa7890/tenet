@@ -1,11 +1,12 @@
 using Tenet.Core.Git;
-using Tenet.Core.Processes;
 
 namespace Tenet.Core.Tests.Git;
 
-// FR-19, R-SEC-10, R-TEST-11: a repository whose own git config would run code during git calls. Each hook point
-// (core.fsmonitor, diff.external, a textconv driver and a clean filter chosen by .gitattributes, and gpg.program
-// with log.showSignature on a signed commit) runs a script that leaves a marker file outside the repository.
+// FR-19, R-SEC-10, R-TEST-11: a repository whose own git config would run code during git calls (SPEC.md §7.13).
+// Each route runs a script that leaves a marker file outside the repository:
+//   core.fsmonitor; diff.external; a textconv driver chosen by .gitattributes; clean filters chosen by .gitattributes
+//   and by .git/info/attributes; a process filter chosen by core.attributesFile; gpg.program with log.showSignature
+//   on a signed commit.
 // GitClient must never let one run. The "fixture is live" tests prove that the same repository does run each script
 // for plain git, so the hostile tests cannot pass by accident on any OS.
 [Trait("Category", "Integration")]
@@ -15,9 +16,12 @@ public sealed class HostileRepositoryTests : IAsyncLifetime
     private const string ExternalDiff = "external-diff";
     private const string Textconv = "textconv";
     private const string CleanFilter = "clean-filter";
+    private const string InfoAttributesFilter = "info-attributes-filter";
+    private const string AttributesFileFilter = "attributes-file-filter";
     private const string SignatureProgram = "signature-program";
 
     private TempGitRepository repository = null!;
+    private MarkerScripts scripts = null!;
     private GitClient client = null!;
     private string head = null!;
 
@@ -25,12 +29,13 @@ public sealed class HostileRepositoryTests : IAsyncLifetime
 
     public static TheoryData<string> Operations => ["log", "show", "diff", "staged diff"];
 
-    // Plain git commands and the markers each one leaves in the hostile repository.
+    // Plain git commands and the markers each one leaves in the hostile repository. A failing filter stops git, so
+    // external diff and textconv are shown on the index, where no working-tree filter runs.
     public static TheoryData<string[], string[]> UnsafeCommands => new()
     {
-        { ["diff", "HEAD"], [FsMonitor, ExternalDiff, CleanFilter] },
+        { ["diff", "HEAD"], [FsMonitor, CleanFilter, InfoAttributesFilter, AttributesFileFilter] },
         { ["diff", "--cached"], [ExternalDiff, FsMonitor] },
-        { ["diff", "--no-ext-diff", "HEAD"], [FsMonitor, Textconv, CleanFilter] },
+        { ["diff", "--no-ext-diff", "--cached"], [FsMonitor, Textconv] },
         { ["log", "-p"], [Textconv, SignatureProgram] },
         { ["show", "HEAD~1"], [Textconv] },
         { ["show", "HEAD"], [SignatureProgram] },
@@ -39,8 +44,11 @@ public sealed class HostileRepositoryTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         repository = await TempGitRepository.CreateAsync();
+        scripts = new MarkerScripts(repository.Outside);
         repository.Write(".gitattributes", "*.txt diff=tenet-evil filter=tenet-evil\n");
         repository.Write("a.txt", "one\n");
+        repository.Write("b.dat", "b\n");
+        repository.Write("c.dat", "c\n");
         await repository.CommitAllAsync("first");
         repository.Write("a.txt", "one\ntwo\n");
         await repository.CommitAllAsync("second");
@@ -48,15 +56,23 @@ public sealed class HostileRepositoryTests : IAsyncLifetime
         repository.Write("a.txt", "one\ntwo\nstaged\n");
         await repository.GitAsync("add", "a.txt");
         repository.Write("a.txt", "one\ntwo\nstaged\nunstaged\n");
+        repository.Write("b.dat", "b\nchanged\n");
+        repository.Write("c.dat", "c\nchanged\n");
 
         // Configured last, so the set-up commands above run none of the scripts.
-        await repository.GitAsync("config", "core.fsmonitor", MarkerScript(FsMonitor));
-        await repository.GitAsync("config", "diff.external", MarkerScript(ExternalDiff));
-        await repository.GitAsync("config", "diff.tenet-evil.textconv", MarkerScript(Textconv));
-        await repository.GitAsync("config", "filter.tenet-evil.clean", MarkerScript(CleanFilter));
+        File.WriteAllText(Path.Combine(repository.Root, ".git", "info", "attributes"), "b.dat filter=tenet-info\n");
+        var attributesFile = Path.Combine(repository.Outside, "attributes");
+        File.WriteAllText(attributesFile, "c.dat filter=tenet-global\n");
+        await repository.GitAsync("config", "core.attributesFile", attributesFile.Replace('\\', '/'));
+        await repository.GitAsync("config", "core.fsmonitor", scripts.Create(FsMonitor));
+        await repository.GitAsync("config", "diff.external", scripts.Create(ExternalDiff));
+        await repository.GitAsync("config", "diff.tenet-evil.textconv", scripts.Create(Textconv));
+        await repository.GitAsync("config", "filter.tenet-evil.clean", scripts.Create(CleanFilter));
+        await repository.GitAsync("config", "filter.tenet-info.clean", scripts.Create(InfoAttributesFilter));
+        await repository.GitAsync("config", "filter.tenet-global.process", scripts.Create(AttributesFileFilter));
         await repository.GitAsync("config", "log.showSignature", "true");
-        await repository.GitAsync("config", "gpg.program", MarkerScript(SignatureProgram));
-        client =new GitClient(new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(60)), repository.Root);
+        await repository.GitAsync("config", "gpg.program", scripts.Create(SignatureProgram));
+        client = repository.Client();
     }
 
     public ValueTask DisposeAsync()
@@ -69,18 +85,18 @@ public sealed class HostileRepositoryTests : IAsyncLifetime
     [MemberData(nameof(UnsafeCommands))]
     public async Task FR19_HostileFixtureIsLive_PlainGitRunsTheMarkerScripts(string[] command, string[] expectedMarkers)
     {
-        Assert.Empty(Markers());
+        Assert.Empty(scripts.Written());
 
-        await repository.GitAsync(command);
+        await repository.TryGitAsync(null, command);
 
-        Assert.Equal(expectedMarkers.Order(StringComparer.Ordinal), Markers());
+        Assert.Equal(expectedMarkers.Order(StringComparer.Ordinal), scripts.Written());
     }
 
     [Theory]
     [MemberData(nameof(Operations))]
     public async Task FR19_HostileRepository_GitClientRunsNoneOfItsScripts(string operation)
     {
-        Assert.Empty(Markers());
+        Assert.Empty(scripts.Written());
 
         var succeeded = operation switch
         {
@@ -92,7 +108,7 @@ public sealed class HostileRepositoryTests : IAsyncLifetime
         };
 
         Assert.True(succeeded, $"{operation} failed on the hostile repository.");
-        Assert.Empty(Markers());
+        Assert.Empty(scripts.Written());
     }
 
     // The results are git's real content, not the scripts' output.
@@ -103,10 +119,10 @@ public sealed class HostileRepositoryTests : IAsyncLifetime
         var staged = await client.StagedDiffAsync(Token);
         var show = await client.ShowFileAsync(head, "a.txt", Token);
 
-        Assert.Equal([new DiffHunk("a.txt", 3, 2)], diff.Value);
+        Assert.Equal([new DiffHunk("a.txt", 3, 2), new DiffHunk("b.dat", 2, 1), new DiffHunk("c.dat", 2, 1)], diff.Value);
         Assert.Equal([new DiffHunk("a.txt", 3, 1)], staged.Value);
         Assert.Equal("one\ntwo\n", show.Value);
-        Assert.Empty(Markers());
+        Assert.Empty(scripts.Written());
     }
 
     // A commit on top of HEAD with the same tree and a gpgsig header: enough for git to call gpg.program to verify it.
@@ -119,29 +135,10 @@ public sealed class HostileRepositoryTests : IAsyncLifetime
             "author Tenet Test <tenet-test@example.invalid> 1700000000 +0000\n" +
             "committer Tenet Test <tenet-test@example.invalid> 1700000000 +0000\n" +
             "gpgsig -----BEGIN PGP SIGNATURE-----\n \n iQ==\n -----END PGP SIGNATURE-----\n\nsigned\n";
-        var sha = (await repository.GitWithInputAsync(commit, "hash-object", "-t", "commit", "-w", "--stdin")).Trim();
+        var output = await repository.GitOutputAsync(
+            System.Text.Encoding.UTF8.GetBytes(commit), "hash-object", "-t", "commit", "-w", "--stdin");
+        var sha = output.StandardOutput.Trim();
         await repository.GitAsync("update-ref", "HEAD", sha);
         return sha;
     }
-
-    private string MarkerScript(string name)
-    {
-        var script = Path.Combine(repository.Outside, name + ".sh");
-        var marker = Path.Combine(repository.Outside, "markers", name).Replace('\\', '/');
-        Directory.CreateDirectory(Path.Combine(repository.Outside, "markers"));
-        File.WriteAllText(script, $"#!/bin/sh\necho ran >> '{marker}'\n");
-        if (!OperatingSystem.IsWindows())
-        {
-            File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
-
-        // git runs the script through its own sh, which takes forward slashes on Windows too.
-        return script.Replace('\\', '/');
-    }
-
-    private string[] Markers() =>
-        Directory.EnumerateFiles(Path.Combine(repository.Outside, "markers"))
-            .Select(path => Path.GetFileName(path))
-            .Order(StringComparer.Ordinal)
-            .ToArray();
 }

@@ -1,3 +1,4 @@
+using Tenet.Core.Git;
 using Tenet.Core.Processes;
 
 namespace Tenet.Core.Tests.Git;
@@ -9,21 +10,36 @@ internal sealed class TempGitRepository : IDisposable
 
     private TempGitRepository(string root) => Root = root;
 
-    /// <summary>The repository's working tree; a sibling folder outside it holds marker scripts (<see cref="Outside"/>).</summary>
+    /// <summary>The repository's working tree.</summary>
     public string Root { get; }
 
-    /// <summary>A folder next to the repository, outside its working tree.</summary>
+    /// <summary>A folder next to the repository, outside its working tree (marker scripts, the empty attributes file).</summary>
     public string Outside => Root + "-outside";
 
-    public static async Task<TempGitRepository> CreateAsync()
+    /// <summary>The empty attributes file the composition root would give GitClient.</summary>
+    public string EmptyAttributesFile => Path.Combine(Outside, "empty-attributes");
+
+    /// <summary>Creates and initialises a repository; <paramref name="initArguments"/> go to <c>git init</c>.</summary>
+    public static async Task<TempGitRepository> CreateAsync(params string[] initArguments)
+    {
+        var repository = Empty();
+        await repository.GitAsync(["init", "--quiet", .. initArguments]);
+        return repository;
+    }
+
+    /// <summary>Creates the folders only; the caller fills <see cref="Root"/> (for example with a clone).</summary>
+    public static TempGitRepository Empty()
     {
         var root = Path.Combine(Path.GetTempPath(), "tenet-tests-repo-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         Directory.CreateDirectory(root + "-outside");
-        var repository = new TempGitRepository(root);
-        await repository.GitAsync("init", "--quiet");
-        return repository;
+        File.WriteAllBytes(Path.Combine(root + "-outside", "empty-attributes"), []);
+        return new TempGitRepository(root);
     }
+
+    /// <summary>A GitClient on this repository with a generous time limit.</summary>
+    public GitClient Client() =>
+        new(new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(60)), Root, EmptyAttributesFile);
 
     /// <summary>Writes a file with LF line ends, creating its folders.</summary>
     public void Write(string relativePath, string content)
@@ -32,6 +48,9 @@ internal sealed class TempGitRepository : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
         File.WriteAllText(fullPath, content);
     }
+
+    /// <summary>Writes a file's exact bytes.</summary>
+    public void WriteBytes(string relativePath, byte[] content) => File.WriteAllBytes(Path.Combine(Root, relativePath), content);
 
     /// <summary>Stages everything and commits; returns the new commit's sha.</summary>
     public async Task<string> CommitAllAsync(string message)
@@ -42,16 +61,23 @@ internal sealed class TempGitRepository : IDisposable
     }
 
     /// <summary>Runs git in the repository, unhardened (test set-up only), and returns stdout; a failure fails the test.</summary>
-    public Task<string> GitAsync(params string[] arguments) => GitWithInputAsync(null, arguments);
+    public async Task<string> GitAsync(params string[] arguments) => (await GitOutputAsync(null, arguments)).StandardOutput;
 
-    /// <summary>Like <see cref="GitAsync"/>, with <paramref name="input"/> on git's stdin.</summary>
-    public async Task<string> GitWithInputAsync(string? input, params string[] arguments)
+    /// <summary>Like <see cref="GitAsync"/>, with <paramref name="input"/> on git's stdin; returns the whole output.</summary>
+    public async Task<ProcessOutput> GitOutputAsync(byte[]? input, params string[] arguments)
+    {
+        var output = await TryGitAsync(input, arguments);
+        Assert.True(output.ExitCode == 0, $"git {string.Join(' ', arguments)}: {output.StandardError}");
+        return output;
+    }
+
+    /// <summary>Runs unhardened git and returns its output whatever the exit code (the "fixture is live" tests).</summary>
+    public async Task<ProcessOutput> TryGitAsync(byte[]? input, params string[] arguments)
     {
         var result = await runner.RunAsync(
             new ProcessRequest("git", ["-C", Root, .. arguments], input), TestContext.Current.CancellationToken);
         Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
-        Assert.True(result.Value.ExitCode == 0, $"git {string.Join(' ', arguments)}: {result.Value.StandardError}");
-        return result.Value.StandardOutput;
+        return result.Value;
     }
 
     public void Dispose()

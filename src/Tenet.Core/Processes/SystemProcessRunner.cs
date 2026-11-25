@@ -13,6 +13,9 @@ namespace Tenet.Core.Processes;
 /// </summary>
 public sealed class SystemProcessRunner : IProcessRunner
 {
+    // Decodes stdout; invalid bytes become U+FFFD in the text view while StandardOutputBytes keeps them.
+    private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
+
     /// <inheritdoc />
     public async Task<Result<ProcessOutput>> RunAsync(ProcessRequest request, CancellationToken cancellationToken)
     {
@@ -32,16 +35,20 @@ public sealed class SystemProcessRunner : IProcessRunner
         }
 
         // Both pipes are drained before any input is written, so a child that answers while it reads cannot deadlock.
-        var standardOutput = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
+        var standardOutput = ReadAllBytesAsync(process.StandardOutput.BaseStream);
         var standardError = process.StandardError.ReadToEndAsync(CancellationToken.None);
         try
         {
             await WriteStandardInputAsync(process, request.StandardInput, cancellationToken).ConfigureAwait(false);
             await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+            var outputBytes = await standardOutput.WaitAsync(cancellationToken).ConfigureAwait(false);
             return Result<ProcessOutput>.Success(new ProcessOutput(
                 process.ExitCode,
-                await standardOutput.WaitAsync(cancellationToken).ConfigureAwait(false),
-                await standardError.WaitAsync(cancellationToken).ConfigureAwait(false)));
+                Utf8.GetString(outputBytes),
+                await standardError.WaitAsync(cancellationToken).ConfigureAwait(false))
+            {
+                StandardOutputBytes = outputBytes,
+            });
         }
         catch (OperationCanceledException)
         {
@@ -50,15 +57,23 @@ public sealed class SystemProcessRunner : IProcessRunner
         }
     }
 
+    // stdout is kept as bytes (git patch-id needs them unchanged) and decoded once for the text view.
+    private static async Task<byte[]> ReadAllBytesAsync(Stream stream)
+    {
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer, CancellationToken.None).ConfigureAwait(false);
+        return buffer.ToArray();
+    }
+
     // The child never reads Tenet's own stdin (a hook payload): it gets the request's input or nothing, then end of file.
-    private static async Task WriteStandardInputAsync(Process process, string? input, CancellationToken cancellationToken)
+    private static async Task WriteStandardInputAsync(Process process, byte[]? input, CancellationToken cancellationToken)
     {
         try
         {
             if (input is not null)
             {
                 // Written as bytes past the writer's buffer, so nothing is left to flush if the child stops reading.
-                await process.StandardInput.BaseStream.WriteAsync(Encoding.UTF8.GetBytes(input), cancellationToken).ConfigureAwait(false);
+                await process.StandardInput.BaseStream.WriteAsync(input, cancellationToken).ConfigureAwait(false);
                 await process.StandardInput.BaseStream.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
 
@@ -94,7 +109,6 @@ public sealed class SystemProcessRunner : IProcessRunner
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
         foreach (var argument in request.Arguments)

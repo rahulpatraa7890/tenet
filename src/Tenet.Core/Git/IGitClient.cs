@@ -4,8 +4,10 @@ using Tenet.Core.Results;
 namespace Tenet.Core.Git;
 
 /// <summary>
-/// The only way Tenet runs git (R-SEC-10). Every call carries the safe flags of SPEC.md §7.13, so the repository's
-/// git config cannot run code during Tenet's own calls. No call triggers a git hook.
+/// The only way Tenet runs git (R-SEC-10). Every call carries the flags of SPEC.md §7.13. The hostile-repository
+/// tests show that, with them, none of the routes listed there runs a program or fetches: fsmonitor, external diff
+/// (also in a submodule), textconv, clean and process filters, the signature program, submodule filters and lazy
+/// fetch. The operations used here (log, show, diff, patch-id, config) trigger no git hook.
 /// </summary>
 public interface IGitClient
 {

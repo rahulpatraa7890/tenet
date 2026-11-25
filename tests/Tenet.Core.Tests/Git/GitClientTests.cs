@@ -16,7 +16,7 @@ public sealed class GitClientTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         repository = await TempGitRepository.CreateAsync();
-        client = new GitClient(new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(60)), repository.Root);
+        client = repository.Client();
     }
 
     public ValueTask DisposeAsync()
@@ -69,8 +69,7 @@ public sealed class GitClientTests : IAsyncLifetime
         await repository.CommitAllAsync("first");
         repository.Write("a.txt", "one\ntwo\n");
         var sha = await repository.CommitAllAsync("second");
-        var patch = await repository.GitAsync("show", "--format=medium", sha);
-        var expected = await PatchIdOfAsync(patch);
+        var expected = await GitsOwnPatchIdAsync(sha);
 
         var result = await client.LogAsync("HEAD", 1, Token);
 
@@ -261,10 +260,116 @@ public sealed class GitClientTests : IAsyncLifetime
         Assert.Equal([new DiffHunk("a.txt", 1, 2)], result.Value);
     }
 
-    private static async Task<string> PatchIdOfAsync(string patch)
+    // N1: a repository's core.worktree must not point Tenet's diffs at another folder.
+    [Fact]
+    public async Task FR19_CoreWorktreeElsewhere_DiffStillReadsTheRepositoryRoot()
     {
-        var result = await new SystemProcessRunner().RunAsync(
-            new ProcessRequest("git", ["patch-id", "--stable"], patch), Token);
-        return result.Value.StandardOutput.Split(' ')[0];
+        repository.Write("a.txt", "a\n");
+        await repository.CommitAllAsync("first");
+        repository.Write("a.txt", "a\nmine\n");
+        var elsewhere = Path.Combine(repository.Outside, "elsewhere");
+        Directory.CreateDirectory(elsewhere);
+        File.WriteAllText(Path.Combine(elsewhere, "a.txt"), "x\ny\nz\n");
+        await repository.GitAsync("config", "core.worktree", elsewhere.Replace('\\', '/'));
+        var plain = await repository.TryGitAsync(null, "diff", "--unified=0", "HEAD");
+        Assert.Contains("+z", plain.StandardOutput, StringComparison.Ordinal);
+
+        var result = await client.DiffAsync(Token);
+
+        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
+        Assert.Equal([new DiffHunk("a.txt", 2, 1)], result.Value);
+    }
+
+    // S2: --attr-source needs the empty tree of the repository's own object format.
+    [Fact]
+    public async Task Sha256Repository_EveryOperationWorks()
+    {
+        using var sha256 = await TempGitRepository.CreateAsync("--object-format=sha256");
+        var client256 = sha256.Client();
+        sha256.Write("a.txt", "a\n");
+        await sha256.CommitAllAsync("first");
+        sha256.Write("a.txt", "a\nb\n");
+        var sha = await sha256.CommitAllAsync("second");
+        sha256.Write("a.txt", "a\nb\nc\n");
+
+        var log = await client256.LogAsync("HEAD", 10, Token);
+        var show = await client256.ShowFileAsync("HEAD", "a.txt", Token);
+        var diff = await client256.DiffAsync(Token);
+        var staged = await client256.StagedDiffAsync(Token);
+
+        Assert.True(log.IsSuccess, log.IsSuccess ? null : log.Error.Message);
+        Assert.Equal(sha, log.Value[0].Sha);
+        Assert.Equal(64, sha.Length);
+        Assert.NotNull(log.Value[0].PatchId);
+        Assert.Equal("a\nb\n", show.Value);
+        Assert.Equal([new DiffHunk("a.txt", 3, 1)], diff.Value);
+        Assert.True(staged.IsSuccess, staged.IsSuccess ? null : staged.Error.Message);
+        Assert.Empty(staged.Value);
+    }
+
+    // S3: two changes that differ only in bytes that are not UTF-8 must get two patch ids, each equal to git's own.
+    [Fact]
+    public async Task Log_NonUtf8Content_PatchIdsAreGitsOwnAndDistinct()
+    {
+        repository.Write("f.txt", "old\n");
+        await repository.CommitAllAsync("base");
+        await repository.GitAsync("checkout", "--quiet", "-b", "e-acute");
+        repository.WriteBytes("f.txt", [(byte)'c', (byte)'a', (byte)'f', 0xE9, (byte)'\n']);
+        var first = await repository.CommitAllAsync("latin-1 e acute");
+        await repository.GitAsync("checkout", "--quiet", "main");
+        await repository.GitAsync("checkout", "--quiet", "-b", "e-grave");
+        repository.WriteBytes("f.txt", [(byte)'c', (byte)'a', (byte)'f', 0xE8, (byte)'\n']);
+        var second = await repository.CommitAllAsync("latin-1 e grave");
+
+        var acute = await client.LogAsync("e-acute", 1, Token);
+        var grave = await client.LogAsync("e-grave", 1, Token);
+
+        Assert.Equal(await GitsOwnPatchIdAsync(first), acute.Value[0].PatchId);
+        Assert.Equal(await GitsOwnPatchIdAsync(second), grave.Value[0].PatchId);
+        Assert.NotEqual(acute.Value[0].PatchId, grave.Value[0].PatchId);
+    }
+
+    // S4: the repository's diff settings must not change patch ids.
+    [Fact]
+    public async Task Log_RepositoryDiffSettings_DoNotChangePatchIds()
+    {
+        repository.Write("a.txt", "1\n2\n3\n4\n5\n6\n7\n8\n9\n");
+        repository.Write("b.txt", "b\n");
+        await repository.CommitAllAsync("first");
+        repository.Write("a.txt", "1\n2\nthree\n4\n5\n6\n7\neight\n9\n");
+        File.Move(Path.Combine(repository.Root, "b.txt"), Path.Combine(repository.Root, "c.txt"));
+        var sha = await repository.CommitAllAsync("second");
+        var before = await client.LogAsync("HEAD", 1, Token);
+
+        await repository.GitAsync("config", "diff.context", "0");
+        await repository.GitAsync("config", "diff.algorithm", "histogram");
+        await repository.GitAsync("config", "diff.renames", "copies");
+        await repository.GitAsync("config", "diff.noprefix", "true");
+        var after = await client.LogAsync("HEAD", 1, Token);
+
+        Assert.Equal(sha, after.Value[0].Sha);
+        Assert.Equal(before.Value[0].PatchId, after.Value[0].PatchId);
+    }
+
+    // S5: i18n.logOutputEncoding must not change what Tenet reads.
+    [Fact]
+    public async Task Log_RepositoryLogOutputEncoding_IsIgnored()
+    {
+        repository.Write("a.txt", "a\n");
+        await repository.CommitAllAsync("café");
+        await repository.GitAsync("config", "i18n.logOutputEncoding", "ISO-8859-1");
+
+        var result = await client.LogAsync("HEAD", 1, Token);
+
+        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
+        Assert.Equal("café", result.Value[0].Message);
+    }
+
+    // git's own pipeline, on raw bytes: git log -p -1 <sha> | git patch-id --stable.
+    private async Task<string> GitsOwnPatchIdAsync(string sha)
+    {
+        var patch = await repository.GitOutputAsync(null, "log", "-p", "-1", sha);
+        var ids = await repository.GitOutputAsync(patch.StandardOutputBytes.ToArray(), "patch-id", "--stable");
+        return ids.StandardOutput.Split(' ')[0];
     }
 }

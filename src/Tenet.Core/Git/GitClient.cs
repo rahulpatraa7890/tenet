@@ -5,8 +5,10 @@ using Tenet.Core.Results;
 namespace Tenet.Core.Git;
 
 /// <summary>
-/// <see cref="IGitClient"/> over the git CLI (R-PAT-2, Adapter). The runner it is given carries the time limit
-/// (R-PERF-4); the repository root comes from Tenet, never from repository content.
+/// <see cref="IGitClient"/> over the git CLI (R-PAT-2, Adapter). Each operation first lists the repository's filter
+/// drivers and object format with a hardened <c>git config</c>, then runs its commands with every flag of SPEC.md
+/// §7.13. The runner it is given carries the time limit (R-PERF-4); the repository root and the empty attributes file
+/// come from Tenet, never from repository content.
 /// </summary>
 public sealed class GitClient : IGitClient
 {
@@ -14,20 +16,25 @@ public sealed class GitClient : IGitClient
     private const string LogFormat = "--format=%x00%H%x00%cI%x00%an%x00%B";
     private const int MaxErrorLength = 300;
 
-    // Fixed prefixes and no colour, so a user's diff.noprefix, diff.mnemonicPrefix or color.ui cannot change the
-    // output that Tenet parses or the patch ids it computes.
-    private static readonly string[] PatchFormat = ["--no-color", "--src-prefix=a/", "--dst-prefix=b/"];
+    // git config exits with 1 when no key matches: the repository simply names no filter driver.
+    private const int ConfigNoMatchExitCode = 1;
 
     private readonly IProcessRunner runner;
     private readonly string repositoryRoot;
+    private readonly string emptyAttributesFile;
 
-    /// <summary>Runs git in <paramref name="repositoryRoot"/> through <paramref name="runner"/>.</summary>
-    public GitClient(IProcessRunner runner, string repositoryRoot)
+    /// <summary>
+    /// Runs git in <paramref name="repositoryRoot"/> through <paramref name="runner"/>. <paramref name="emptyAttributesFile"/>
+    /// is an empty file Tenet owns, used as <c>core.attributesFile</c> so the user's global attributes name no filter.
+    /// </summary>
+    public GitClient(IProcessRunner runner, string repositoryRoot, string emptyAttributesFile)
     {
         ArgumentNullException.ThrowIfNull(runner);
         ArgumentException.ThrowIfNullOrWhiteSpace(repositoryRoot);
+        ArgumentException.ThrowIfNullOrWhiteSpace(emptyAttributesFile);
         this.runner = runner;
-        this.repositoryRoot = repositoryRoot;
+        this.repositoryRoot = Path.GetFullPath(repositoryRoot);
+        this.emptyAttributesFile = emptyAttributesFile;
     }
 
     /// <inheritdoc />
@@ -35,10 +42,15 @@ public sealed class GitClient : IGitClient
     {
         ArgumentException.ThrowIfNullOrEmpty(revision);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxCount, 1);
-        string[] range = [$"--max-count={maxCount}", "--end-of-options", revision, "--"];
+        var safety = await SafetyAsync(cancellationToken).ConfigureAwait(false);
+        if (!safety.IsSuccess)
+        {
+            return Result<IReadOnlyList<Commit>>.Failure(safety.Error);
+        }
 
+        string[] range = [$"--max-count={maxCount}", "--end-of-options", revision, "--"];
         var metadata = await RunAsync(
-            GitCommandLine.History(repositoryRoot, "log", ["-z", "--name-only", "--no-color", LogFormat, .. range]),
+            GitCommandLine.History(safety.Value, "log", ["-z", "--name-only", LogFormat, .. range]),
             cancellationToken).ConfigureAwait(false);
         if (!metadata.IsSuccess)
         {
@@ -46,8 +58,9 @@ public sealed class GitClient : IGitClient
         }
 
         // git patch-id reads "commit <sha>" headers followed by each commit's patch; the medium format has them.
+        // Three lines of context, whatever diff.context says, and git's raw bytes: patch ids must be git's own.
         var patches = await RunAsync(
-            GitCommandLine.History(repositoryRoot, "log", ["-p", "--format=medium", "--no-decorate", .. PatchFormat, .. range]),
+            GitCommandLine.History(safety.Value, "log", ["-p", "-U3", "--format=medium", "--no-decorate", .. range]),
             cancellationToken).ConfigureAwait(false);
         if (!patches.IsSuccess)
         {
@@ -55,27 +68,34 @@ public sealed class GitClient : IGitClient
         }
 
         var patchIds = await RunAsync(
-            GitCommandLine.Plain(repositoryRoot, "patch-id", ["--stable"], patches.Value),
+            GitCommandLine.Plain(safety.Value, "patch-id", ["--stable"], patches.Value.StandardOutputBytes),
             cancellationToken).ConfigureAwait(false);
         if (!patchIds.IsSuccess)
         {
             return Result<IReadOnlyList<Commit>>.Failure(patchIds.Error);
         }
 
-        var ids = PatchIdParser.Parse(patchIds.Value);
+        var ids = PatchIdParser.Parse(patchIds.Value.StandardOutput);
         return ids.IsSuccess
-            ? GitLogParser.Parse(metadata.Value, ids.Value)
+            ? GitLogParser.Parse(metadata.Value.StandardOutput, ids.Value)
             : Result<IReadOnlyList<Commit>>.Failure(ids.Error);
     }
 
     /// <inheritdoc />
-    public Task<Result<string>> ShowFileAsync(string revision, string path, CancellationToken cancellationToken)
+    public async Task<Result<string>> ShowFileAsync(string revision, string path, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(revision);
         ArgumentException.ThrowIfNullOrEmpty(path);
-        return RunAsync(
-            GitCommandLine.History(repositoryRoot, "show", ["--no-color", "--end-of-options", $"{revision}:{path}", "--"]),
-            cancellationToken);
+        var safety = await SafetyAsync(cancellationToken).ConfigureAwait(false);
+        if (!safety.IsSuccess)
+        {
+            return Result<string>.Failure(safety.Error);
+        }
+
+        var show = await RunAsync(
+            GitCommandLine.History(safety.Value, "show", ["--end-of-options", $"{revision}:{path}", "--"]),
+            cancellationToken).ConfigureAwait(false);
+        return show.IsSuccess ? Result<string>.Success(show.Value.StandardOutput) : Result<string>.Failure(show.Error);
     }
 
     /// <inheritdoc />
@@ -89,32 +109,48 @@ public sealed class GitClient : IGitClient
 
     private async Task<Result<IReadOnlyList<DiffHunk>>> DiffHunksAsync(string[] what, CancellationToken cancellationToken)
     {
+        var safety = await SafetyAsync(cancellationToken).ConfigureAwait(false);
+        if (!safety.IsSuccess)
+        {
+            return Result<IReadOnlyList<DiffHunk>>.Failure(safety.Error);
+        }
+
         var diff = await RunAsync(
-            GitCommandLine.DiffProducing(repositoryRoot, "diff", ["--unified=0", .. PatchFormat, .. what]),
-            cancellationToken).ConfigureAwait(false);
+            GitCommandLine.Diff(safety.Value, ["--unified=0", .. what]), cancellationToken).ConfigureAwait(false);
         return diff.IsSuccess
-            ? Result<IReadOnlyList<DiffHunk>>.Success(UnifiedDiffParser.Parse(diff.Value))
+            ? Result<IReadOnlyList<DiffHunk>>.Success(UnifiedDiffParser.Parse(diff.Value.StandardOutput))
             : Result<IReadOnlyList<DiffHunk>>.Failure(diff.Error);
     }
 
-    private async Task<Result<string>> RunAsync(ProcessRequest request, CancellationToken cancellationToken)
+    // Listed again for every operation, so a filter driver added since the last call is still blanked.
+    private async Task<Result<GitSafety>> SafetyAsync(CancellationToken cancellationToken)
     {
-        var run = await runner.RunAsync(request, cancellationToken).ConfigureAwait(false);
+        var query = GitCommandLine.SafetyQuery(repositoryRoot, emptyAttributesFile);
+        var run = await runner.RunAsync(query.Request, cancellationToken).ConfigureAwait(false);
         if (!run.IsSuccess)
         {
-            return Result<string>.Failure(run.Error);
+            return Result<GitSafety>.Failure(run.Error);
         }
 
-        if (run.Value.ExitCode != 0)
-        {
-            var subcommand = GitCommandLine.SubcommandOf(request);
-            return Result<string>.Failure(new Error(
-                ErrorCode.GitFailed,
-                $"git {subcommand} failed with exit code {run.Value.ExitCode}: {FirstLine(run.Value.StandardError)}"));
-        }
-
-        return Result<string>.Success(run.Value.StandardOutput);
+        return run.Value.ExitCode is 0 or ConfigNoMatchExitCode
+            ? GitSafetyParser.Parse(run.Value.ExitCode == 0 ? run.Value.StandardOutput : string.Empty, repositoryRoot, emptyAttributesFile)
+            : Result<GitSafety>.Failure(Failed(query, run.Value));
     }
+
+    private async Task<Result<ProcessOutput>> RunAsync(GitInvocation invocation, CancellationToken cancellationToken)
+    {
+        var run = await runner.RunAsync(invocation.Request, cancellationToken).ConfigureAwait(false);
+        if (!run.IsSuccess)
+        {
+            return run;
+        }
+
+        return run.Value.ExitCode == 0 ? run : Result<ProcessOutput>.Failure(Failed(invocation, run.Value));
+    }
+
+    private static Error Failed(GitInvocation invocation, ProcessOutput output) =>
+        new(ErrorCode.GitFailed,
+            $"git {invocation.Subcommand} failed with exit code {output.ExitCode}: {FirstLine(output.StandardError)}");
 
     private static string FirstLine(string text)
     {
