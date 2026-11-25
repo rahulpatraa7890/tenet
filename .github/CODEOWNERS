@@ -1,43 +1,49 @@
 # Owner review for security-sensitive paths (docs/requirements/RULES.md R-REV-4) and for the build supply chain
 # (R-DEP). A change under any path below needs the owner's review, not only an agent's or another developer's.
-# GitHub enforces this only when branch protection on main turns on "Require review from Code Owners".
 #
-# Code for the R-REV-4 areas must live in the folders named here, so ownership follows the code:
-#   GitClient -> src/Tenet.Core/Git/          config loading -> src/Tenet.Core/Config/
-#   redaction -> src/Tenet.Core/Redaction/    rule file loader -> src/Tenet.Checks/RuleFiles/
-#   hook adapters -> src/Tenet.Hooks/         what `tenet init` writes -> src/Tenet.Cli/Init/
-#   LLM request building -> src/Tenet.Agent/Llm/
+# GitHub enforces this only when branch protection on main turns on "Require review from Code Owners". GitHub never
+# lets a pull request's author approve it, so with that setting on, a pull request the owner opens personally needs
+# another approver or an admin bypass.
+#
+# Intended folders for the R-REV-4 code (pending the owner's approval and a matching note in ARCHITECTURE.md §7):
+#   GitClient -> src/Tenet.Core/Git/              config loading -> src/Tenet.Core/Config/
+#   redaction -> src/Tenet.Core/Redaction/        rule file loader -> src/Tenet.Checks/RuleFiles/
+#   hook adapters -> src/Tenet.Hooks/             what `tenet init` writes -> src/Tenet.Cli/Init/ and
+#                                                 the AGENTS.md block writer -> src/Tenet.Handoff/AgentsBlock/
+#   LLM request building -> src/Tenet.Agent/Llm/ and its prompts -> src/Tenet.Agent/Prompts/ (R-LLM-3)
 # Later lines win in CODEOWNERS; every line here names the same owner, so order does not matter.
 
 # R-REV-4: GitClient, config loading, redaction
-/src/Tenet.Core/Git/            @rahulpatraa7890
-/src/Tenet.Core/Config/         @rahulpatraa7890
-/src/Tenet.Core/Redaction/      @rahulpatraa7890
+/src/Tenet.Core/Git/              @rahulpatraa7890
+/src/Tenet.Core/Config/           @rahulpatraa7890
+/src/Tenet.Core/Redaction/        @rahulpatraa7890
 
 # R-REV-4: the rule file loader
-/src/Tenet.Checks/RuleFiles/    @rahulpatraa7890
+/src/Tenet.Checks/RuleFiles/      @rahulpatraa7890
 
 # R-REV-4: hook adapters and anything `tenet init` writes
-/src/Tenet.Hooks/               @rahulpatraa7890
-/src/Tenet.Cli/Init/            @rahulpatraa7890
+/src/Tenet.Hooks/                 @rahulpatraa7890
+/src/Tenet.Cli/Init/              @rahulpatraa7890
+/src/Tenet.Handoff/AgentsBlock/   @rahulpatraa7890
 
-# R-REV-4: LLM request building
-/src/Tenet.Agent/Llm/           @rahulpatraa7890
+# R-REV-4: LLM request building, including the prompt files
+/src/Tenet.Agent/Llm/             @rahulpatraa7890
+/src/Tenet.Agent/Prompts/         @rahulpatraa7890
 
 # R-REV-4: release and CI workflows, review setup
-/.github/                       @rahulpatraa7890
+/.github/                         @rahulpatraa7890
 
 # R-DEP: build supply chain (versions, lock files, SDK pin, audit settings, bundled ast-grep)
-/Directory.Build.props          @rahulpatraa7890
-/Directory.Packages.props       @rahulpatraa7890
-/global.json                    @rahulpatraa7890
-/src/Directory.Build.props      @rahulpatraa7890
-/tests/Directory.Build.props    @rahulpatraa7890
-**/packages.lock.json           @rahulpatraa7890
-/tools/ast-grep/                @rahulpatraa7890
+/Directory.Build.props            @rahulpatraa7890
+/Directory.Packages.props         @rahulpatraa7890
+/global.json                      @rahulpatraa7890
+/src/Directory.Build.props        @rahulpatraa7890
+/tests/Directory.Build.props      @rahulpatraa7890
+**/packages.lock.json             @rahulpatraa7890
+/tools/ast-grep/                  @rahulpatraa7890
 
 # The binding documents and agent rules: changes need the owner's approval (R-DOC-1, AGENTS.md §7)
-/AGENTS.md                      @rahulpatraa7890
-/CLAUDE.md                      @rahulpatraa7890
-/docs/requirements/             @rahulpatraa7890
-/.claude/skills/                @rahulpatraa7890
+/AGENTS.md                        @rahulpatraa7890
+/CLAUDE.md                        @rahulpatraa7890
+/docs/requirements/               @rahulpatraa7890
+/.claude/skills/                  @rahulpatraa7890
