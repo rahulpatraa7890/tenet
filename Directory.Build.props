@@ -9,4 +9,19 @@
     <IsAotCompatible>true</IsAotCompatible>
     <Deterministic>true</Deterministic>
   </PropertyGroup>
+
+  <!-- R-DEP-1: audit direct and transitive packages. With warnings as errors, a reported vulnerability fails the
+       build: high and critical always, every severity in Release builds. -->
+  <PropertyGroup>
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>high</NuGetAuditLevel>
+    <NuGetAuditLevel Condition="'$(Configuration)' == 'Release'">low</NuGetAuditLevel>
+  </PropertyGroup>
+
+  <!-- R-DEP-2: versions are locked; CI (GitHub sets CI=true) restores in locked mode. -->
+  <PropertyGroup>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode Condition="'$(CI)' == 'true'">true</RestoreLockedMode>
+  </PropertyGroup>
 </Project>

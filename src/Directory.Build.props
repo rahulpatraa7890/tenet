@@ -1,0 +1,11 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <!-- R-DEP-2: every shipped project declares PublishAot and the published RIDs, so `dotnet publish -r <rid>`
+       (with or without -p:PublishAot=true) restores against the
+       committed lock files, locally and in locked CI, and never rewrites them. -->
+  <PropertyGroup>
+    <PublishAot>true</PublishAot>
+    <RuntimeIdentifiers>win-x64;win-arm64;osx-arm64;osx-x64;linux-x64;linux-arm64;linux-musl-x64;linux-musl-arm64</RuntimeIdentifiers>
+  </PropertyGroup>
+</Project>
