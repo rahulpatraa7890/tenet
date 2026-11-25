@@ -62,12 +62,12 @@ Output formats: `text` is for people; `json` is a stable, source-generated schem
 | Command | Called by | Does |
 |---|---|---|
 | `tenet hook claude-code session-start` | Claude Code SessionStart | Registers the session and its model when the payload has one; runs a time-boxed `sync` |
-| `tenet hook claude-code model-switch` | Claude Code PostModelSwitch (documented, payload `from_model`, `to_model`; **[verify]** live payload: cannot be triggered in a headless run) | Updates the session's current model |
+| `tenet hook claude-code model-switch` | Claude Code PostModelSwitch (documented, payload `from_model`, `to_model`; a headless run cannot switch model, so the live payload is captured in T1.13 from an interactive `/model` switch) | Updates the session's current model |
 | `tenet hook claude-code pre-tool-use` | Claude Code PreToolUse, matcher `Bash` | Bypass guard (§7.16): denies a `git commit` or `git push` that skips hooks |
 | `tenet hook claude-code post-tool-use` | Claude Code PostToolUse, matcher `Edit\|Write` | Ingests new transcript lines; runs checks on the edited file, changed lines only; updates the handoff |
 | `tenet hook claude-code stop` | Claude Code Stop | Ingests the rest; closes the session; starts `tenet learn --detach` if `learning.auto` is on |
-| `tenet hook cursor after-edit` | Cursor hook **[verify]** | Runs checks on the edited file |
-| `tenet hook cursor stop` | Cursor `stop` hook **[verify]** | Returns violations still open in this conversation as a follow-up message |
+| `tenet hook cursor after-edit` | Cursor `afterFileEdit` (documented; live capture in T4.8) | Runs checks on the edited file |
+| `tenet hook cursor stop` | Cursor `stop` hook (documented; live capture in T4.8) | Returns violations still open in this conversation as a follow-up message |
 | `tenet hook git pre-commit` | git pre-commit | `check --staged` |
 | `tenet hook git post-commit` | git post-commit | Records the commit; starts `tenet learn --detach` if `learning.auto` is on |
 
@@ -91,7 +91,7 @@ Each tool has one `IHookAdapter` (R-PAT-2). It turns the tool's payload into a `
 - The transcript file may lag behind the conversation or be absent (the user can turn transcript writing off). Both are normal; see §7.1. Besides `user` and `assistant` lines it holds many other line types (`attachment`, `system`, `api-request`, `cost-state`, …); the parser skips every type it does not know (FR-3).
 - On Windows the hook shell is Git Bash when installed, else PowerShell. Hook commands are a bare `tenet hook …` with no shell syntax, so they work in any shell.
 
-**Cursor [verify]** (checked against Cursor's hooks documentation in T0.8; **no live payload yet**, Cursor was not installed on the dev machine):
+**Cursor** (checked against Cursor's hooks documentation in T0.8. Cursor was not installed on the dev machine; by the owner's decision of 2026-11-25 the adapter is built from the documentation and confirmed with a live capture in T4.8, before release):
 
 - Documented: config in `.cursor/hooks.json` (`{"version": 1, "hooks": {"<event>": [{"command": "…", "timeout": <seconds>}]}}`); every payload carries `conversation_id`, `generation_id`, `model`, `hook_event_name`, `workspace_roots`, `transcript_path`, so **the model name is in each payload**. `afterFileEdit` sends `file_path` (absolute) and `edits[{old_string, new_string}]`.
 - Documented: `afterFileEdit` has **no output that reaches the model**. `postToolUse` can return `additional_context`, injected after the tool result. `stop` can return `followup_message`, submitted as the next user message, at most 5 times per script by default (`loop_limit`). Exit codes other than 2 fail open.
@@ -134,7 +134,7 @@ A newly approved rule starts in `rules.initial_mode` (default `warn`). A rule is
 | Enforcement point | Warn or block violations found | Tenet internal failure or timeout |
 |---|---|---|
 | Claude Code PostToolUse | Exit 2, failure message on stderr (goes to the model) | Fail open: exit 1, one-line warning on stderr (non-blocking) |
-| Cursor hook | Per adapter **[verify]** | Fail open with a warning |
+| Cursor hook | Per adapter (documented; live capture in T4.8) | Fail open with a warning |
 | git pre-commit | Message on stderr; exit 1 only if a block-mode violation is present | Fail open: exit 0, one-line warning on stderr |
 | CI (`check --ci`) | Message; exit 1 only if a block-mode violation is present | Fail closed: exit 3 |
 

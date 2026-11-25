@@ -4,8 +4,10 @@ Date: 2026-11-25. Sources: the official Claude Code hooks reference (https://cod
 hooks documentation (https://cursor.com/docs/agent/hooks), and real payloads captured from Claude Code 2.1.332 on
 Windows. Redacted samples: `docs/spikes/payloads/claude-code/` (user name, session ids and tool-use ids replaced).
 
-**Status: Claude Code done. Cursor documentation-only. Cursor is not installed on the dev machine, so no live
-Cursor payload exists yet, and T0.8 stays open until one is captured.**
+**Status: done (owner decision 2026-11-25).** Claude Code is confirmed with live payloads, except `PostModelSwitch`,
+which a headless run cannot trigger (a resumed session with another model fired only `SessionStart` with
+`source: "resume"` and no `model`); its live capture moved to T1.13. Cursor is documentation-only because Cursor is
+not installed on the dev machine; its live capture moved to T4.8, before release.
 
 ## How the Claude Code capture was made
 
