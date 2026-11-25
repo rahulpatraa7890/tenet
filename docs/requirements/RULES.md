@@ -76,7 +76,7 @@ Use the pattern named here for the situation named here. Do not add a pattern th
 |---|---|
 | R-AOT-1 | Every project sets `<IsAotCompatible>true</IsAotCompatible>`. Trim and AOT warnings are errors. A warning must not be suppressed; replace the library or the code. |
 | R-AOT-2 | No reflection, `dynamic`, `Type.GetType`, `Activator.CreateInstance`, `Expression.Compile`, or runtime code generation. |
-| R-AOT-3 | All JSON uses System.Text.Json source generation (`JsonSerializerContext`). All YAML uses YamlDotNet's static context. |
+| R-AOT-3 | Typed JSON (de)serialisation uses System.Text.Json source generation (`JsonSerializerContext`); `JsonDocument` is allowed for tolerant reading of formats Tenet does not own (transcripts). All YAML uses YamlDotNet's static context. |
 | R-AOT-4 | Database access uses plain `SqliteCommand` with hand-written mappers. No standard Dapper, no EF Core. |
 | R-AOT-5 | git and ast-grep run as separate processes through `IProcessRunner`. Arguments are passed as an argument list, never as one shell string. |
 | R-AOT-6 | A NuGet package is added only if TECH_STACK.md lists it. To add another, update TECH_STACK.md in the same commit and state why. Versions live only in `Directory.Packages.props`. |
@@ -200,6 +200,7 @@ Added at the owner's request on 2026-11-25.
 | R-WORK-1 | Every feature or change follows **plan → code → run tests**. Write a short plan (design note) first, then the code, then run the tests. The change is kept and committed only when the tests pass. |
 | R-WORK-2 | Write and run the test cases after **every single piece of work**, not only at the end of a task. Never move on to the next step with a failing or unrun test. |
 | R-WORK-3 | After every completed piece of work, the agent saves its progress to its persistent memory: what was done, decisions made, open problems and the next step. |
+| R-WORK-4 | Every owner decision and every major change to the plan or the documents is recorded in `docs/DECISIONS.md` in the same commit (owner request, 2026-11-25). A proposal waiting for the owner is listed there as Proposed. |
 
 ---
 
