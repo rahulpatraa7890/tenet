@@ -367,6 +367,7 @@ All defined in Core; implemented elsewhere; wired only in `Tenet.Cli` (R-ARCH-3)
 | `IFixApplier` | Apply rule fixes to files or snippets through the check engine (§7.19) | — |
 | `IRulePackStore` | Write and read rule packs (§5.8, §7.20) | Repository |
 | `IModelScorecard` | Compute the model scorecard (§7.21) | — |
+| `ICaptureBatchStore` | Save one ingest batch in a single short `BEGIN IMMEDIATE` transaction: the new events and AI edits of a session and its new `read_offset` (§7.1 steps 6–7), so a line is never stored twice; accepts only redacted records (owner decision 2026-11-25, T1.8) | Repository |
 | `IClaudeHome` | The Claude Code data folder: `CLAUDE_CONFIG_DIR`, else `~/.claude`; injected so tests use a fixture folder (R-TEST-4) | — |
 
 Expected failures return `Result<T>` with an `ErrorCode` (R-PAT-9). All async members take a `CancellationToken`.
