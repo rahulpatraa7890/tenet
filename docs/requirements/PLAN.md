@@ -41,7 +41,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 
 ## Phase 1 — Capture + store (3 weeks) — FR-1, FR-2, FR-3, FR-15, FR-16, FR-19, FR-20
 
-- [ ] **T1.1** Core primitives: `Result`, `ErrorCode`, `IClock`, `Redacted<T>`, domain records and status enums from SPEC.md §1.
+- [x] **T1.1** Core primitives: `Result`, `ErrorCode`, `IClock`, `Redacted<T>`, domain records and status enums from SPEC.md §1.
 - [ ] **T1.2** `IProcessRunner` + `TimeoutProcessRunner` (argument list, timeout, cancellation).
 - [ ] **T1.3** `IRedactor` with every built-in kind in SPEC.md §8, one positive and one negative test per kind (FR-15).
 - [ ] **T1.4** SQLite connection factory (WAL, busy timeout, foreign keys) and the migration runner with `schema_version`.

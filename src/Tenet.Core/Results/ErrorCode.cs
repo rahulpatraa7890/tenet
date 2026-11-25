@@ -1,0 +1,23 @@
+namespace Tenet.Core.Results;
+
+/// <summary>The single list of expected-failure codes (R-ERR-1). Add a code only when a task needs it.</summary>
+public enum ErrorCode
+{
+    /// <summary>A file that was expected (transcript, config, rule file) does not exist.</summary>
+    FileNotFound,
+
+    /// <summary>A config file is invalid: bad YAML, unknown key, forbidden key or wrong value.</summary>
+    ConfigInvalid,
+
+    /// <summary>A transcript line could not be parsed; it is skipped with a warning (R-ERR-2).</summary>
+    TranscriptLineUnparseable,
+
+    /// <summary>A git command failed or returned unusable output.</summary>
+    GitFailed,
+
+    /// <summary>The LLM refused the request or returned output that failed validation.</summary>
+    LlmRefused,
+
+    /// <summary>An external process or LLM call ran past its time limit (R-PERF-4).</summary>
+    Timeout,
+}
