@@ -14,5 +14,9 @@
     <Project Path="tests/Tenet.Capture.Tests/Tenet.Capture.Tests.csproj" />
     <Project Path="tests/Tenet.Agent.Tests/Tenet.Agent.Tests.csproj" />
     <Project Path="tests/Tenet.Checks.Tests/Tenet.Checks.Tests.csproj" />
+    <Project Path="tests/Tenet.Profiles.Tests/Tenet.Profiles.Tests.csproj" />
+    <Project Path="tests/Tenet.Handoff.Tests/Tenet.Handoff.Tests.csproj" />
+    <Project Path="tests/Tenet.Hooks.Tests/Tenet.Hooks.Tests.csproj" />
+    <Project Path="tests/Tenet.Cli.Tests/Tenet.Cli.Tests.csproj" />
   </Folder>
 </Solution>
