@@ -64,9 +64,14 @@ escape (`\ud800`, which a JSON writer leaves when it cuts a string inside an emo
 UTF-8 byte order mark at offset 0 is skipped; a line over 64 MiB is skipped with a warning once its line ending is
 written.
 
-Known gaps (owner decisions pending): `Edit` with `replace_all` gives one AI edit without the replace-all flag;
-`MultiEdit` and `NotebookEdit` are recorded as tool calls, not AI edits; `isMeta` and sidechain (subagent) `user`
-lines are read like any other; an offset past the end of the transcript reads nothing and keeps the offset.
+Decided in P10 (SPEC.md §3.2) and tested in code, without fixture files: `isMeta: true` `user` lines (slash-command
+expansions, injected notes) and sub-agent (`isSidechain: true`) `user` lines are skipped quietly, since the human did
+not type them; a sub-agent's `assistant` edits are AI edits; `Edit` with `replace_all` gives one AI edit (the flag is
+not kept); `NotebookEdit` is a tool call, not an AI edit. `MultiEdit` has no special handling: it is not in the
+current Claude Code hooks reference, so like any other tool name it would be a tool call.
+
+Known gap, handled by ingest (T1.8), not the parser: an offset past the end of the transcript reads nothing and keeps
+the offset; ingest restarts at 0 with a warning (SPEC.md §7.1 step 4).
 
 A lone surrogate escape at the very end of a string (for example `"text…\ud83d"`) is decoded by System.Text.Json as
 U+FFFD, so that line is read without a warning; inside a string it makes the line malformed.
