@@ -450,7 +450,7 @@ A repository can come from anyone. Tenet treats everything in it as data.
 
 - **LLM settings** come only from the user config and environment (§5.1). Nothing in the repository can change the provider, endpoint, models or key source.
 - **Git calls.** Every call goes through `IGitClient`, which always adds `-c core.fsmonitor=false -c core.pager=cat` and, on diff-producing commands, `--no-ext-diff --no-textconv`. Tenet never runs a git command that triggers hooks. These flags stop repository git config from executing code during Tenet's own calls.
-- **Rule files** are data only (§5.3). Tenet never loads repository-supplied ast-grep project config, custom language libraries or utility rules.
+- **Rule files** are data only (§5.3). Tenet never loads repository-supplied ast-grep project config, custom language libraries or utility rules. Tenet always runs ast-grep with `--config` pointing at a config file Tenet writes itself (no rule, utility or language directories), because ast-grep otherwise reads `sgconfig.yml` from the working directory (spike T0.7).
 - **Rule messages** reach the model, so they are plain text, at most 500 characters, and always inside the fixed template of §4.3.
 - **Hook commands.** Tenet writes only the fixed strings `tenet hook <tool> <event>`. `doctor` reports any entry carrying the Tenet marker that differs.
 - **LLM calls** offer the model no tools and accept only the typed output of §9. Repository and transcript text is placed in delimited data sections (R-SEC-8).
