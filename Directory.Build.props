@@ -10,6 +10,13 @@
     <Deterministic>true</Deterministic>
   </PropertyGroup>
 
+  <!-- R-VER-1: the one place the version is set. The version option of tenet prints exactly this, with no commit
+       hash suffix. -->
+  <PropertyGroup>
+    <Version>0.1.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+
   <!-- R-DEP-1: audit direct and transitive packages. With warnings as errors, a reported vulnerability fails the
        build: high and critical always, every severity in Release builds. -->
   <PropertyGroup>
