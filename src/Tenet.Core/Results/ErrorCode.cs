@@ -20,4 +20,7 @@ public enum ErrorCode
 
     /// <summary>An external process or LLM call ran past its time limit (R-PERF-4).</summary>
     Timeout,
+
+    /// <summary>The database was written by a newer Tenet; it is left unchanged (R-VER-5).</summary>
+    DatabaseNewerThanTenet,
 }

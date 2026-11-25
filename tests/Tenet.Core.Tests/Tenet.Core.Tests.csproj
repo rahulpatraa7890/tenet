@@ -4,4 +4,10 @@
     <ProjectReference Include="../../src/Tenet.Core/Tenet.Core.csproj" />
   </ItemGroup>
 
+  <!-- Test-only migration scripts for EmbeddedMigrationReaderTests, embedded under a fixed logical name. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Storage/TestMigrations/*.sql" LogicalName="Tenet.Core.Tests.Storage.TestMigrations.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Storage/BadMigrations/*.sql" LogicalName="Tenet.Core.Tests.Storage.BadMigrations.%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>
