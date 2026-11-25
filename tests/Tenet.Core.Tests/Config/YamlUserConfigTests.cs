@@ -103,6 +103,59 @@ public sealed class YamlUserConfigTests : IDisposable
     }
 
     [Theory]
+    [InlineData(1, true)]
+    [InlineData(1000, true)]
+    [InlineData(0, false)]
+    [InlineData(1001, false)]
+    public void CallBudget_IsFromOneToOneThousand(int budget, bool valid)
+    {
+        var result = Load("version: 1\nllm:\n" + Models + "  call_budget: " + budget + "\n");
+
+        Assert.Equal(valid, result.IsSuccess);
+    }
+
+    // A password in the endpoint URL would end up in logs and messages; credentials come from environment variables.
+    [Fact]
+    public void BaseUrl_WithUserInfo_IsRefused_WithoutEchoingIt()
+    {
+        var result = Load("version: 1\nllm:\n" + Models + "  base_url: https://someone:" + FakeSecret + "@gateway.example.invalid/v1\n");
+
+        AssertConfigError(result);
+        Assert.DoesNotContain(FakeSecret, result.Error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("someone", result.Error.Message, StringComparison.Ordinal);
+    }
+
+    // A gateway URL may still carry a token in its query, so the record never prints the URL (R-ERR-5).
+    [Fact]
+    public void LlmConfig_ToString_DoesNotPrintTheBaseUrl()
+    {
+        var llm = Load("version: 1\nllm:\n" + Models + "  base_url: https://gateway.example.invalid/v1?token=" + FakeSecret + "\n").Value.Llm;
+
+        Assert.DoesNotContain(FakeSecret, llm.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("gateway.example.invalid", new UserConfig(llm).ToString(), StringComparison.Ordinal);
+        Assert.Contains("SmallModel = small-test-model", llm.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FR19_DeeplyNestedConfig_IsAConfigError()
+    {
+        // Overflows the stack inside YamlStream.Load unless the depth guard rejects it first.
+        var result = Load("version: 1\nllm: " + new string('[', 8000) + new string(']', 8000) + "\n");
+
+        AssertConfigError(result);
+        Assert.Contains("nested more than 32 levels", result.Error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FR19_OversizedConfig_IsAConfigError()
+    {
+        var result = Load(YamlRepoConfigTests.PaddedTo(64 * 1024 + 1));
+
+        AssertConfigError(result);
+        Assert.Contains("larger than 65536 bytes", result.Error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("llm:\n  modle: x\n")]
     [InlineData("learning:\n  auto: true\n")]
     public void UnknownKey_IsAConfigError(string yaml)

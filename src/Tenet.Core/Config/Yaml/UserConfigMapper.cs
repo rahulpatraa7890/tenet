@@ -37,10 +37,12 @@ internal static partial class UserConfigMapper
             !hasProvider ? "'llm.provider' must be one of: " + string.Join(", ", Providers.Keys) + "." :
             needsModels && smallModel.Length == 0 ? "'llm.small_model' is required unless 'llm.provider' is none." :
             needsModels && strongModel.Length == 0 ? "'llm.strong_model' is required unless 'llm.provider' is none." :
-            baseUrlText.Length > 0 && baseUrl is null ? "'llm.base_url' must be an absolute http or https URL." :
+            baseUrlText.Length > 0 && baseUrl is null ? "'llm.base_url' must be an absolute http or https URL with no user name or password in it; "
+                + "keys come from environment variables." :
             provider == LlmProvider.OpenAiCompatible && baseUrl is null ? "'llm.base_url' is required for openai-compatible." :
             apiKeyEnv.Length > 0 && !EnvironmentVariableName().IsMatch(apiKeyEnv) ? "'llm.api_key_env' must be the name of an environment variable, not a key." :
-            llm.CallBudget < 1 ? "'llm.call_budget' must be at least 1." :
+            llm.CallBudget is < ConfigLimits.MinCallBudget or > ConfigLimits.MaxCallBudget
+                ? $"'llm.call_budget' must be from {ConfigLimits.MinCallBudget} to {ConfigLimits.MaxCallBudget}." :
             null;
 
         if (problem is not null)
@@ -53,7 +55,9 @@ internal static partial class UserConfigMapper
     }
 
     private static Uri? ParseHttpUrl(string text) =>
-        Uri.TryCreate(text, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+        Uri.TryCreate(text, UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+        && uri.UserInfo.Length == 0
             ? uri
             : null;
 

@@ -1,5 +1,6 @@
 using Tenet.Core.Results;
 using YamlDotNet.Core;
+using YamlDotNet.Core.Events;
 using YamlDotNet.RepresentationModel;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
@@ -12,11 +13,20 @@ namespace Tenet.Core.Config.Yaml;
 /// </summary>
 internal static class ConfigYamlFile
 {
+    /// <summary>Reads the file, refusing one larger than <see cref="ConfigLimits.MaxFileBytes"/> before reading it.</summary>
     public static Result<string> ReadText(string path, string label)
     {
         try
         {
-            return Result<string>.Success(File.ReadAllText(path));
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            if (stream.Length > ConfigLimits.MaxFileBytes)
+            {
+                return Result<string>.Failure(
+                    Invalid(label, $"the file is larger than {ConfigLimits.MaxFileBytes} bytes, which no config needs."));
+            }
+
+            using var reader = new StreamReader(stream);
+            return Result<string>.Success(reader.ReadToEnd());
         }
         catch (FileNotFoundException)
         {
@@ -36,9 +46,18 @@ internal static class ConfigYamlFile
         }
     }
 
-    /// <summary>Parses the text into a tree with exactly one document whose root is a mapping.</summary>
+    /// <summary>
+    /// Parses the text into a tree with exactly one document whose root is a mapping. The nesting depth is checked
+    /// first, because building the tree recurses once per level and deep input would overflow the stack, which
+    /// kills the process and cannot be caught.
+    /// </summary>
     public static Result<YamlMappingNode> ParseRoot(string text, string label)
     {
+        if (CheckDepth(text, label) is { } tooDeep)
+        {
+            return Result<YamlMappingNode>.Failure(tooDeep);
+        }
+
         var stream = new YamlStream();
         try
         {
@@ -75,6 +94,38 @@ internal static class ConfigYamlFile
     }
 
     public static Error Invalid(string label, string problem) => new(ErrorCode.ConfigInvalid, $"{label}: {problem}");
+
+    // One flat pass over the parser events (no recursion), stopping at the first level past the limit.
+    private static Error? CheckDepth(string text, string label)
+    {
+        var parser = new Parser(new StringReader(text));
+        var depth = 0;
+        try
+        {
+            while (parser.MoveNext())
+            {
+                if (parser.Current is MappingStart or SequenceStart)
+                {
+                    depth++;
+                    if (depth > ConfigLimits.MaxNestingDepth)
+                    {
+                        return InvalidAt(
+                            label, parser.Current.Start, $"the file is nested more than {ConfigLimits.MaxNestingDepth} levels deep.");
+                    }
+                }
+                else if (parser.Current is MappingEnd or SequenceEnd)
+                {
+                    depth--;
+                }
+            }
+        }
+        catch (YamlException exception)
+        {
+            return InvalidAt(label, exception.Start, "the file is not valid YAML.");
+        }
+
+        return null;
+    }
 
     private static Result<string> Missing(string label) =>
         Result<string>.Failure(new Error(ErrorCode.FileNotFound, $"{label} does not exist."));
