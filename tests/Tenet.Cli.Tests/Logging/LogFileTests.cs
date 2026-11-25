@@ -110,7 +110,7 @@ public sealed partial class LogFileTests : IDisposable
     }
 
     [Fact]
-    public void TwoProcessesSharingTheFile_BothLinesAreKept()
+    public void TwoLoggerFactoriesOnOneFolder_ShareOneFile_AndKeepEveryLine()
     {
         using (var first = CreateLoggerFactory())
         using (var second = CreateLoggerFactory())

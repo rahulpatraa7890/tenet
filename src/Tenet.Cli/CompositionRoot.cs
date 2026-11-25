@@ -21,7 +21,7 @@ internal static class CompositionRoot
         var factory = new LoggerFactory([], new LoggerFilterOptions { MinLevel = LogLevel.Information });
 
         // Added after construction, so disposing the factory disposes the provider and closes the log file.
-        factory.AddProvider(new RedactingLoggerProvider(redactor, clock, new SerilogLogSink(repoRoot)));
+        factory.AddProvider(new RedactingLoggerProvider(redactor, clock, new LinkRefusingLogSink(repoRoot, new SerilogLogSink(repoRoot))));
         return factory;
     }
 }

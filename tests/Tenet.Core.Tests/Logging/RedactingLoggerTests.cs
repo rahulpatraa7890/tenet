@@ -77,6 +77,41 @@ public sealed class RedactingLoggerTests
     }
 
     [Fact]
+    public void LineBreaksInTheMessage_AreEscaped_SoRepositoryTextCannotForgeALine()
+    {
+        CreateLogger().LogInformation("file {Name}", "a.ts\r\n2026-01-01T00:00:00.0000000+00:00 [ERR] forged\nend");
+
+        Assert.Equal(
+            @"2026-11-25T09:30:15.0000000+00:00 [INF] file a.ts\r\n2026-01-01T00:00:00.0000000+00:00 [ERR] forged\nend",
+            Assert.Single(sink.Lines));
+    }
+
+    [Fact]
+    public void ExceptionBlock_KeepsItsLineBreaks()
+    {
+        CreateLogger().LogError(new InvalidOperationException("boom"), "call failed");
+
+        var line = Assert.Single(sink.Lines);
+        Assert.StartsWith(
+            "2026-11-25T09:30:15.0000000+00:00 [ERR] call failed" + Environment.NewLine + typeof(InvalidOperationException).FullName + ": boom",
+            line,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FR15_SecretThatNeedsItsLineBreak_IsRedactedBeforeTheBreakIsEscaped()
+    {
+        // An env-style value is recognised at the start of a line, so redaction must see the real line breaks.
+        var value = Filler(24);
+
+        CreateLogger().LogInformation("loaded {Text}", "settings:\nDB_PASS=" + value + "\nREGION=eu");
+
+        var line = Assert.Single(sink.Lines);
+        Assert.DoesNotContain(value, line, StringComparison.Ordinal);
+        Assert.Contains(@"settings:\nDB_PASS=[REDACTED:" + RedactionKind.EnvValue + @"]\nREGION=eu", line, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Provider_DisposesTheSinkItOwns()
     {
         var provider = new RedactingLoggerProvider(Redactor.Create([]).Value, new FakeClock(Now), sink);
