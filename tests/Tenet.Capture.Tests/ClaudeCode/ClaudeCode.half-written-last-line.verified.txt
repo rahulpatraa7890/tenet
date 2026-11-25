@@ -1,0 +1,15 @@
+﻿UserMessage at 2026-11-25T11:00:00.0000000+00:00
+  Text:
+    | Create src/a.ts.
+
+Edit at 2026-11-25T11:00:01.0000000+00:00
+  Model: claude-haiku-5-5
+  Tool: Write
+  File: /home/dev/demo/src/a.ts
+  Replaced:
+    | (whole file)
+  Written:
+    | export const a = 1;
+    |
+
+Next offset: 398

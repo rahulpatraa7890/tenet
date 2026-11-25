@@ -5,4 +5,9 @@
     <ProjectReference Include="../../src/Tenet.Core/Tenet.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- R-TEST-5: parsers are checked with Verify snapshots against fixtures in tests/fixtures/. -->
+    <PackageReference Include="Verify.XunitV3" />
+  </ItemGroup>
+
 </Project>

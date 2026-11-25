@@ -1,0 +1,20 @@
+﻿UserMessage at 2026-11-25T12:00:00.0000000+00:00
+  Text:
+    | Create src/b.ts.
+
+Edit at 2026-11-25T12:00:01.0000000+00:00
+  Model: claude-haiku-5-5
+  Tool: Write
+  File: C:\work\demo\src\b.ts
+  Replaced:
+    | (whole file)
+  Written:
+    | export const b = 2;\r
+    |
+
+AiMessage at 2026-11-25T12:00:02.0000000+00:00
+  Model: claude-haiku-5-5
+  Text:
+    | Created src/b.ts.
+
+Next offset: 591

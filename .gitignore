@@ -17,3 +17,6 @@ HANDOFF.md
 # Pinned ast-grep binaries, fetched and checked by tools/ast-grep/AstGrep.targets (R-DEP-3)
 tools/ast-grep/*/
 tools/ast-grep/.download/
+
+# Verify snapshot output that has not been accepted (R-TEST-5)
+*.received.*

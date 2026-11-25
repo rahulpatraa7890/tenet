@@ -1,0 +1,21 @@
+﻿UserMessage at 2026-11-25T10:00:00.0000000+00:00
+  Text:
+    | Fix sum.ts and never use var.
+
+Edit at 2026-11-25T10:00:02.0000000+00:00
+  Model: claude-haiku-5-5
+  Tool: Edit
+  File: C:\work\demo\src\sum.ts
+  Replaced:
+    | var total = 0;
+  Written:
+    | let total = 0;
+
+AiMessage at 2026-11-25T10:00:04.0000000+00:00
+  Model: unknown
+  Text:
+    | Done: sum.ts now uses let.
+
+Warning: UnknownLineKind at byte 190
+Warning: MalformedLine at byte 292
+Next offset: 1174
