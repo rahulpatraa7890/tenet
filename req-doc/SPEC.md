@@ -62,7 +62,7 @@ Output formats: `text` is for people; `json` is a stable, source-generated schem
 | Command | Called by | Does |
 |---|---|---|
 | `tenet hook claude-code session-start` | Claude Code SessionStart | Registers the session and its model when the payload has one; runs a time-boxed `sync` |
-| `tenet hook claude-code model-switch` | Claude Code PostModelSwitch **[verify]** | Updates the session's current model |
+| `tenet hook claude-code model-switch` | Claude Code PostModelSwitch (documented, payload `from_model`, `to_model`; **[verify]** live payload: cannot be triggered in a headless run) | Updates the session's current model |
 | `tenet hook claude-code pre-tool-use` | Claude Code PreToolUse, matcher `Bash` | Bypass guard (§7.16): denies a `git commit` or `git push` that skips hooks |
 | `tenet hook claude-code post-tool-use` | Claude Code PostToolUse, matcher `Edit\|Write` | Ingests new transcript lines; runs checks on the edited file, changed lines only; updates the handoff |
 | `tenet hook claude-code stop` | Claude Code Stop | Ingests the rest; closes the session; starts `tenet learn --detach` if `learning.auto` is on |
@@ -71,24 +71,31 @@ Output formats: `text` is for people; `json` is a stable, source-generated schem
 | `tenet hook git pre-commit` | git pre-commit | `check --staged` |
 | `tenet hook git post-commit` | git post-commit | Records the commit; starts `tenet learn --detach` if `learning.auto` is on |
 
-**Every hook entry that `tenet init` writes sets its own timeout** (2 seconds). Claude Code's default command-hook timeout is 600 seconds, so Tenet never relies on the default.
+**Every hook entry that `tenet init` writes sets its own timeout** (`"timeout": 2`; the field is in seconds in both Claude Code and Cursor). Claude Code's default command-hook timeout is 600 seconds, so Tenet never relies on the default.
 
 ### 3.2 Adapters
 
 Each tool has one `IHookAdapter` (R-PAT-2). It turns the tool's payload into a `HookRequest` and turns a `HookResponse` back into that tool's exit code, stdout and stderr. The rest of the code never sees a tool-specific payload.
 
-**Claude Code [verify]:**
+**Claude Code** (confirmed in T0.8 against the official hooks reference and real payloads from Claude Code 2.1.332; samples in `docs/spikes/payloads/claude-code/`):
 
-- The payload is JSON on stdin with `session_id`, `transcript_path`, `cwd`, `hook_event_name`, and for tool events `tool_name`, `tool_input`, `tool_response`. `tool_input.file_path` is absolute.
+- The payload is JSON on stdin. Every event has `session_id`, `transcript_path`, `cwd`, `hook_event_name`, and usually `prompt_id`, `permission_mode`, `effort`. Tool events add `tool_name`, `tool_input`, `tool_use_id`; PostToolUse also `tool_response` and `duration_ms`. SessionStart adds `source` (`startup`, `resume`, `clear`, `compact`, `fork`) and **only sometimes** `model`. Stop adds `stop_hook_active` and `last_assistant_message`. Unknown fields are ignored (new ones appear between versions).
+- `tool_input.file_path` is absolute and uses the OS separator (backslashes on Windows); the adapter normalises it (R-CODE-10).
 - **The PostToolUse payload has no model name.** See §7.9 for how the model is found.
-- For PostToolUse, exit code 2 shows stderr to the model (the edit has already happened); exit 0 is success; any other code is a non-blocking error shown to the user.
-- For PreToolUse, the adapter denies a tool call through the documented deny response.
+- For PostToolUse, exit code 2 shows stderr to the model (the edit has already happened); exit 0 is success, and stderr is then never shown; any other code is a non-blocking error shown to the user.
+- **A model may decline to act on hook feedback.** In the T0.8 capture the model received the full message but did not follow an instruction inside it, because it came from tool output rather than the user. The failure message (§4.3) therefore states the project rule and the fix in the rule's own words and gives no other instructions.
+- For PreToolUse, the adapter denies a tool call with exit 0 and stdout `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "<message>"}}`. The reason is shown to the model (confirmed).
 - Text returned to the model is capped at 10,000 characters by Claude Code; Tenet's own cap is lower (§4.2).
 - Hooks that match the same event run in parallel, so Tenet must not assume it runs after a formatter hook.
-- The transcript file may lag behind the conversation or be absent (the user can turn transcript writing off). Both are normal; see §7.1.
-- On Windows the hook shell may be PowerShell. Hook commands are a bare `tenet hook …` with no shell syntax, so they work in any shell.
+- Hooks also run in headless `claude -p` runs, where the workspace is treated as trusted.
+- The transcript file may lag behind the conversation or be absent (the user can turn transcript writing off). Both are normal; see §7.1. Besides `user` and `assistant` lines it holds many other line types (`attachment`, `system`, `api-request`, `cost-state`, …); the parser skips every type it does not know (FR-3).
+- On Windows the hook shell is Git Bash when installed, else PowerShell. Hook commands are a bare `tenet hook …` with no shell syntax, so they work in any shell.
 
-**Cursor [verify]:**
+**Cursor [verify]** (checked against Cursor's hooks documentation in T0.8; **no live payload yet**, Cursor was not installed on the dev machine):
+
+- Documented: config in `.cursor/hooks.json` (`{"version": 1, "hooks": {"<event>": [{"command": "…", "timeout": <seconds>}]}}`); every payload carries `conversation_id`, `generation_id`, `model`, `hook_event_name`, `workspace_roots`, `transcript_path`, so **the model name is in each payload**. `afterFileEdit` sends `file_path` (absolute) and `edits[{old_string, new_string}]`.
+- Documented: `afterFileEdit` has **no output that reaches the model**. `postToolUse` can return `additional_context`, injected after the tool result. `stop` can return `followup_message`, submitted as the next user message, at most 5 times per script by default (`loop_limit`). Exit codes other than 2 fail open.
+- Documented: Cursor "supports loading hooks from third-party tools like Claude Code"; the page with the details returned 404, so which `.claude/settings.json` hooks it runs is unconfirmed.
 
 - Cursor also loads Claude Code hooks from `.claude/settings.json`, so one edit can reach Tenet twice. Check runs are idempotent (§7.8 step 6), so a second call records nothing new.
 - Feedback after an edit is reported as unreliable. The `stop` hook's follow-up message is the dependable channel and is always used; after-edit feedback is used in addition when Phase 0 shows it works.
@@ -406,9 +413,11 @@ Nothing else creates a rule file.
 Claude Code does not send the model with each edit. `IModelResolver` finds the session's current model in this order, and stores it on the session:
 
 1. the latest `model-switch` hook for the session;
-2. the `model` field of the `session-start` payload, when present;
-3. the model recorded on the most recent AI message in the ingested transcript;
+2. the `model` field of the `session-start` payload, when present (it was absent in the T0.8 capture, so steps 3 and 4 are needed in practice);
+3. the model recorded on the most recent AI message in the ingested transcript: `message.model` on lines with `type: "assistant"` (confirmed in T0.8);
 4. otherwise `unknown`.
+
+A Cursor payload carries the model in every event (`model`), so the Cursor adapter takes it from the payload.
 
 Attribution of a violation:
 
