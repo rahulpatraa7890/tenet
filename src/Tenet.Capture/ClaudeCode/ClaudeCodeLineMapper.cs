@@ -36,8 +36,6 @@ internal static class ClaudeCodeLineMapper
 
     public static MappedLine Map(ReadOnlyMemory<byte> line)
     {
-        // JsonDocument accepts some strings it cannot turn into text later (invalid UTF-8, a lone surrogate escape);
-        // reading one throws InvalidOperationException. Either failure makes only this line malformed (FR-3).
         try
         {
             return MapDocument(line);
@@ -46,15 +44,11 @@ internal static class ClaudeCodeLineMapper
         {
             return MappedLine.Malformed;
         }
-        catch (InvalidOperationException)
-        {
-            return MappedLine.Malformed;
-        }
     }
 
-    /// <summary>The string value of <paramref name="name"/>, or null when it is absent or not a string.</summary>
+    /// <summary>The string value of <paramref name="name"/>, or null when it is absent, not a string, or cannot be decoded.</summary>
     internal static string? StringProperty(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        JsonText.TryGetProperty(element, name, out var value) && value.ValueKind == JsonValueKind.String ? JsonText.StringOf(value) : null;
 
     private static MappedLine MapDocument(ReadOnlyMemory<byte> line)
     {
@@ -81,7 +75,7 @@ internal static class ClaudeCodeLineMapper
         Func<JsonElement, DateTimeOffset, IReadOnlyList<TranscriptEvent>?> mapMessage)
     {
         if (!TryReadTimestamp(root, out var timestamp)
-            || !root.TryGetProperty("message", out var message)
+            || !JsonText.TryGetProperty(root, "message", out var message)
             || message.ValueKind != JsonValueKind.Object
             || mapMessage(message, timestamp) is not { } events)
         {

@@ -13,14 +13,14 @@ internal static class ClaudeCodeUserMessage
     /// <summary>The events of the message, or null when the message is malformed.</summary>
     public static IReadOnlyList<TranscriptEvent>? Map(JsonElement message, DateTimeOffset timestamp)
     {
-        if (!message.TryGetProperty("content", out var content))
+        if (!JsonText.TryGetProperty(message, "content", out var content))
         {
             return null;
         }
 
         var text = content.ValueKind switch
         {
-            JsonValueKind.String => content.GetString(),
+            JsonValueKind.String => JsonText.StringOf(content),
             JsonValueKind.Array => TextOfBlocks(content),
             _ => null,
         };

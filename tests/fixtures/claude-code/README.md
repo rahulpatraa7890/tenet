@@ -67,3 +67,6 @@ written.
 Known gaps (owner decisions pending): `Edit` with `replace_all` gives one AI edit without the replace-all flag;
 `MultiEdit` and `NotebookEdit` are recorded as tool calls, not AI edits; `isMeta` and sidechain (subagent) `user`
 lines are read like any other; an offset past the end of the transcript reads nothing and keeps the offset.
+
+A lone surrogate escape at the very end of a string (for example `"text…\ud83d"`) is decoded by System.Text.Json as
+U+FFFD, so that line is read without a warning; inside a string it makes the line malformed.

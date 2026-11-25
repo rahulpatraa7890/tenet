@@ -18,7 +18,7 @@ internal static class ClaudeCodeToolUse
     public static TranscriptEvent? Map(JsonElement block, DateTimeOffset timestamp, string model)
     {
         if (ClaudeCodeLineMapper.StringProperty(block, "name") is not { } name
-            || !block.TryGetProperty("input", out var input)
+            || !JsonText.TryGetProperty(block, "input", out var input)
             || input.ValueKind != JsonValueKind.Object)
         {
             return null;
@@ -28,7 +28,7 @@ internal static class ClaudeCodeToolUse
         {
             WriteTool => MapWrite(input, timestamp, model),
             EditTool => MapEdit(input, timestamp, model),
-            _ => new ToolCallEvent(timestamp, model, name, input.GetRawText()),
+            _ => JsonText.RawTextOf(input) is { } inputJson ? new ToolCallEvent(timestamp, model, name, inputJson) : null,
         };
     }
 

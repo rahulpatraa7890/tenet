@@ -39,6 +39,9 @@ public sealed class ClaudeCodeTranscriptParserTests
         "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Edit\",\"input\":{\"file_path\":7,\"old_string\":\"a\",\"new_string\":\"b\"}}]}," + Timestamp + "}",
         "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Edit\",\"input\":{\"file_path\":\"a.ts\",\"new_string\":\"b\"}}]}," + Timestamp + "}",
         "{\"type\":\"assistant\",\"message\":{\"content\":[\"not a block\"]}," + Timestamp + "}",
+        "{\"type\":\"user\",\"message\":{\"content\":[\"not a block\"]}," + Timestamp + "}",
+        "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Read\",\"input\":\"not an object\"}]}," + Timestamp + "}",
+        "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Write\",\"input\":[1]}]}," + Timestamp + "}",
     ];
 
     /// <summary>Two cut points each, so the fixture is read in three chunks; they include cuts inside a line.</summary>

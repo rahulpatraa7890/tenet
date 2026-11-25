@@ -18,7 +18,7 @@ internal static class ClaudeCodeAssistantMessage
     public static IReadOnlyList<TranscriptEvent>? Map(JsonElement message, DateTimeOffset timestamp)
     {
         if (ReadModel(message) is not { } model
-            || !message.TryGetProperty("content", out var content)
+            || !JsonText.TryGetProperty(message, "content", out var content)
             || content.ValueKind != JsonValueKind.Array)
         {
             return null;
@@ -39,12 +39,12 @@ internal static class ClaudeCodeAssistantMessage
     /// <summary>The model, <see cref="ModelName.Unknown"/> when absent, or null when it is not a string.</summary>
     private static string? ReadModel(JsonElement message)
     {
-        if (!message.TryGetProperty("model", out var model) || model.ValueKind == JsonValueKind.Null)
+        if (!JsonText.TryGetProperty(message, "model", out var model) || model.ValueKind == JsonValueKind.Null)
         {
             return ModelName.Unknown;
         }
 
-        return model.ValueKind == JsonValueKind.String ? model.GetString() : null;
+        return model.ValueKind == JsonValueKind.String ? JsonText.StringOf(model) : null;
     }
 
     private static bool TryMapBlock(JsonElement block, DateTimeOffset timestamp, string model, List<TranscriptEvent> events)
