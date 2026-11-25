@@ -1,4 +1,4 @@
-using Tenet.Core.Domain;
+using Tenet.Core.Results;
 using Tenet.Core.Storage;
 
 namespace Tenet.Core.Tests.Storage;
@@ -6,8 +6,8 @@ namespace Tenet.Core.Tests.Storage;
 // ICommitStore (SPEC.md §6, §7.1 commits) against a real temp-file database.
 public sealed class SqliteCommitStoreTests : IAsyncLifetime
 {
-    private const string Sha = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
-    private const string PatchId = "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567";
+    private const string Sha = TestKeys.Sha;
+    private const string PatchId = TestKeys.PatchId;
     private static readonly DateTimeOffset At = new(2026, 11, 25, 10, 30, 0, TimeSpan.Zero);
 
     private StoreDatabase database = null!;
@@ -32,11 +32,22 @@ public sealed class SqliteCommitStoreTests : IAsyncLifetime
 
         var commit = await store.GetAsync(Sha, Token);
 
-        Assert.True(added);
+        Assert.True(added.IsSuccess);
+        Assert.True(added.Value);
         Assert.NotNull(commit);
         Assert.Equal((Sha, PatchId, At, "Dev <dev@example.com>", "Move query to repository"),
             (commit.Sha, commit.PatchId, commit.Timestamp, commit.Author, commit.Message));
         Assert.Equal(["src/a.ts", "src/routes/orders.ts"], commit.Files);
+    }
+
+    // ARCHITECTURE.md §5: merge and empty commits have no patch id.
+    [Fact]
+    public async Task Add_ACommitWithoutAPatchId_ReadsBackNull()
+    {
+        await store.AddAsync(NewCommit(Sha) with { PatchId = null }, Token);
+
+        Assert.Equal(DBNull.Value, await database.ScalarAsync("SELECT patch_id FROM commits;"));
+        Assert.Null((await store.GetAsync(Sha, Token))!.PatchId);
     }
 
     // ARCHITECTURE.md §5: files_json is a JSON array of file names.
@@ -67,8 +78,35 @@ public sealed class SqliteCommitStoreTests : IAsyncLifetime
 
         var added = await store.AddAsync(NewCommit(Sha, "src/b.ts"), Token);
 
-        Assert.False(added);
+        Assert.True(added.IsSuccess);
+        Assert.False(added.Value);
         Assert.Equal(["src/a.ts"], (await store.GetAsync(Sha, Token))!.Files);
+    }
+
+    // SPEC.md §6: sha and patch id are plain keys checked by format (lowercase hex, SHA-1 or SHA-256 length).
+    [Theory]
+    [InlineData("a1b2c3d", PatchId)]
+    [InlineData("A1B2C3D4E5F60718293A4B5C6D7E8F9012345678", PatchId)]
+    [InlineData("g1b2c3d4e5f60718293a4b5c6d7e8f9012345678", PatchId)]
+    [InlineData(Sha + "\n", PatchId)]
+    [InlineData(Sha, "not-a-patch-id")]
+    [InlineData(Sha, "")]
+    public async Task Add_AShaOrPatchIdThatIsNotWellFormed_IsRefused(string sha, string patchId)
+    {
+        var added = await store.AddAsync(NewCommit(sha) with { PatchId = patchId }, Token);
+
+        Assert.False(added.IsSuccess);
+        Assert.Equal(ErrorCode.KeyFormatInvalid, added.Error.Code);
+        Assert.Equal(0L, await database.ScalarAsync("SELECT COUNT(*) FROM commits;"));
+    }
+
+    [Fact]
+    public async Task Add_ASha256Repository_IsAccepted()
+    {
+        var added = await store.AddAsync(NewCommit(TestKeys.ContentHash) with { PatchId = TestKeys.ContentHash }, Token);
+
+        Assert.True(added.IsSuccess);
+        Assert.NotNull(await store.GetAsync(TestKeys.ContentHash, Token));
     }
 
     [Fact]
@@ -76,7 +114,7 @@ public sealed class SqliteCommitStoreTests : IAsyncLifetime
     {
         await store.AddAsync(NewCommit(Sha), Token);
 
-        Assert.Null(await store.GetAsync("ffffffffffffffffffffffffffffffffffffffff", Token));
+        Assert.Null(await store.GetAsync(TestKeys.OtherSha, Token));
     }
 
     [Fact]
@@ -90,8 +128,8 @@ public sealed class SqliteCommitStoreTests : IAsyncLifetime
     private static CancellationToken Token => StoreDatabase.Token;
 
     private NewCommit NewCommit(string sha, params string[] files) => new(
-        database.Redact(sha),
-        database.Redact(PatchId),
+        sha,
+        PatchId,
         At,
         database.Redact("Dev <dev@example.com>"),
         database.Redact("Move query to repository"),

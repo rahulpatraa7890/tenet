@@ -37,8 +37,8 @@ public sealed class CaptureMigrationTests : IDisposable
 
     [Theory]
     [InlineData("sessions", "id,tool,model,transcript_path,read_offset,started_at,ended_at,status")]
-    [InlineData("events", "id,session_id,ts,kind,file,payload_json")]
-    [InlineData("ai_edits", "id,session_id,model,file,before_hash,after_text,ts,source")]
+    [InlineData("events", "id,session_id,line_offset,seq,ts,kind,file,payload_json")]
+    [InlineData("ai_edits", "id,session_id,line_offset,seq,model,file,before_hash,after_text,ts,source")]
     [InlineData("commits", "sha,patch_id,ts,author,message,files_json")]
     public async Task Tables_HaveTheColumnsOfTheDataModel(string table, string columns)
     {
@@ -54,7 +54,7 @@ public sealed class CaptureMigrationTests : IDisposable
         await Runner().MigrateAsync(Token);
         await InsertSession();
 
-        await Execute("INSERT INTO ai_edits (session_id, model, file, after_text, ts) VALUES ('s1', 'm', 'a.ts', 'x', 't');");
+        await Execute("INSERT INTO ai_edits (session_id, line_offset, seq, model, file, after_text, ts) VALUES ('s1', 0, 0, 'm', 'a.ts', 'x', 't');");
 
         Assert.Equal("live", await Scalar("SELECT source FROM ai_edits;"));
     }
@@ -70,13 +70,28 @@ public sealed class CaptureMigrationTests : IDisposable
         Assert.Equal(0L, await Scalar("SELECT read_offset FROM sessions;"));
     }
 
+    // ARCHITECTURE.md §5: merge and empty commits have no patch id.
+    [Fact]
+    public async Task CommitPatchId_MayBeNull()
+    {
+        await Runner().MigrateAsync(Token);
+
+        await Execute("INSERT INTO commits (sha, ts, author, message, files_json) VALUES ('ab', 't', 'a', 'm', '[]');");
+
+        Assert.Equal(DBNull.Value, await Scalar("SELECT patch_id FROM commits;"));
+    }
+
     // The closed value sets of ARCHITECTURE.md §5 are enforced by the schema too, not only by the stores.
     [Theory]
     [InlineData("INSERT INTO sessions (id, tool, model, started_at) VALUES ('s2', 'codex', 'm', 't');")]
     [InlineData("INSERT INTO sessions (id, tool, model, started_at, status) VALUES ('s2', 'cursor', 'm', 't', 'paused');")]
     [InlineData("INSERT INTO sessions (id, tool, model, started_at, read_offset) VALUES ('s2', 'cursor', 'm', 't', -1);")]
-    [InlineData("INSERT INTO events (session_id, ts, kind, payload_json) VALUES ('s1', 't', 'note', '{}');")]
-    [InlineData("INSERT INTO ai_edits (session_id, model, file, after_text, ts, source) VALUES ('s1', 'm', 'a.ts', 'x', 't', 'import');")]
+    [InlineData("INSERT INTO events (session_id, line_offset, seq, ts, kind, payload_json) VALUES ('s1', 0, 0, 't', 'note', '{}');")]
+    [InlineData("INSERT INTO events (session_id, line_offset, seq, ts, kind, payload_json) VALUES ('s1', -1, 0, 't', 'edit', '{}');")]
+    [InlineData("INSERT INTO events (session_id, line_offset, seq, ts, kind, payload_json) VALUES ('s1', 0, -1, 't', 'edit', '{}');")]
+    [InlineData("INSERT INTO ai_edits (session_id, line_offset, seq, model, file, after_text, ts, source) VALUES ('s1', 0, 0, 'm', 'a.ts', 'x', 't', 'import');")]
+    [InlineData("INSERT INTO ai_edits (session_id, line_offset, seq, model, file, after_text, ts) VALUES ('s1', -1, 0, 'm', 'a.ts', 'x', 't');")]
+    [InlineData("INSERT INTO ai_edits (session_id, line_offset, seq, model, file, after_text, ts) VALUES ('s1', 0, -1, 'm', 'a.ts', 'x', 't');")]
     public async Task ValuesOutsideTheDataModel_AreRejected(string insert)
     {
         await Runner().MigrateAsync(Token);
@@ -87,9 +102,24 @@ public sealed class CaptureMigrationTests : IDisposable
         Assert.Contains("CHECK", error.Message, StringComparison.Ordinal);
     }
 
+    // SPEC.md §7.1 step 4: a re-read transcript line must never be stored twice.
     [Theory]
-    [InlineData("INSERT INTO events (session_id, ts, kind, payload_json) VALUES ('nobody', 't', 'edit', '{}');")]
-    [InlineData("INSERT INTO ai_edits (session_id, model, file, after_text, ts) VALUES ('nobody', 'm', 'a.ts', 'x', 't');")]
+    [InlineData("INSERT INTO events (session_id, line_offset, seq, ts, kind, payload_json) VALUES ('s1', 7, 1, 't', 'edit', '{}');")]
+    [InlineData("INSERT INTO ai_edits (session_id, line_offset, seq, model, file, after_text, ts) VALUES ('s1', 7, 1, 'm', 'a.ts', 'x', 't');")]
+    public async Task EventsAndAiEdits_AreUniquePerSessionLineOffsetAndSeq(string insert)
+    {
+        await Runner().MigrateAsync(Token);
+        await InsertSession();
+        await Execute(insert);
+
+        var error = await Assert.ThrowsAsync<SqliteException>(() => Execute(insert));
+
+        Assert.Contains("UNIQUE", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("INSERT INTO events (session_id, line_offset, seq, ts, kind, payload_json) VALUES ('nobody', 0, 0, 't', 'edit', '{}');")]
+    [InlineData("INSERT INTO ai_edits (session_id, line_offset, seq, model, file, after_text, ts) VALUES ('nobody', 0, 0, 'm', 'a.ts', 'x', 't');")]
     public async Task EventsAndAiEdits_BelongToAStoredSession(string insert)
     {
         await Runner().MigrateAsync(Token);

@@ -3,9 +3,12 @@ using Tenet.Core.Redaction;
 
 namespace Tenet.Core.Storage;
 
-/// <summary>A session to register; it starts active with nothing read (R-SEC-1: every text field is redacted).</summary>
+/// <summary>
+/// A session to register; it starts active with nothing read. Free text is redacted (R-SEC-1); <c>Id</c> is a plain
+/// key the store checks by format (SPEC.md §6).
+/// </summary>
 public sealed record NewSession(
-    Redacted<string> Id,
+    string Id,
     AiTool Tool,
     Redacted<string> Model,
     Redacted<string>? TranscriptPath,

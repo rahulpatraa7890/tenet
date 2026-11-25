@@ -3,12 +3,18 @@ using Tenet.Core.Redaction;
 
 namespace Tenet.Core.Storage;
 
-/// <summary>An AI edit to store (R-SEC-1: every text field is redacted). <c>BeforeHash</c> is null for a whole-file write.</summary>
+/// <summary>
+/// An AI edit to store, keyed like <see cref="NewEvent"/> by session, line offset and seq. Free text is redacted
+/// (R-SEC-1); <c>SessionId</c> and <c>BeforeHash</c> are plain values the store checks by format (SPEC.md §6).
+/// <c>BeforeHash</c> is null for a whole-file write.
+/// </summary>
 public sealed record NewAiEdit(
-    Redacted<string> SessionId,
+    string SessionId,
+    long LineOffset,
+    int Seq,
     Redacted<string> Model,
     Redacted<string> File,
-    Redacted<string>? BeforeHash,
+    string? BeforeHash,
     Redacted<string> AfterText,
     DateTimeOffset Timestamp,
     AiEditSource Source);

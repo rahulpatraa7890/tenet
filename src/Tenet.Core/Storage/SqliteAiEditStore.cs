@@ -1,21 +1,24 @@
 using Microsoft.Data.Sqlite;
 using Tenet.Core.Domain;
+using Tenet.Core.Results;
 
 namespace Tenet.Core.Storage;
 
 /// <summary>The <c>ai_edits</c> table behind <see cref="IAiEditStore"/> (R-PAT-4).</summary>
 public sealed class SqliteAiEditStore : IAiEditStore
 {
+    // The unique key (session_id, line_offset, seq) makes a re-read line a no-op (SPEC.md §7.1 step 4).
     private const string Insert =
         """
-        INSERT INTO ai_edits (session_id, model, file, before_hash, after_text, ts, source)
-        VALUES ($session_id, $model, $file, $before_hash, $after_text, $ts, $source)
-        RETURNING id;
+        INSERT INTO ai_edits (session_id, line_offset, seq, model, file, before_hash, after_text, ts, source)
+        VALUES ($session_id, $line_offset, $seq, $model, $file, $before_hash, $after_text, $ts, $source)
+        ON CONFLICT DO NOTHING
+        RETURNING 1;
         """;
 
     private const string SelectBySession =
         """
-        SELECT id, session_id, model, file, before_hash, after_text, ts, source
+        SELECT id, session_id, line_offset, seq, model, file, before_hash, after_text, ts, source
         FROM ai_edits WHERE session_id = $session_id ORDER BY id;
         """;
 
@@ -29,25 +32,29 @@ public sealed class SqliteAiEditStore : IAiEditStore
     }
 
     /// <inheritdoc />
-    public async Task<long> AddAsync(NewAiEdit aiEdit, CancellationToken cancellationToken)
+    public Task<Result<bool>> AddAsync(NewAiEdit aiEdit, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(aiEdit);
+        if ((KeyFormat.CheckSessionId(aiEdit.SessionId) ?? KeyFormat.CheckHexDigest(aiEdit.BeforeHash, "before hash")) is { } invalid)
+        {
+            return Task.FromResult(Result<bool>.Failure(invalid));
+        }
 
-        var id = await SqliteStatements.WriteAsync(
+        return SqliteStatements.InsertAsync(
             connections,
             Insert,
             [
-                ("$session_id", aiEdit.SessionId.Value),
+                ("$session_id", aiEdit.SessionId),
+                ("$line_offset", aiEdit.LineOffset),
+                ("$seq", aiEdit.Seq),
                 ("$model", aiEdit.Model.Value),
                 ("$file", aiEdit.File.Value),
-                ("$before_hash", aiEdit.BeforeHash?.Value),
+                ("$before_hash", aiEdit.BeforeHash),
                 ("$after_text", aiEdit.AfterText.Value),
                 ("$ts", StoredTime.ToText(aiEdit.Timestamp)),
                 ("$source", ColumnValues.AiEditSource.ToText(aiEdit.Source)),
             ],
-            cancellationToken).ConfigureAwait(false);
-
-        return (long)id!;
+            cancellationToken);
     }
 
     /// <inheritdoc />
@@ -62,10 +69,12 @@ public sealed class SqliteAiEditStore : IAiEditStore
     private static AiEdit Map(SqliteDataReader reader) => new(
         reader.GetInt64(0),
         reader.GetString(1),
-        reader.GetString(2),
-        reader.GetString(3),
-        reader.GetStringOrNull(4),
+        reader.GetInt64(2),
+        reader.GetInt32(3),
+        reader.GetString(4),
         reader.GetString(5),
-        StoredTime.FromText(reader.GetString(6)),
-        ColumnValues.AiEditSource.FromText(reader.GetString(7)));
+        reader.GetStringOrNull(6),
+        reader.GetString(7),
+        StoredTime.FromText(reader.GetString(8)),
+        ColumnValues.AiEditSource.FromText(reader.GetString(9)));
 }

@@ -5,15 +5,27 @@ using Tenet.Core.Storage;
 namespace Tenet.Core.Tests.Storage;
 
 /// <summary>
-/// R-SEC-1 and SPEC.md §6: stores accept only records whose text fields are <see cref="Redacted{T}"/>, so a write that
-/// skips the redactor does not compile. Guards the capture stores against a plain <c>string</c> slipping in later.
+/// R-SEC-1 and SPEC.md §6: stores accept only records whose free-text fields are <see cref="Redacted{T}"/>, so a write
+/// that skips the redactor does not compile. Keys and hashes are the only plain strings, and the stores check their
+/// format. Guards the capture stores against a plain <c>string</c> slipping in later.
 /// </summary>
 public sealed class StoreInputRedactionTests
 {
     private static readonly Type[] InputRecords = [typeof(NewSession), typeof(NewEvent), typeof(NewAiEdit), typeof(NewCommit)];
 
+    // SPEC.md §6 (IRedactor row): commit sha, patch id, session id and content hashes.
+    private static readonly string[] PlainKeys =
+    [
+        "NewSession.Id",
+        "NewEvent.SessionId",
+        "NewAiEdit.SessionId",
+        "NewAiEdit.BeforeHash",
+        "NewCommit.Sha",
+        "NewCommit.PatchId",
+    ];
+
     [Fact]
-    public void FR15_StoreInputRecords_HaveNoPlainTextProperty()
+    public void FR15_StoreInputRecords_HaveNoPlainTextPropertyButTheirKeys()
     {
         PropertyInfo[] properties =
         [
@@ -23,14 +35,19 @@ public sealed class StoreInputRedactionTests
             .. typeof(NewCommit).GetProperties(),
         ];
 
-        Assert.Equal(23, properties.Length);
-        Assert.Empty(properties
-            .Where(property => CarriesPlainText(property.PropertyType))
-            .Select(property => $"{property.DeclaringType!.Name}.{property.Name}"));
+        Assert.Equal(27, properties.Length);
+        Assert.Equal(
+            PlainKeys.Order(StringComparer.Ordinal),
+            properties
+                .Where(property => CarriesPlainText(property.PropertyType))
+                .Select(property => $"{property.DeclaringType!.Name}.{property.Name}")
+                .Order(StringComparer.Ordinal));
     }
 
+    // Reviewer finding 7: every method that is not a read (Get/List) is a write, whatever its name, and takes only an
+    // input record or values that carry no text.
     [Fact]
-    public void FR15_StoreWriteMethods_TakeOnlyAnInputRecordAndAToken()
+    public void FR15_StoreWriteMethods_TakeOnlyInputRecordsOrNonTextValues()
     {
         MethodInfo[] methods =
         [
@@ -39,16 +56,17 @@ public sealed class StoreInputRedactionTests
             .. typeof(IAiEditStore).GetMethods(),
             .. typeof(ICommitStore).GetMethods(),
         ];
-        var writes = methods.Where(method => method.Name.StartsWith("Add", StringComparison.Ordinal)).ToList();
+        var writes = methods
+            .Where(method => !method.Name.StartsWith("Get", StringComparison.Ordinal)
+                && !method.Name.StartsWith("List", StringComparison.Ordinal))
+            .ToList();
 
         Assert.Equal(4, writes.Count);
-        Assert.All(writes, method =>
-        {
-            var parameters = method.GetParameters().Select(p => p.ParameterType).ToArray();
-            Assert.Equal(2, parameters.Length);
-            Assert.Contains(parameters[0], InputRecords);
-            Assert.Equal(typeof(CancellationToken), parameters[1]);
-        });
+        Assert.All(
+            writes.SelectMany(method => method.GetParameters()),
+            parameter => Assert.True(
+                InputRecords.Contains(parameter.ParameterType) || !CarriesPlainText(parameter.ParameterType),
+                $"{parameter.Member.DeclaringType!.Name}.{parameter.Member.Name}({parameter.Name}) takes plain text."));
     }
 
     [Theory]

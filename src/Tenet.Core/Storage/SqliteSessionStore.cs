@@ -1,17 +1,17 @@
 using Microsoft.Data.Sqlite;
 using Tenet.Core.Domain;
+using Tenet.Core.Results;
 
 namespace Tenet.Core.Storage;
 
 /// <summary>The <c>sessions</c> table behind <see cref="ISessionStore"/> (R-PAT-4).</summary>
 public sealed class SqliteSessionStore : ISessionStore
 {
-    // RETURNING yields no row when the id is already stored, so the write returns null for "not added".
     private const string Insert =
         """
         INSERT INTO sessions (id, tool, model, transcript_path, started_at)
         VALUES ($id, $tool, $model, $transcript_path, $started_at)
-        ON CONFLICT (id) DO NOTHING
+        ON CONFLICT DO NOTHING
         RETURNING 1;
         """;
 
@@ -31,23 +31,25 @@ public sealed class SqliteSessionStore : ISessionStore
     }
 
     /// <inheritdoc />
-    public async Task<bool> AddAsync(NewSession session, CancellationToken cancellationToken)
+    public Task<Result<bool>> AddAsync(NewSession session, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(session);
+        if (KeyFormat.CheckSessionId(session.Id) is { } invalid)
+        {
+            return Task.FromResult(Result<bool>.Failure(invalid));
+        }
 
-        var added = await SqliteStatements.WriteAsync(
+        return SqliteStatements.InsertAsync(
             connections,
             Insert,
             [
-                ("$id", session.Id.Value),
+                ("$id", session.Id),
                 ("$tool", ColumnValues.AiTool.ToText(session.Tool)),
                 ("$model", session.Model.Value),
                 ("$transcript_path", session.TranscriptPath?.Value),
                 ("$started_at", StoredTime.ToText(session.StartedAt)),
             ],
-            cancellationToken).ConfigureAwait(false);
-
-        return added is not null;
+            cancellationToken);
     }
 
     /// <inheritdoc />

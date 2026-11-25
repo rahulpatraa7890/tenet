@@ -26,4 +26,10 @@ public enum ErrorCode
 
     /// <summary>The database was written by a newer Tenet; it is left unchanged (R-VER-5).</summary>
     DatabaseNewerThanTenet,
+
+    /// <summary>The database stayed locked by another process past the busy timeout; a hook fails open (SPEC.md §5.7, §6).</summary>
+    DatabaseBusy,
+
+    /// <summary>A key or hash (commit sha, patch id, session id, content hash) is not in its expected format (SPEC.md §6).</summary>
+    KeyFormatInvalid,
 }

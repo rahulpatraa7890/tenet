@@ -1,11 +1,14 @@
 using Tenet.Core.Domain;
+using Tenet.Core.Results;
 using Tenet.Core.Storage;
+using Tenet.Core.Tests.Redaction;
 
 namespace Tenet.Core.Tests.Storage;
 
 // ISessionStore (SPEC.md §6, R-PAT-4) against a real temp-file database migrated with Tenet's own migrations.
 public sealed class SqliteSessionStoreTests : IAsyncLifetime
 {
+    private const string Id = TestKeys.Session1;
     private static readonly DateTimeOffset StartedAt = new(2026, 11, 25, 10, 12, 0, TimeSpan.Zero);
 
     private StoreDatabase database = null!;
@@ -26,22 +29,23 @@ public sealed class SqliteSessionStoreTests : IAsyncLifetime
     [Fact]
     public async Task Add_ThenGet_ReturnsTheSessionActiveAndUnread()
     {
-        var added = await store.AddAsync(NewSession("s1"), Token);
+        var added = await store.AddAsync(NewSession(Id), Token);
 
-        var session = await store.GetAsync("s1", Token);
+        var session = await store.GetAsync(Id, Token);
 
-        Assert.True(added);
+        Assert.True(added.IsSuccess);
+        Assert.True(added.Value);
         Assert.Equal(
-            new Session("s1", AiTool.ClaudeCode, "claude-opus-4", "/home/dev/.claude/projects/p/s1.jsonl", 0, StartedAt, null, SessionStatus.Active),
+            new Session(Id, AiTool.ClaudeCode, "claude-opus-4", "/home/dev/.claude/projects/p/s1.jsonl", 0, StartedAt, null, SessionStatus.Active),
             session);
     }
 
     [Fact]
     public async Task Add_WithoutATranscriptPath_StoresNull()
     {
-        await store.AddAsync(NewSession("s1") with { TranscriptPath = null }, Token);
+        await store.AddAsync(NewSession(Id) with { TranscriptPath = null }, Token);
 
-        Assert.Null((await store.GetAsync("s1", Token))!.TranscriptPath);
+        Assert.Null((await store.GetAsync(Id, Token))!.TranscriptPath);
     }
 
     // ARCHITECTURE.md §5: sessions.tool is claude-code or cursor.
@@ -50,33 +54,59 @@ public sealed class SqliteSessionStoreTests : IAsyncLifetime
     [InlineData(AiTool.Cursor, "cursor")]
     public async Task Add_StoresTheToolWithItsDataModelName(AiTool tool, string stored)
     {
-        await store.AddAsync(NewSession("s1") with { Tool = tool }, Token);
+        await store.AddAsync(NewSession(Id) with { Tool = tool }, Token);
 
         Assert.Equal(stored, await database.ScalarAsync("SELECT tool FROM sessions;"));
-        Assert.Equal(tool, (await store.GetAsync("s1", Token))!.Tool);
+        Assert.Equal(tool, (await store.GetAsync(Id, Token))!.Tool);
     }
 
     // A SessionStart hook fires again on resume; the first registration and its read offset are kept.
     [Fact]
     public async Task Add_AnIdAlreadyStored_KeepsTheFirstAndReturnsFalse()
     {
-        await store.AddAsync(NewSession("s1"), Token);
+        await store.AddAsync(NewSession(Id), Token);
         await database.ExecuteAsync("UPDATE sessions SET read_offset = 42;");
 
-        var added = await store.AddAsync(NewSession("s1") with { Model = database.Redact("other-model") }, Token);
+        var added = await store.AddAsync(NewSession(Id) with { Model = database.Redact("other-model") }, Token);
 
-        var session = await store.GetAsync("s1", Token);
-        Assert.False(added);
+        var session = await store.GetAsync(Id, Token);
+        Assert.True(added.IsSuccess);
+        Assert.False(added.Value);
         Assert.Equal("claude-opus-4", session!.Model);
         Assert.Equal(42, session.ReadOffset);
+    }
+
+    // SPEC.md §6: a session id is a plain key checked by format; anything else is refused, and the refused value is
+    // never repeated in the message, since it may be a secret (R-ERR-5).
+    [Theory]
+    [InlineData("s1")]
+    [InlineData("0b9d6c2e 6f1a")]
+    [InlineData(TestKeys.Session1 + "\n")]
+    [InlineData("")]
+    [InlineData("secret")]
+    public async Task Add_AnIdThatIsNotAKey_IsRefusedAndNothingIsStored(string id)
+    {
+        var value = id == "secret" ? "sk-" + FakeSecret.Filler(40) : id;
+
+        var added = await store.AddAsync(NewSession(value), Token);
+
+        Assert.False(added.IsSuccess);
+        Assert.Equal(ErrorCode.KeyFormatInvalid, added.Error.Code);
+        Assert.Contains("session id", added.Error.Message, StringComparison.Ordinal);
+        if (value.Length > 0)
+        {
+            Assert.DoesNotContain(value, added.Error.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(0L, await database.ScalarAsync("SELECT COUNT(*) FROM sessions;"));
     }
 
     [Fact]
     public async Task Get_AnUnknownId_ReturnsNull()
     {
-        await store.AddAsync(NewSession("s1"), Token);
+        await store.AddAsync(NewSession(Id), Token);
 
-        Assert.Null(await store.GetAsync("s2", Token));
+        Assert.Null(await store.GetAsync(TestKeys.Session2, Token));
     }
 
     // SPEC.md §5.7: every timestamp is ISO 8601 text in UTC, "O" format.
@@ -85,10 +115,10 @@ public sealed class SqliteSessionStoreTests : IAsyncLifetime
     {
         var local = new DateTimeOffset(2026, 11, 25, 12, 12, 0, TimeSpan.FromHours(2));
 
-        await store.AddAsync(NewSession("s1") with { StartedAt = local }, Token);
+        await store.AddAsync(NewSession(Id) with { StartedAt = local }, Token);
 
         Assert.Equal("2026-11-25T10:12:00.0000000+00:00", await database.ScalarAsync("SELECT started_at FROM sessions;"));
-        var read = (await store.GetAsync("s1", Token))!.StartedAt;
+        var read = (await store.GetAsync(Id, Token))!.StartedAt;
         Assert.Equal(local, read);
         Assert.Equal(TimeSpan.Zero, read.Offset);
     }
@@ -96,11 +126,11 @@ public sealed class SqliteSessionStoreTests : IAsyncLifetime
     [Fact]
     public async Task Get_ReadsAnEndedSession()
     {
-        await store.AddAsync(NewSession("s1"), Token);
+        await store.AddAsync(NewSession(Id), Token);
         await database.ExecuteAsync(
             "UPDATE sessions SET status = 'ended', ended_at = '2026-11-25T11:00:00.0000000+00:00';");
 
-        var session = await store.GetAsync("s1", Token);
+        var session = await store.GetAsync(Id, Token);
 
         Assert.Equal(SessionStatus.Ended, session!.Status);
         Assert.Equal(new DateTimeOffset(2026, 11, 25, 11, 0, 0, TimeSpan.Zero), session.EndedAt);
@@ -109,7 +139,7 @@ public sealed class SqliteSessionStoreTests : IAsyncLifetime
     private static CancellationToken Token => StoreDatabase.Token;
 
     private NewSession NewSession(string id) => new(
-        database.Redact(id),
+        id,
         AiTool.ClaudeCode,
         database.Redact("claude-opus-4"),
         database.Redact("/home/dev/.claude/projects/p/s1.jsonl"),

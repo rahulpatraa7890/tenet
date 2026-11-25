@@ -18,6 +18,8 @@ internal sealed class StoreDatabase : IDisposable
 
     public ISqliteConnectionFactory Connections { get; }
 
+    public string DatabasePath => temp.DatabasePath;
+
     public IRedactor Redactor { get; } = Tenet.Core.Redaction.Redactor.Create([]).Value;
 
     public static async Task<StoreDatabase> CreateAsync()

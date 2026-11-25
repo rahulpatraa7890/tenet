@@ -1,21 +1,24 @@
 using Microsoft.Data.Sqlite;
 using Tenet.Core.Domain;
+using Tenet.Core.Results;
 
 namespace Tenet.Core.Storage;
 
 /// <summary>The <c>events</c> table behind <see cref="IEventStore"/> (R-PAT-4).</summary>
 public sealed class SqliteEventStore : IEventStore
 {
+    // The unique key (session_id, line_offset, seq) makes a re-read line a no-op (SPEC.md §7.1 step 4).
     private const string Insert =
         """
-        INSERT INTO events (session_id, ts, kind, file, payload_json)
-        VALUES ($session_id, $ts, $kind, $file, $payload_json)
-        RETURNING id;
+        INSERT INTO events (session_id, line_offset, seq, ts, kind, file, payload_json)
+        VALUES ($session_id, $line_offset, $seq, $ts, $kind, $file, $payload_json)
+        ON CONFLICT DO NOTHING
+        RETURNING 1;
         """;
 
     private const string SelectBySession =
         """
-        SELECT id, session_id, ts, kind, file, payload_json
+        SELECT id, session_id, line_offset, seq, ts, kind, file, payload_json
         FROM events WHERE session_id = $session_id ORDER BY id;
         """;
 
@@ -29,23 +32,27 @@ public sealed class SqliteEventStore : IEventStore
     }
 
     /// <inheritdoc />
-    public async Task<long> AddAsync(NewEvent newEvent, CancellationToken cancellationToken)
+    public Task<Result<bool>> AddAsync(NewEvent newEvent, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(newEvent);
+        if (KeyFormat.CheckSessionId(newEvent.SessionId) is { } invalid)
+        {
+            return Task.FromResult(Result<bool>.Failure(invalid));
+        }
 
-        var id = await SqliteStatements.WriteAsync(
+        return SqliteStatements.InsertAsync(
             connections,
             Insert,
             [
-                ("$session_id", newEvent.SessionId.Value),
+                ("$session_id", newEvent.SessionId),
+                ("$line_offset", newEvent.LineOffset),
+                ("$seq", newEvent.Seq),
                 ("$ts", StoredTime.ToText(newEvent.Timestamp)),
                 ("$kind", ColumnValues.EventKind.ToText(newEvent.Kind)),
                 ("$file", newEvent.File?.Value),
                 ("$payload_json", newEvent.PayloadJson.Value),
             ],
-            cancellationToken).ConfigureAwait(false);
-
-        return (long)id!;
+            cancellationToken);
     }
 
     /// <inheritdoc />
@@ -60,8 +67,10 @@ public sealed class SqliteEventStore : IEventStore
     private static Event Map(SqliteDataReader reader) => new(
         reader.GetInt64(0),
         reader.GetString(1),
-        StoredTime.FromText(reader.GetString(2)),
-        ColumnValues.EventKind.FromText(reader.GetString(3)),
-        reader.GetStringOrNull(4),
-        reader.GetString(5));
+        reader.GetInt64(2),
+        reader.GetInt32(3),
+        StoredTime.FromText(reader.GetString(4)),
+        ColumnValues.EventKind.FromText(reader.GetString(5)),
+        reader.GetStringOrNull(6),
+        reader.GetString(7));
 }
