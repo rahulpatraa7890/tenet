@@ -1,5 +1,19 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>tenet</AssemblyName>
+    <RootNamespace>Tenet.Cli</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.CommandLine" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Tenet.Cli.Tests" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="../../src/Tenet.Core/Tenet.Core.csproj" />
     <ProjectReference Include="../../src/Tenet.Capture/Tenet.Capture.csproj" />

@@ -1,0 +1,77 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+
+# R-DEP-4: smallest permissions; actions pinned to full commit hashes.
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  TESTINGPLATFORM_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  build-and-test:
+    name: build and test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+      - run: dotnet build -c Release
+      - run: dotnet test -c Release --no-build
+
+  # Native AOT does not cross-compile between operating systems, so each RID builds on a matching runner.
+  # glibc builds use the oldest supported Ubuntu image; musl builds run in an Alpine SDK container.
+  aot-publish:
+    name: AOT publish (${{ matrix.rid }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: win-x64, os: windows-latest }
+          - { rid: win-arm64, os: windows-11-arm }
+          - { rid: osx-arm64, os: macos-latest }
+          - { rid: osx-x64, os: macos-15-intel }
+          - { rid: linux-x64, os: ubuntu-22.04 }
+          - { rid: linux-arm64, os: ubuntu-22.04-arm }
+          - { rid: linux-musl-x64, os: ubuntu-24.04, alpine: true }
+          - { rid: linux-musl-arm64, os: ubuntu-24.04-arm, alpine: true }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - if: ${{ !matrix.alpine }}
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+
+      - if: ${{ !matrix.alpine && startsWith(matrix.rid, 'linux-') }}
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+
+      - if: ${{ !matrix.alpine }}
+        run: |
+          dotnet publish src/Tenet.Cli -c Release -r ${{ matrix.rid }} -p:PublishAot=true -warnaserror -o artifacts/publish/${{ matrix.rid }}
+          ./artifacts/publish/${{ matrix.rid }}/tenet --version
+
+      # JavaScript actions cannot run inside Alpine containers on arm64, so the container is started by hand.
+      - if: ${{ matrix.alpine }}
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src \
+            -e DOTNET_NOLOGO -e DOTNET_CLI_TELEMETRY_OPTOUT \
+            mcr.microsoft.com/dotnet/sdk:10.0-alpine \
+            sh -c 'apk add --no-cache clang build-base zlib-dev \
+              && dotnet publish src/Tenet.Cli -c Release -r ${{ matrix.rid }} -p:PublishAot=true -warnaserror -o artifacts/publish/${{ matrix.rid }} \
+              && ./artifacts/publish/${{ matrix.rid }}/tenet --version'
