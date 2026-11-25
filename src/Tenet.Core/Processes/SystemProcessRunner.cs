@@ -31,12 +31,12 @@ public sealed class SystemProcessRunner : IProcessRunner
                 $"Could not start '{request.FileName}': {exception.Message}"));
         }
 
-        // Closed at once: the child must never read Tenet's own stdin (a hook payload) or wait for input.
-        process.StandardInput.Close();
+        // Both pipes are drained before any input is written, so a child that answers while it reads cannot deadlock.
         var standardOutput = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
         var standardError = process.StandardError.ReadToEndAsync(CancellationToken.None);
         try
         {
+            await WriteStandardInputAsync(process, request.StandardInput, cancellationToken).ConfigureAwait(false);
             await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
             return Result<ProcessOutput>.Success(new ProcessOutput(
                 process.ExitCode,
@@ -47,6 +47,27 @@ public sealed class SystemProcessRunner : IProcessRunner
         {
             KillProcessTree(process);
             throw;
+        }
+    }
+
+    // The child never reads Tenet's own stdin (a hook payload): it gets the request's input or nothing, then end of file.
+    private static async Task WriteStandardInputAsync(Process process, string? input, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (input is not null)
+            {
+                // Written as bytes past the writer's buffer, so nothing is left to flush if the child stops reading.
+                await process.StandardInput.BaseStream.WriteAsync(Encoding.UTF8.GetBytes(input), cancellationToken).ConfigureAwait(false);
+                await process.StandardInput.BaseStream.FlushAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            process.StandardInput.Close();
+        }
+        catch (IOException)
+        {
+            // The child exited or closed its stdin before reading everything; its exit code and output still tell
+            // the caller what happened.
         }
     }
 

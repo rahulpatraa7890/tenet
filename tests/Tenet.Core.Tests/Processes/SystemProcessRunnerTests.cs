@@ -66,6 +66,33 @@ public sealed class SystemProcessRunnerTests
         Assert.Equal(HashOfEmptyContent, result.Value.StandardOutput.Trim());
     }
 
+    // git patch-id reads the patch on stdin; the request's input reaches the child exactly, as UTF-8 with no BOM.
+    [Fact]
+    public async Task StandardInput_IsWrittenToTheChildThenClosed()
+    {
+        const string HashOfHelloLine = "ce013625030ba8dba906f756967f9e9ca394464a";
+        var request = new ProcessRequest(Git, ["hash-object", "--stdin"], StandardInput: "hello\n");
+
+        var result = await runner.RunAsync(request, LimitedToken());
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(HashOfHelloLine, result.Value.StandardOutput.Trim());
+    }
+
+    // Input larger than the pipe buffers, echoed back: writing stdin must not wait for the child to stop writing stdout.
+    [Fact]
+    public async Task LargeStandardInput_EchoedBack_IsReadFullyWithoutDeadlock()
+    {
+        var input = string.Concat(Enumerable.Repeat("café line\n", 300_000));
+
+        var result = await runner.RunAsync(
+            new ProcessRequest(Git, ["-c", "alias.tenet-test-cat=!cat", "tenet-test-cat"], StandardInput: input),
+            LimitedToken());
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(input, result.Value.StandardOutput);
+    }
+
     // The classic pipe deadlock: a child that fills both pipes blocks forever unless both are read at the same time.
     [Fact]
     public async Task LargeOutputOnBothStreams_IsReadFullyWithoutDeadlock()
