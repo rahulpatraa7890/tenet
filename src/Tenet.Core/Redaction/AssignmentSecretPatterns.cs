@@ -13,9 +13,19 @@ internal static partial class AssignmentSecretPatterns
 {
     private const string Marker = RedactionMarker.Pattern;
 
-    // A name with a secret word anywhere in it: password, db_password, SECRET_KEY, aws_secret_access_key.
+    /// <summary>
+    /// A quoted value. A missing closing quote (a truncated line) fails closed: the value runs to the end of the line.
+    /// There is no length cap: each start sits behind its own opening quote, and the value stops at the next one.
+    /// </summary>
+    internal const string Quoted =
+        @"""(?<secret>(?!" + Marker + @"(?:""|[\r\n]|\z))(?>[^""\r\n]+))""?" +
+        @"|'(?<secret>(?!" + Marker + @"(?:'|[\r\n]|\z))(?>[^'\r\n]+))'?";
+
+    // A name with a secret word anywhere in it (password, db_password, SECRET_KEY, aws_secret_access_key), or with
+    // the short words pass and auth as a whole part of it (db_pass, auth, basic_auth_header; not author or bypass).
     private const string SecretName =
-        @"(?=[\w-]*?(?:password|passwd|pwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|credentials?))" +
+        @"(?=[\w-]*?(?:password|passwd|pwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|credentials?" +
+        @"|(?<![A-Za-z0-9])(?:pass|auth)(?![A-Za-z0-9])))" +
         @"(?>[\w-]+)";
 
     // An .env key with a secret word as one of its '_'-separated parts: DB_PASS, API_KEY, but not KEYBOARD_LAYOUT.
@@ -25,10 +35,6 @@ internal static partial class AssignmentSecretPatterns
 
     // A line start: indentation, then an optional '+' or '-' diff marker.
     private const string LineStart = @"^(?>[ \t]*)(?:[+-](?>[ \t]*))?";
-
-    private const string Quoted =
-        @"""(?<secret>(?!" + Marker + @""")(?>[^""\r\n]{1,1024}))""" +
-        @"|'(?<secret>(?!" + Marker + @"')(?>[^'\r\n]{1,1024}))'";
 
     private const string Call = @"(?![A-Za-z_$][\w$]*(?:(?:\.|::|\?\.)[A-Za-z_$][\w$]*)*[ \t]*[(\[])";
 
@@ -51,10 +57,26 @@ internal static partial class AssignmentSecretPatterns
         @"(?![A-Za-z_$]{1,15}(?!" + ValueChar + @"))" +
         @"(?>" + ValueChar + @"{8,})=*))";
 
+    // Characters of a CLI flag or query-string value: '&' and '#' also end it.
+    private const string FlagValueChar = @"[^\s""'`&#;,(){}<>=]";
+
+    // In a CLI flag or a query string the context is never code, so any length counts; only a keyword, a member
+    // access, a call or a $VAR / ${VAR} / $(...) reference is kept.
+    private const string FlagValue =
+        @"(?:" + Quoted +
+        @"|(?<secret>" +
+        @"(?!" + Marker + @"(?!" + FlagValueChar + @"))" +
+        @"(?!\$[{(A-Za-z_])" +
+        @"(?!(?:null|nil|none|true|false|undefined)(?![\w$]))" +
+        @"(?![A-Za-z_$@][\w$@]*(?:(?:\.|::|\?\.)[A-Za-z_$][\w$]*)+(?!" + FlagValueChar + @"))" +
+        Call +
+        @"(?>" + FlagValueChar + @"+)=*))";
+
     /// <summary>The kinds in the order they are applied: .env lines first, so they keep their own kind.</summary>
     public static ImmutableArray<SecretPattern> All { get; } =
     [
         new(RedactionKind.EnvValue, EnvValue()),
+        new(RedactionKind.Assignment, CliFlagOrQueryString()),
         new(RedactionKind.Assignment, Assignment()),
         new(RedactionKind.Assignment, ColonWithQuotedValue()),
         new(RedactionKind.Assignment, ColonAtLineStart()),
@@ -70,9 +92,16 @@ internal static partial class AssignmentSecretPatterns
         RegexOptions.Multiline)]
     private static partial Regex EnvValue();
 
-    // <name> = <value> or <name> := <value>. '==', '=>' and '=~' are not assignments.
+    // --name=<value> or -name=<value> as a CLI flag, and ?name=<value> or &name=<value> in a query string.
     [GeneratedRegex(
-        @"(?<![\w-])" + SecretName + @"[ \t]*(?::=|=(?![=>~]))[ \t]*" + AssignmentValue,
+        @"(?:(?<=(?:^|[\s""'`=])--?)|(?<=[?&]))(?!-)" + SecretName + "=" + FlagValue,
+        RegexOptions.IgnoreCase | RegexOptions.Multiline)]
+    private static partial Regex CliFlagOrQueryString();
+
+    // <name> = <value> or <name> := <value>. '==', '=>' and '=~' are not assignments. A name after '?', '&' or '-'
+    // belongs to CliFlagOrQueryString, which has already run.
+    [GeneratedRegex(
+        @"(?<![\w?&-])(?!-)" + SecretName + @"[ \t]*(?::=|=(?![=>~]))[ \t]*" + AssignmentValue,
         RegexOptions.IgnoreCase)]
     private static partial Regex Assignment();
 

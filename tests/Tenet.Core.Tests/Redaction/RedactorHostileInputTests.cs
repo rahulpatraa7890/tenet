@@ -5,13 +5,17 @@ using Tenet.Core.Redaction;
 namespace Tenet.Core.Tests.Redaction;
 
 // Redaction runs inside hooks with a 2 s budget (R-PERF-1), on text an attacker can shape. Every built-in pattern must
-// stay linear: a seed that makes one pattern start a long scan at many positions is repeated to over 200 KB, and the
-// whole redaction must finish far inside the budget. A Stopwatch measures elapsed time only; it is not a clock read.
+// stay linear: a seed that makes one pattern start a long scan at many positions is repeated to over 400 KB, and the
+// whole redaction must fit the budget and grow no faster than the input (4 times the text, at most 8 times the time).
+// A Stopwatch measures elapsed time only; it is not a clock read.
 public sealed class RedactorHostileInputTests
 {
-    private const int MinimumLength = 200 * 1024;
+    private const int SmallLength = 100 * 1024;
+    private const int LargeLength = 400 * 1024;
     private const int Runs = 3;
-    private static readonly TimeSpan Limit = TimeSpan.FromMilliseconds(500);
+    private const int MaxGrowth = 8;
+    private static readonly TimeSpan Budget = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan Slack = TimeSpan.FromMilliseconds(50);
 
     private readonly IRedactor redactor = Redactor.Create([]).Value;
 
@@ -27,19 +31,33 @@ public sealed class RedactorHostileInputTests
         "password: ", "token: '", "\"token\": \"", "\npassword: a ", "\n- secret: ", "\n  token: a b ", "secret:",
         "\nAPI_KEY=", "\nAPI_KEY = f(", "\nAPI_KEY=[REDACTED:x]", "\nDB_PASS=\"", "A_B_C_", "KEY_", "\nKEY_KEY_KEY",
         "a ", "a b", "\n+ ", "\n- ",
+        "password=a b ", ";password=a b ", ";Password=a=b ", "Password=a ", "token=\"a", "token = \"a b",
+        ";Pwd='a", "--password=", "--token=a ", "&token=", "?password=a&", "db_pass=", "auth = \"", "_pass_auth_",
     ];
 
     [Theory]
     [MemberData(nameof(Seeds))]
     public void FR15_HostileInput_IsRedactedInLinearTime(string seed)
     {
-        var text = Repeat(seed);
+        var small = Repeat(seed, SmallLength);
+        var large = Repeat(seed, LargeLength);
         redactor.Redact(seed);
 
-        // The fastest of a few runs: a pause from the machine (GC, a busy CI runner) slows one run, while a
-        // super-linear pattern slows every run.
+        var smallTime = Fastest(small);
+        var largeTime = Fastest(large);
+
+        Assert.True(largeTime < Budget, $"{large.Length} chars took {(long)largeTime.TotalMilliseconds} ms");
+        Assert.True(
+            largeTime < (smallTime * MaxGrowth) + Slack,
+            $"{small.Length} chars took {(long)smallTime.TotalMilliseconds} ms, {large.Length} chars took {(long)largeTime.TotalMilliseconds} ms");
+    }
+
+    // The fastest of a few runs: a pause from the machine (GC, a busy CI runner) slows one run, while a super-linear
+    // pattern slows every run.
+    private TimeSpan Fastest(string text)
+    {
         var fastest = TimeSpan.MaxValue;
-        for (var run = 0; run < Runs && fastest >= Limit; run++)
+        for (var run = 0; run < Runs; run++)
         {
             var watch = Stopwatch.StartNew();
             redactor.Redact(text);
@@ -47,13 +65,13 @@ public sealed class RedactorHostileInputTests
             fastest = watch.Elapsed < fastest ? watch.Elapsed : fastest;
         }
 
-        Assert.True(fastest < Limit, $"{text.Length} chars took {(long)fastest.TotalMilliseconds} ms");
+        return fastest;
     }
 
-    private static string Repeat(string seed)
+    private static string Repeat(string seed, int minimumLength)
     {
-        var builder = new StringBuilder(MinimumLength + seed.Length);
-        while (builder.Length < MinimumLength)
+        var builder = new StringBuilder(minimumLength + seed.Length);
+        while (builder.Length < minimumLength)
         {
             builder.Append(seed);
         }

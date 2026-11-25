@@ -20,10 +20,17 @@ internal static partial class BuiltInSecretPatterns
     private const string HeaderValue =
         @"(?<secret>(?!" + Marker + @"(?![^\s""',;]))(?>[^\s""',;]{8,}))";
 
-    private const string KeyValuePassword =
-        @"(?:'(?<secret>(?!" + Marker + @"')(?>[^'\r\n]{1,1024}))'" +
-        @"|""(?<secret>(?!" + Marker + @""")(?>[^""\r\n]{1,1024}))""" +
-        @"|(?<secret>(?!" + Marker + @"(?![^;""'\s=]))(?>[^;""'\s=]+)=*))";
+    // After a ';' the password runs, spaces included, to the next ';' or the end of the line: every start sits behind
+    // its own ';', so no character is scanned from two starts.
+    private const string KeyValuePasswordAfterSemicolon =
+        @"(?:" + AssignmentSecretPatterns.Quoted +
+        @"|(?<secret>(?!" + Marker + @"[ \t]*(?:;|[\r\n]|\z))(?>[^;""'\s]+(?:[ \t]+[^;""'\s]+)*)))";
+
+    // Without a ';' before it, '=' also ends the password (trailing '=' padding is added back), so a run of
+    // "password=password=..." never makes every start rescan the rest of the line.
+    private const string KeyValuePasswordBeforeSemicolon =
+        @"(?:" + AssignmentSecretPatterns.Quoted +
+        @"|(?<secret>(?!" + Marker + @"(?![^;""'\s=,()]))(?>[^;""'\s=,()]+(?:[ \t]+[^;""'\s=,()]+)*)=*))";
 
     /// <summary>All built-in kinds, in the order they are applied.</summary>
     public static ImmutableArray<SecretPattern> All { get; } =
@@ -105,8 +112,8 @@ internal static partial class BuiltInSecretPatterns
     // Key=value;... form: Password or Pwd after a ';', or written as password=value right before a ';'. Code such as
     // `const password = req.body.password;` has neither shape.
     [GeneratedRegex(
-        @"(?<=;[ \t]{0,16})(?:password|pwd)[ \t]*=[ \t]*" + KeyValuePassword +
-        @"|(?<![\w.$-])(?:password|pwd)=" + KeyValuePassword + @"(?=[ \t]*;)",
+        @"(?<=;[ \t]{0,16})(?:password|pwd)[ \t]*=[ \t]*" + KeyValuePasswordAfterSemicolon +
+        @"|(?<![\w.$-])(?:password|pwd)=" + KeyValuePasswordBeforeSemicolon + @"(?=[ \t]*;)",
         RegexOptions.IgnoreCase)]
     private static partial Regex ConnectionStringKeyValue();
 }
