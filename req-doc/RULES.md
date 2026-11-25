@@ -200,3 +200,47 @@ Added at the owner's request on 2026-11-25.
 | R-WORK-1 | Every feature or change follows **plan → code → run tests**. Write a short plan (design note) first, then the code, then run the tests. The change is kept and committed only when the tests pass. |
 | R-WORK-2 | Write and run the test cases after **every single piece of work**, not only at the end of a task. Never move on to the next step with a failing or unrun test. |
 | R-WORK-3 | After every completed piece of work, the agent saves its progress to its persistent memory: what was done, decisions made, open problems and the next step. |
+
+---
+
+## 13. Dependency rules (R-DEP)
+
+Added at the owner's request on 2026-11-25. Tenet reads source code and transcripts, so a bad dependency is a direct risk to its users.
+
+| Id | Rule |
+|---|---|
+| R-DEP-1 | Every build checks all NuGet packages, direct and transitive, for known vulnerabilities (NuGet audit with `NuGetAuditMode=all`). A known vulnerability of high or critical severity fails the build; lower ones fail the release build. |
+| R-DEP-2 | Package versions are locked. Lock files (`packages.lock.json`) are committed, and CI restores in locked mode, so a build can never pull a version nobody reviewed. |
+| R-DEP-3 | The bundled ast-grep binary is downloaded only from its official release, at the version in `tools/ast-grep/VERSION`, and its SHA-256 checksum is checked against a value committed in the repo. A mismatch fails the build. |
+| R-DEP-4 | GitHub Actions used in workflows are pinned to a full commit hash, not a tag. Workflows get the smallest permissions they need. |
+| R-DEP-5 | A new dependency needs a written reason in TECH_STACK.md (R-AOT-6), an active maintainer, a licence compatible with Tenet's, and an entry in `THIRD-PARTY-NOTICES`. Prefer the standard library over a new package. |
+| R-DEP-6 | A vulnerability is never silenced. If no fixed version exists, stop and ask the owner; an accepted exception is written down with its reason and a review date. |
+
+---
+
+## 14. Code review rules (R-REV)
+
+Added at the owner's request on 2026-11-25.
+
+| Id | Rule |
+|---|---|
+| R-REV-1 | Work is committed on a branch. It reaches `main` only after a review by someone other than its author: the owner, another developer, or a separate AI agent that starts with fresh context and did not write the change. |
+| R-REV-2 | The reviewer checks the change against the task's "Done when", SPEC.md and every section of this file, and cites rules by id. The reviewer runs the build and the tests; reading the diff is not enough. |
+| R-REV-3 | Every finding is either fixed or answered in writing. The author does not close a finding by deleting or weakening a test or a check (R-TEST-8). |
+| R-REV-4 | Changes to security-sensitive code need the **owner's** review, not only an agent's: `GitClient`, config loading, the rule file loader, hook adapters and anything `tenet init` writes, redaction, LLM request building, and release or CI workflows. |
+| R-REV-5 | A review covers one task. A change that mixes several tasks or unrelated edits is sent back to be split (R-GIT-1). |
+
+---
+
+## 15. Versioning rules (R-VER)
+
+Added at the owner's request on 2026-11-25. People put Tenet in hooks and CI, so a silent change in behaviour breaks their work.
+
+| Id | Rule |
+|---|---|
+| R-VER-1 | Tenet uses semantic versioning: `MAJOR.MINOR.PATCH`. The version comes from one place in the build and is what `tenet --version` prints. |
+| R-VER-2 | The **public contract** is: CLI verbs and options, exit codes, the `--format json` schema, config keys, the rule file and rule test file formats, the hook command strings, and the text markers Tenet writes into other files. |
+| R-VER-3 | A change that breaks the public contract needs a new major version. Before 1.0, a breaking change is allowed in a minor version, but never in a patch. |
+| R-VER-4 | Nothing in the public contract is removed without warning. It is first marked deprecated, prints a warning that names the replacement for at least one minor version, and is removed only in the next major version. |
+| R-VER-5 | Files carry a `version` field. A newer Tenet reads older config and rule files. The database only moves forward through numbered migrations; an older Tenet that meets a newer database stops with a clear message and changes nothing. |
+| R-VER-6 | `CHANGELOG.md` is updated in the same commit as any change a user can see, under Added, Changed, Deprecated, Removed, Fixed or Security. |
