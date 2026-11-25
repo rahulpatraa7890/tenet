@@ -20,4 +20,7 @@ public enum ErrorCode
 
     /// <summary>An external process or LLM call ran past its time limit (R-PERF-4).</summary>
     Timeout,
+
+    /// <summary>An external process could not be started, for example because its executable is not installed.</summary>
+    ProcessStartFailed,
 }

@@ -1,0 +1,248 @@
+using System.Diagnostics;
+using Tenet.Core.Processes;
+using Tenet.Core.Results;
+
+namespace Tenet.Core.Tests.Processes;
+
+// Integration tests against the real git, which is installed everywhere Tenet runs. Long-running processes are git
+// shell aliases ("!sleep ..."), which also give git a child process tree (sh, sleep) to kill. Every time bound is
+// generous: it only has to separate "stopped" from "kept running", never measure speed.
+[Trait("Category", "Integration")]
+[Collection(ProcessIntegrationCollection.Name)]
+public sealed class SystemProcessRunnerTests
+{
+    private const string Git = "git";
+    private const int LongSleepSeconds = 120;
+    private static readonly TimeSpan GenerousLimit = TimeSpan.FromSeconds(30);
+
+    private readonly SystemProcessRunner runner = new();
+
+    [Fact]
+    public async Task SuccessfulProcess_ReturnsExitCodeZeroAndStdout()
+    {
+        var result = await runner.RunAsync(new ProcessRequest(Git, ["--version"]), TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(0, result.Value.ExitCode);
+        Assert.StartsWith("git version", result.Value.StandardOutput, StringComparison.Ordinal);
+    }
+
+    // A non-zero exit code is the process's answer, not a runner failure; the caller (e.g. GitClient) decides.
+    [Fact]
+    public async Task FailingProcess_ReturnsItsExitCodeAndStderr()
+    {
+        var request = new ProcessRequest(Git, ["tenet-no-such-command"]);
+
+        var result = await runner.RunAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsSuccess);
+        Assert.NotEqual(0, result.Value.ExitCode);
+        Assert.Contains("tenet-no-such-command", result.Value.StandardError, StringComparison.Ordinal);
+    }
+
+    // R-AOT-5: each argument reaches the process as one argument, exactly as given; nothing is interpreted by a shell.
+    [Fact]
+    public async Task Arguments_ArePassedExactlyNeverThroughAShell()
+    {
+        string[] arguments = ["a b", "c\"d", "; echo $(whoami) | more", "trailing\\"];
+        var request = new ProcessRequest(Git, ["rev-parse", "--sq-quote", .. arguments]);
+
+        var result = await runner.RunAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(" 'a b' 'c\"d' '; echo $(whoami) | more' 'trailing\\'", result.Value.StandardOutput.TrimEnd('\n'));
+    }
+
+    // The child never reads Tenet's own stdin (in a hook that is the AI tool's payload) and never waits for input.
+    [Fact]
+    public async Task Stdin_IsClosedSoAProcessReadingItSeesNoInput()
+    {
+        const string HashOfEmptyContent = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
+        var request = new ProcessRequest(Git, ["hash-object", "--stdin"]);
+
+        var result = await runner.RunAsync(request, LimitedToken());
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(HashOfEmptyContent, result.Value.StandardOutput.Trim());
+    }
+
+    // The classic pipe deadlock: a child that fills both pipes blocks forever unless both are read at the same time.
+    [Fact]
+    public async Task LargeOutputOnBothStreams_IsReadFullyWithoutDeadlock()
+    {
+        const int Size = 1_500_000;
+        var script = $"!head -c {Size} /dev/zero | tr '\\0' o & head -c {Size} /dev/zero | tr '\\0' e >&2; wait";
+
+        var result = await runner.RunAsync(Alias("tenet-test-big", script), LimitedToken());
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(new string('o', Size), result.Value.StandardOutput);
+        Assert.Equal(new string('e', Size), result.Value.StandardError);
+    }
+
+    [Fact]
+    public async Task NonAsciiOutput_IsDecodedAsUtf8()
+    {
+        var script = "!printf 'caf\\303\\251 \\342\\234\\223'; printf '\\303\\274' >&2";
+
+        var result = await runner.RunAsync(Alias("tenet-test-utf8", script), LimitedToken());
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("café ✓", result.Value.StandardOutput);
+        Assert.Equal("ü", result.Value.StandardError);
+    }
+
+    [Fact]
+    public async Task MissingExecutable_IsAProcessStartFailure()
+    {
+        var request = new ProcessRequest("tenet-no-such-executable-" + Guid.NewGuid().ToString("N"), ["--version"]);
+
+        var result = await runner.RunAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCode.ProcessStartFailed, result.Error.Code);
+        Assert.Contains("tenet-no-such-executable-", result.Error.Message, StringComparison.Ordinal);
+    }
+
+    // A malformed request is a bug in the caller, not an expected failure (R-PAT-9).
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task BlankFileName_IsRejected(string fileName)
+    {
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => runner.RunAsync(new ProcessRequest(fileName, []), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task NullFileName_IsRejected()
+    {
+        await Assert.ThrowsAsync<ArgumentNullException>(
+            () => runner.RunAsync(new ProcessRequest(null!, []), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task NullArguments_AreRejected()
+    {
+        await Assert.ThrowsAsync<ArgumentNullException>(
+            () => runner.RunAsync(new ProcessRequest(Git, null!), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Cancellation_StopsALongProcessAndThrows()
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        caller.CancelAfter(TimeSpan.FromMilliseconds(500));
+        var stopwatch = Stopwatch.StartNew();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runner.RunAsync(Sleep(LongSleepSeconds), caller.Token));
+
+        Assert.True(stopwatch.Elapsed < GenerousLimit, $"Cancellation took {stopwatch.Elapsed}.");
+    }
+
+    // Git exits at once but a background grandchild keeps stdout open, so the runner is still waiting for output when
+    // it is cancelled: killing the already-exited process must not replace the cancellation with another exception.
+    [Fact]
+    public async Task CancelledAfterTheProcessExited_StillThrowsCancellation()
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        caller.CancelAfter(TimeSpan.FromSeconds(2));
+        var stopwatch = Stopwatch.StartNew();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => runner.RunAsync(Alias("tenet-test-orphan", "!sleep 40 &"), caller.Token));
+
+        Assert.True(stopwatch.Elapsed < GenerousLimit, $"Cancellation took {stopwatch.Elapsed}.");
+    }
+
+    // Killing only git would leave its shell running; the whole process tree must go. The shell would write the
+    // "finished" file two seconds after "started"; the test watches for it until well past that deadline.
+    [Fact]
+    public async Task Cancellation_KillsChildProcessesToo()
+    {
+        const int ChildSleepSeconds = 2;
+        var folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "tenet-tests-" + Guid.NewGuid().ToString("N")));
+        try
+        {
+            var started = Path.Combine(folder.FullName, "started");
+            var finished = Path.Combine(folder.FullName, "finished");
+            var script = $"!echo > '{ShellPath(started)}'; sleep {ChildSleepSeconds}; echo > '{ShellPath(finished)}'";
+            using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+
+            var run = runner.RunAsync(Alias("tenet-test-wait", script), caller.Token);
+            await WaitUntilAsync(() => File.Exists(started), GenerousLimit);
+            var startedAt = Stopwatch.StartNew();
+            await caller.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+            var deadline = TimeSpan.FromSeconds(ChildSleepSeconds) + TimeSpan.FromSeconds(3);
+            while (startedAt.Elapsed < deadline)
+            {
+                Assert.False(File.Exists(finished), "A child process of the cancelled process kept running.");
+                await Task.Delay(TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken);
+            }
+
+            Assert.False(File.Exists(finished), "A child process of the cancelled process kept running.");
+        }
+        finally
+        {
+            await DeleteFolderAsync(folder);
+        }
+    }
+
+    [Fact]
+    public async Task WithTimeoutDecorator_ALongProcessIsATimeoutFailure()
+    {
+        var timed = new TimeoutProcessRunner(runner, TimeSpan.FromMilliseconds(500));
+        var stopwatch = Stopwatch.StartNew();
+
+        var result = await timed.RunAsync(Sleep(LongSleepSeconds), TestContext.Current.CancellationToken);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCode.Timeout, result.Error.Code);
+        Assert.True(stopwatch.Elapsed < GenerousLimit, $"The timeout took {stopwatch.Elapsed}.");
+    }
+
+    private static ProcessRequest Sleep(int seconds) => Alias("tenet-test-sleep", $"!sleep {seconds}");
+
+    private static ProcessRequest Alias(string name, string script) =>
+        new(Git, ["-c", $"alias.{name}={script}", name]);
+
+    // A process that should finish quickly is cancelled (and the test fails) if it hangs instead.
+    private static CancellationToken LimitedToken()
+    {
+        var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        limit.CancelAfter(GenerousLimit);
+        return limit.Token;
+    }
+
+    // git's shell (sh, also on Windows) takes forward slashes.
+    private static string ShellPath(string path) => path.Replace('\\', '/');
+
+    private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan limit)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        while (!condition())
+        {
+            Assert.True(stopwatch.Elapsed < limit, "The process did not start in time.");
+            await Task.Delay(TimeSpan.FromMilliseconds(50), TestContext.Current.CancellationToken);
+        }
+    }
+
+    // A file just closed by a killed process (or opened by a virus scanner) can block deletion for a moment on
+    // Windows; cleanup retries briefly instead of failing a test whose assertions already passed.
+    private static async Task DeleteFolderAsync(DirectoryInfo folder)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                folder.Delete(recursive: true);
+                return;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException && attempt < 10)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(200), CancellationToken.None);
+            }
+        }
+    }
+}
