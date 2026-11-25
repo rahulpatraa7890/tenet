@@ -23,4 +23,7 @@ public enum ErrorCode
 
     /// <summary>An external process could not be started, for example because its executable is not installed.</summary>
     ProcessStartFailed,
+
+    /// <summary>The database was written by a newer Tenet; it is left unchanged (R-VER-5).</summary>
+    DatabaseNewerThanTenet,
 }
