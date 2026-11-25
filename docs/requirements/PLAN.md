@@ -47,16 +47,16 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [x] **T1.2** `IProcessRunner` + `TimeoutProcessRunner` (argument list, timeout, cancellation).
 - [x] **T1.3** `IRedactor` with every built-in kind in SPEC.md §8, one positive and one negative test per kind (FR-15).
 - [x] **T1.4** SQLite connection factory (WAL, busy timeout, foreign keys) and the migration runner with `schema_version`.
-- [ ] **T1.5** Migration 001: tables for sessions, events, ai_edits (with `source`, `live` by default; ARCHITECTURE.md §5), commits. Stores: `ISessionStore`, `IEventStore`, `IAiEditStore`, `ICommitStore` (accept only `Redacted<T>`).
+- [x] **T1.5** Migration 001: tables for sessions, events, ai_edits (with `source`, `live` by default; ARCHITECTURE.md §5), commits. Stores: `ISessionStore`, `IEventStore`, `IAiEditStore`, `ICommitStore` (accept only `Redacted<T>`).
 - [x] **T1.6** Config: `IUserConfig` (SPEC.md §5.1) and `IRepoConfig` (§5.2), loaded separately. Unknown key = error; an `llm` section, endpoint, key or command in repo config = error with an explanation (FR-19).
 - [x] **T1.7** `ITranscriptParser` contract tests + `ClaudeCodeTranscriptParser` (offset-based, tolerant; FR-3).
 - [ ] **T1.8** Ingest pipeline: parse → redact → store, offset advanced in the same transaction; missing or lagging transcript handled per SPEC.md §7.1 (FR-1, FR-2).
-- [ ] **T1.9** `IGitClient` (log, show, diff, staged diff, patch-id) with the safe flags of SPEC.md §7.13 on every call. *Done when:* tests on a temp repo pass, including a hostile repo whose git config sets `core.fsmonitor`, an external diff and a textconv to a marker script, and none of them runs (FR-19).
+- [x] **T1.9** `IGitClient` (log, show, diff, staged diff, patch-id) with the safe flags of SPEC.md §7.13 on every call. *Done when:* tests on a temp repo pass, including a hostile repo whose git config sets `core.fsmonitor`, an external diff and a textconv to a marker script, and none of them runs (FR-19).
 - [ ] **T1.10** Commit capture with `patch_id` de-duplication.
 - [ ] **T1.11** `IHookAdapter` contract tests + `ClaudeCodeHookAdapter` + `GitHookAdapter`; slim composition root; top-level fail-open handler; Tenet's own 2 s budget.
 - [ ] **T1.12** `IModelResolver` per SPEC.md §7.9 (model-switch, session-start, transcript, unknown).
 - [ ] **T1.13** Verbs: `tenet hook claude-code session-start|model-switch|post-tool-use|stop` (capture only), `tenet hook git post-commit`, `tenet sync`. Capture one real `PostModelSwitch` payload from an interactive `/model` switch and confirm SPEC.md §3.1 (deferred from T0.8).
-- [ ] **T1.14** Logging to `.tenet/logs/` (rolling file); no secrets in logs (test).
+- [x] **T1.14** Logging to `.tenet/logs/` (rolling file); no secrets in logs (test).
 - [ ] **T1.15** `tenet init` per SPEC.md §7.11: husky, lefthook, pre-commit framework, `core.hooksPath` and existing-script cases; every hook entry has a timeout; LF hook scripts; trust notice (FR-16).
 - [ ] **T1.16** `IDiagnostic` set and `tenet doctor` per SPEC.md §7.14 (checks for parts not built yet are added in their own phases) (FR-20).
 - [ ] **T1.17** `tenet uninstall` per SPEC.md §7.15. *Done when:* hook configs and git hooks are byte-for-byte as before `init` (FR-20).
