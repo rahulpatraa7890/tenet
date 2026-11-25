@@ -42,12 +42,12 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 ## Phase 1 — Capture + store (3 weeks) — FR-1, FR-2, FR-3, FR-15, FR-16, FR-19, FR-20
 
 - [x] **T1.1** Core primitives: `Result`, `ErrorCode`, `IClock`, `Redacted<T>`, domain records and status enums from SPEC.md §1.
-- [ ] **T1.2** `IProcessRunner` + `TimeoutProcessRunner` (argument list, timeout, cancellation).
+- [x] **T1.2** `IProcessRunner` + `TimeoutProcessRunner` (argument list, timeout, cancellation).
 - [ ] **T1.3** `IRedactor` with every built-in kind in SPEC.md §8, one positive and one negative test per kind (FR-15).
-- [ ] **T1.4** SQLite connection factory (WAL, busy timeout, foreign keys) and the migration runner with `schema_version`.
+- [x] **T1.4** SQLite connection factory (WAL, busy timeout, foreign keys) and the migration runner with `schema_version`.
 - [ ] **T1.5** Migration 001: tables for sessions, events, ai_edits, commits. Stores: `ISessionStore`, `IEventStore`, `IAiEditStore`, `ICommitStore` (accept only `Redacted<T>`).
-- [ ] **T1.6** Config: `IUserConfig` (SPEC.md §5.1) and `IRepoConfig` (§5.2), loaded separately. Unknown key = error; an `llm` section, endpoint, key or command in repo config = error with an explanation (FR-19).
-- [ ] **T1.7** `ITranscriptParser` contract tests + `ClaudeCodeTranscriptParser` (offset-based, tolerant; FR-3).
+- [x] **T1.6** Config: `IUserConfig` (SPEC.md §5.1) and `IRepoConfig` (§5.2), loaded separately. Unknown key = error; an `llm` section, endpoint, key or command in repo config = error with an explanation (FR-19).
+- [x] **T1.7** `ITranscriptParser` contract tests + `ClaudeCodeTranscriptParser` (offset-based, tolerant; FR-3).
 - [ ] **T1.8** Ingest pipeline: parse → redact → store, offset advanced in the same transaction; missing or lagging transcript handled per SPEC.md §7.1 (FR-1, FR-2).
 - [ ] **T1.9** `IGitClient` (log, show, diff, staged diff, patch-id) with the safe flags of SPEC.md §7.13 on every call. *Done when:* tests on a temp repo pass, including a hostile repo whose git config sets `core.fsmonitor`, an external diff and a textconv to a marker script, and none of them runs (FR-19).
 - [ ] **T1.10** Commit capture with `patch_id` de-duplication.
