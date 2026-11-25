@@ -2,6 +2,14 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="YamlDotNet" />
+    <!-- Build-time source generator for YamlDotNet's static context (R-AOT-3); it does not ship. -->
+    <PackageReference Include="Vecc.YamlDotNet.Analyzers.StaticGenerator" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The bounded file reader is tested with streams that lie about their length (FR-19). -->
+    <InternalsVisibleTo Include="Tenet.Core.Tests" />
   </ItemGroup>
 
 </Project>

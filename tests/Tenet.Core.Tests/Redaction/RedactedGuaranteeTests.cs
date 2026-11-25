@@ -26,10 +26,14 @@ public sealed class RedactedGuaranteeTests
     }
 
     [Fact]
-    public void FR15_TenetCore_SharesItsInternalsWithNoOtherAssembly()
+    public void FR15_TenetCore_SharesItsInternalsOnlyWithItsOwnTestProject()
     {
-        var friends = typeof(Redacted<string>).Assembly.GetCustomAttributes<System.Runtime.CompilerServices.InternalsVisibleToAttribute>();
+        // Only Tenet.Core's own test project, which never ships, may see Core's internals (T1.6 tests the bounded
+        // config reader through them). Any shipped assembly here could build a Redacted<T> without redacting.
+        var friends = typeof(Redacted<string>).Assembly
+            .GetCustomAttributes<System.Runtime.CompilerServices.InternalsVisibleToAttribute>()
+            .Select(friend => friend.AssemblyName);
 
-        Assert.Empty(friends);
+        Assert.Equal(["Tenet.Core.Tests"], friends);
     }
 }
