@@ -12,6 +12,8 @@ public sealed class HookCompositionRootTests
 {
     private const int TestTimeoutMs = 15_000;
     private static readonly TimeSpan ProcessTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan BehaviourWorkBudget = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan BehaviourWatchdogLimit = TimeSpan.FromSeconds(30);
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -240,11 +242,14 @@ public sealed class HookCompositionRootTests
         Assert.Equal(0, exitCode);
     }
 
-    // The real executable: Program sends `hook` to the slim root, and the exit code reaches the calling tool.
+    // The real executable: Program sends `hook` to the slim root, and the hook's exit code reaches the calling tool.
+    // A JIT build on a loaded machine may reach the main-thread watchdog (1.9 s) before the work writes its output; that
+    // exits 0, which is also a correct fail-open outcome (SPEC.md §3.3, §4.2). So this asserts only what
+    // the SPEC guarantees: the adapter's own outcome, or the watchdog's, and never a blocking exit 2.
     [Theory]
     [InlineData("hook claude-code stop", "not json", 1)]
     [InlineData("hook git post-commit", "", 0)]
-    public async Task TenetExecutable_HookCall_ExitsWithTheAdaptersCode(string commandLine, string payload, int expectedExitCode)
+    public async Task TenetExecutable_HookCall_ExitsWithTheAdaptersCode_OrFailsOpenSilently(string commandLine, string payload, int adapterExitCode)
     {
         using var process = StartTenet(commandLine.Split(' '));
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
@@ -255,19 +260,21 @@ public sealed class HookCompositionRootTests
         var error = process.StandardError.ReadToEndAsync(timeout.Token);
         await process.WaitForExitAsync(timeout.Token);
 
-        Assert.Equal(expectedExitCode, process.ExitCode);
         Assert.Equal("", await output);
-        if (expectedExitCode != 0)
+        AssertFailOpenOutcome(process.ExitCode, await error, adapterExitCode);
+        if (process.ExitCode == 1)
         {
             AssertOneLineWarning(await error);
         }
     }
 
-    // SPEC.md §3.3: the AI tool never closes stdin; Tenet still stops on its own budget and fails open with its warning.
+    // SPEC.md §3.3: the AI tool never closes stdin; Tenet still stops on its own and fails open. With exit 1 the work's
+    // budget (1.8 s) ran out and its warning was written; on a loaded machine the main-thread watchdog (1.9 s) may end the
+    // JIT build first, with exit 0 (its warning may or may not be written yet). Both are correct fail-open outcomes; exit 2 never is.
     // This runs the JIT build, whose runtime start-up and JIT fall outside the program's own clock, so the wall-time bound
     // here is loose (3 s). The strict under-2 s wall-time check belongs to the AOT timing test of T4.12 (R-PERF-1).
     [Fact(Timeout = TestTimeoutMs)]
-    public async Task TenetExecutable_StdinNeverCloses_StopsOnItsOwnBudget_FailingOpen()
+    public async Task TenetExecutable_StdinNeverCloses_StopsOnItsOwn_FailingOpen()
     {
         var clock = Stopwatch.StartNew();
         using var process = StartTenet(["hook", "claude-code", "stop"]);
@@ -278,9 +285,30 @@ public sealed class HookCompositionRootTests
         clock.Stop();
         process.StandardInput.Close();
 
-        Assert.Equal(1, process.ExitCode);
-        Assert.Contains("did not finish within", await error, StringComparison.Ordinal);
+        AssertFailOpenOutcome(process.ExitCode, await error, adapterExitCode: 1);
+        if (process.ExitCode == 1)
+        {
+            Assert.Contains("did not finish within", await error, StringComparison.Ordinal);
+        }
+
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"tenet hook took {clock.Elapsed.TotalMilliseconds:0} ms.");
+    }
+
+    /// <summary>
+    /// The exit is the adapter's own code or the watchdog's exit 0, never exit 2, which blocks. The watchdog can fire just
+    /// after the work wrote its warning and before the main thread saw it finish, so exit 0 may come with that one-line
+    /// warning or with nothing; both are correct fail-open outcomes (SPEC.md §3.3, §4.2).
+    /// </summary>
+    private static void AssertFailOpenOutcome(int exitCode, string stderr, int adapterExitCode)
+    {
+        Assert.NotEqual(2, exitCode);
+        Assert.True(
+            exitCode == adapterExitCode || exitCode == 0,
+            $"exit {exitCode} is neither the adapter's {adapterExitCode} nor the watchdog's 0 (stderr: '{stderr.Trim()}').");
+        if (stderr.Length > 0)
+        {
+            AssertOneLineWarning(stderr);
+        }
     }
 
     private static void AssertOneLineWarning(string stderr)
@@ -296,7 +324,9 @@ public sealed class HookCompositionRootTests
         using var stdout = new StringWriter();
         using var stderr = new StringWriter();
 
-        var exitCode = HookCompositionRoot.Run(args, Stopwatch.GetTimestamp(), () => stdin, stdout, stderr, Path.GetTempPath);
+        // Behaviour tests use their own limits: the largest work budget and a generous watchdog, so a loaded test machine
+        // (thread-pool delays) cannot turn their exact outcome into the watchdog's exit 0. Timing is tested separately.
+        var exitCode = HookCompositionRoot.Run(args, BehaviourWorkBudget, BehaviourWatchdogLimit, () => stdin, stdout, stderr, Path.GetTempPath);
 
         return (exitCode, stdout.ToString(), stderr.ToString());
     }

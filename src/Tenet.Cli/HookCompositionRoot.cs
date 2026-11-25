@@ -42,10 +42,22 @@ internal static class HookCompositionRoot
         Func<string> workingDirectory)
     {
         var elapsed = Stopwatch.GetElapsedTime(startTimestamp);
-        return Guard(
-            () => RunAsync(args, openInput, output, error, workingDirectory, WorkBudget(elapsed)),
-            WatchdogLimit(elapsed));
+        return Run(args, WorkBudget(elapsed), WatchdogLimit(elapsed), openInput, output, error, workingDirectory);
     }
+
+    /// <summary>
+    /// Runs the hook with the given <paramref name="workBudget"/> and <paramref name="watchdogLimit"/>; tests pass their own
+    /// limits so their outcome does not depend on how loaded the machine is.
+    /// </summary>
+    internal static int Run(
+        IReadOnlyList<string> args,
+        TimeSpan workBudget,
+        TimeSpan watchdogLimit,
+        Func<Stream> openInput,
+        TextWriter output,
+        TextWriter error,
+        Func<string> workingDirectory) =>
+        Guard(() => RunAsync(args, openInput, output, error, workingDirectory, workBudget), watchdogLimit);
 
     /// <summary>The time left for the hook's work when <paramref name="elapsed"/> has passed since program start.</summary>
     internal static TimeSpan WorkBudget(TimeSpan elapsed) => Left(WorkDeadline, elapsed);
