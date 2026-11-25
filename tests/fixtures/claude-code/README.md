@@ -1,0 +1,48 @@
+# Claude Code transcript fixtures
+
+Real Claude Code transcripts (JSONL, one JSON object per line), redacted before commit (R-TEST-5).
+
+## `var-to-let-correction.jsonl` (T0.9)
+
+A real two-turn headless session, Claude Code 2.1.332 on Windows, model `claude-haiku-5-5`, recorded 2026-11-25.
+Turn 1 asked for `src/sum.ts` with `var`; turn 2 rejected it with a rule. Redacted with
+`spikes/TranscriptFixture/redact-transcript.js`: the project path became `C:\work\demo`; user name and email removed;
+thinking signatures removed; every line that is not `user` or `assistant` cut down to its skeleton (`type`, ids,
+timestamp), which removed system prompts, settings, account and organisation ids.
+
+91 lines. Hand-checked content:
+
+| Line (0-based) | Type | What it is |
+|---|---|---|
+| 6 | `user` | Request: create `src/sum.ts`, declare total and index with `var` |
+| 33 | `assistant` | Thinking block (empty text: thinking display is "omitted" by default) |
+| 34 | `assistant` | **AI edit 1**: `tool_use` `Write`, `file_path` `C:\work\demo\src\sum.ts`, content uses `var` |
+| 35 | `user` | `tool_result` for line 34 (**not** a user message) |
+| 51 | `assistant` | Text reply |
+| 58 | `user` | **Chat correction**: "No, don't use var in this project. We always use const or let, never var. Fix sum.ts." |
+| 66 | `assistant` | Thinking block (empty) |
+| 67 | `assistant` | `tool_use` `Read` of `sum.ts` (not an edit) |
+| 68 | `user` | `tool_result` for line 67 |
+| 69 | `assistant` | **AI edit 2** (the correction's "after"): `Write` of `sum.ts` with `let` |
+| 74 | `user` | `tool_result` for line 69 |
+| 88 | `assistant` | Text reply |
+
+Expected parse: 2 AI edits (lines 34, 69), 2 real user messages (6, 58), 1 chat correction candidate (58, between
+edit 1 and edit 2 on the same file). The other 79 lines are kinds the parser does not use and must skip.
+
+## Format notes for the parser (T1.7)
+
+- Every line has `type`. The parser needs only `user` and `assistant`; this transcript also has `attachment`,
+  `api-request`, `api-request-blob`, `api-request-shape`, `session-owner`, `derived-from`, `queue-operation`,
+  `data-flow-records`, `atis-latch`, `last-prompt`, `tools-used`, `cost-state` and `mode`. New kinds appear between
+  versions; unknown kinds are skipped (FR-3).
+- **Model:** every `assistant` line has `message.model`. An `attachment` line with `attachment.type: "model"` near the
+  start also carries `attachment.identity.modelId`.
+- `message.content` of a `user` line is either a string (a typed message) or an array of blocks; an array of
+  `tool_result` blocks is a tool result, not something the user wrote.
+- `assistant` content blocks seen: `thinking`, `text`, `tool_use` (`id`, `name`, `input`). `Write` input is
+  `{file_path, content}` (whole file, no "before"); `Edit` input would be `{file_path, old_string, new_string}`.
+- `file_path` is absolute with the OS separator; Tenet makes it repo-relative with forward slashes (R-CODE-10).
+- Each line has `uuid` and `parentUuid`, `sessionId`, `timestamp` (UTC ISO 8601); `user`/`assistant` lines also
+  `cwd`, `version`, `gitBranch`.
+- One assistant API response can span several `assistant` lines (thinking, then tool use), sharing `message.id`.
