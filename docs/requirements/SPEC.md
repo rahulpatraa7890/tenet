@@ -107,7 +107,7 @@ Each tool has one `IHookAdapter` (R-PAT-2). It turns the tool's payload into a `
 
 ### 3.3 Budget
 
-A hook must start in under 100 ms and finish in under 2 s (`checks.timeout_ms`). Tenet enforces this budget itself, in addition to the timeout in the hook entry. On timeout it stops its work and applies §4.
+A hook must start in under 100 ms and finish in under 2 s (`checks.timeout_ms`). Tenet enforces this budget itself, in addition to the timeout in the hook entry. The clock starts at the first statement of the program, and Tenet stops its work about 200 ms before the budget ends, so it writes its output and exits under 2 s on its own and is not killed by the AI tool's timeout. On timeout it stops its work and applies §4. A hook payload read from stdin is capped at 64 MiB; a larger one is treated as invalid and the hook fails open (owner decisions 2026-11-25, T1.11).
 
 ---
 
@@ -138,9 +138,12 @@ A newly approved rule starts in `rules.initial_mode` (default `warn`). A rule is
 | Enforcement point | Warn or block violations found | Tenet internal failure or timeout |
 |---|---|---|
 | Claude Code PostToolUse | Exit 2, failure message on stderr (goes to the model) | Fail open: exit 1, one-line warning on stderr (non-blocking) |
+| Claude Code, every other event (SessionStart, model switch, Stop) | No violations are reported to the model from these events | Fail open: exit 1, one-line warning on stderr (exit 1 never blocks in Claude Code) |
 | Cursor hook | Per adapter (documented; live capture in T4.8) | Fail open with a warning |
 | git pre-commit | Message on stderr; exit 1 only if a block-mode violation is present | Fail open: exit 0, one-line warning on stderr |
 | CI (`check --ci`) | Message; exit 1 only if a block-mode violation is present | Fail closed: exit 3 |
+
+- The event is taken from the command word that `tenet init` writes (`tenet hook <tool> <event>`), not from the payload. An unknown `<tool>` word, an empty call or `--help` exits 0 with a clear one-line message, never the usage exit 2, because exit 2 would block or deny in an AI tool (for example when a newer `init` configured a tool this binary does not know). A known tool with an unknown or missing event uses that tool's fail-open.
 
 ### 4.3 Failure message (FR-11)
 
@@ -342,7 +345,7 @@ All defined in Core; implemented elsewhere; wired only in `Tenet.Cli` (R-ARCH-3)
 | `IProcessRunner` | Run an external process with an argument list, optional standard input (text, written as UTF-8 then closed), timeout and cancellation | Decorated by `TimeoutProcessRunner`; the time limit is set per decorator (one per consumer), not per request |
 | `IGitClient` | log, diff, show, patch-id, staged diff, notes; returns domain types; adds the safe flags of §7.13 to every call | Adapter over `IProcessRunner` |
 | `IUserConfig`, `IRepoConfig` | The two config files of §5.1 and §5.2, loaded and validated separately | — |
-| `IRedactor` | `Redacted<string> Redact(string)`: callers redact text fields, then build their records (a generic `Redact(T)` would need reflection, R-AOT-2). Stores accept only records whose free-text fields (messages, code, paths, payloads, author) are `Redacted<string>` (R-SEC-1). Keys and hashes (commit sha, patch id, session id, content hashes) are plain strings checked by format (hex or UUID) instead, because a broad `redaction.extra_patterns` entry could otherwise turn every key into the same marker. A store write that finds the database still locked returns a `Result` with `ErrorCode.DatabaseBusy` (R-PAT-9); a hook then fails open with a warning (§5.7) | — |
+| `IRedactor` | `Redacted<string> Redact(string)`: callers redact text fields, then build their records (a generic `Redact(T)` would need reflection, R-AOT-2). Stores accept only records whose free-text fields (messages, code, paths, payloads, author) are `Redacted<string>` (R-SEC-1). Keys and hashes are plain strings checked by format instead: commit sha, patch id and content hashes (`before_hash`, a bare SHA-256) are exactly 40 or 64 lowercase hex digits; a session id is 8–64 lowercase hex digits and dashes starting with a hex digit (a Claude Code id is a lowercase UUID; Cursor's format is confirmed in T4.8); a refused key gives `ErrorCode.KeyFormatInvalid` and is never echoed. `sessions.transcript_path` is stored as a plain fully qualified path, because `tenet sync` reopens the transcript from it; file paths of edited code stay redacted. Read methods, like writes, return `ErrorCode.DatabaseBusy` for a locked database rather than throwing. because a broad `redaction.extra_patterns` entry could otherwise turn every key into the same marker. A store write that finds the database still locked returns a `Result` with `ErrorCode.DatabaseBusy` (R-PAT-9); a hook then fails open with a warning (§5.7) | — |
 | `ITranscriptParser` | `Tool`; parse a stream from a byte offset into events | Strategy |
 | `ISessionStore`, `IEventStore`, `IAiEditStore`, `ICommitStore`, `ICorrectionStore`, `IClusterStore`, `IRuleCandidateStore`, `IRuleIndex`, `IViolationStore`, `IRuleHealthStore`, `IHandoffStore` | One store per aggregate | Repository |
 | `IRuleFileStore` | Load, validate and save rule files and rule test files | Repository |
@@ -515,7 +518,13 @@ Demotion is the only automatic mode change. Promotion is always a developer's ac
 A repository can come from anyone. Tenet treats everything in it as data.
 
 - **LLM settings** come only from the user config and environment (§5.1). Nothing in the repository can change the provider, endpoint, models or key source.
-- **Git calls.** Every call goes through `IGitClient`, which always adds `-c core.fsmonitor=false -c core.pager=cat`; on diff-producing commands also `--no-ext-diff --no-textconv`; on `log` and `show` also `--no-show-signature` (a repository could set `log.showSignature` and `gpg.program`); and on diffs also `--attr-source=<empty tree>` (`4b825dc642cb6eb9a060e54bf8d69288fbee4904`), so no clean filter chosen by `.gitattributes` runs (the repository's own attributes are therefore ignored in Tenet's diffs). Revisions are passed after `--end-of-options`, and the output format is pinned (`--no-color`, `a/` and `b/` prefixes). Requires git 2.40 or later. Tenet never runs a git command that triggers hooks. Hostile-repository tests prove that none of these routes runs code (fsmonitor, external diff, textconv, clean filter, signature program); T1.9 found the last two on git 2.54 (owner decision 2026-11-25).
+- **Git calls.** Every call goes through `IGitClient`, the only builder of git command lines. A repository's own config, attributes, submodules and remotes are untrusted, so every call adds:
+  - `-c core.fsmonitor=false -c core.pager=cat`, `--no-lazy-fetch` (no fetch from a promisor remote, so no `core.sshCommand` and no network), `-c core.attributesFile=<an empty file Tenet owns>`, and `-c filter.<name>.clean= -c filter.<name>.process= -c filter.<name>.smudge=` for every filter driver named in the repository's config (listed first with `git config --get-regexp`), so no filter from `.gitattributes`, `.git/info/attributes` or `core.attributesFile` runs;
+  - `--work-tree=<repository root>`, so `core.worktree` cannot point Tenet's diffs outside the repository;
+  - on diff-producing commands, `--no-ext-diff --no-textconv`, `--attr-source=<empty tree>` (the SHA-1 or SHA-256 empty tree, by the repository's object format), and pinned output: `--no-color`, `a/` and `b/` prefixes, `-U3` where patch ids are computed, `--no-renames`, `--diff-algorithm=myers`;
+  - on diffs, `--ignore-submodules=all`; on `log` and `show`, `--submodule=short`, `--no-show-signature` and `--encoding=UTF-8`.
+
+  Revisions come after `--end-of-options`. Patch ids are computed from the raw bytes of `git log -p` passed to `git patch-id --stable`, never decoded and re-encoded. Requires **git 2.45 or later** (`--no-lazy-fetch`; `--attr-source` needs 2.41). Tenet never runs a git command that triggers hooks. Hostile-repository tests prove that none of these routes runs code or opens a connection: fsmonitor, external diff (also in submodules), textconv, clean and process filters (from `.gitattributes`, `.git/info/attributes` and `core.attributesFile`), signature program, submodule filters, and lazy fetch with `core.sshCommand` (owner decisions 2026-11-25, from T1.9 and its security review).
 - **Rule files** are data only (§5.3). Tenet never loads repository-supplied ast-grep project config, custom language libraries or utility rules. Tenet always runs ast-grep with `--config` pointing at a config file Tenet writes itself (no rule, utility or language directories), because ast-grep otherwise reads `sgconfig.yml` from the working directory (spike T0.7).
 - **Rule messages** reach the model, so they are plain text, at most 500 characters, and always inside the fixed template of §4.3.
 - **Hook commands.** Tenet writes only the fixed strings `tenet hook <tool> <event>`. `doctor` reports any entry carrying the Tenet marker that differs.
@@ -526,7 +535,7 @@ A repository can come from anyone. Tenet treats everything in it as data.
 
 Runs every `IDiagnostic` and prints `ok`, `warn` or `fail` with a one-line fix hint. Exit 0 when nothing fails, 1 otherwise. v1 checks:
 
-- git found and version ≥ 2.40; inside a repository; `.tenet/` present;
+- git found and version ≥ 2.45; inside a repository; `.tenet/` present;
 - bundled ast-grep found, runs, and matches `tools/ast-grep/VERSION`;
 - user config and repo config load; no forbidden key in repo config;
 - LLM: provider set, key variable present (never printed), or learning reported as off;
