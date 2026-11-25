@@ -8,6 +8,8 @@ namespace Tenet.Core.Tests.Git;
 public sealed class GitClientCommandLineTests
 {
     private const string Root = "/repo/root";
+    private const string EmptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+    private const int SafeConfigLength = 6;
 
     public static TheoryData<string> Operations => ["log", "show", "diff", "staged diff"];
 
@@ -41,13 +43,48 @@ public sealed class GitClientCommandLineTests
 
         await RunAsync(new GitClient(runner, Root), operation);
 
-        var diffProducing = runner.Requests.Where(r => r.Arguments[6] is "log" or "show" or "diff").ToList();
+        var diffProducing = runner.Requests.Where(r => Subcommand(r) is "log" or "show" or "diff").ToList();
         Assert.NotEmpty(diffProducing);
         Assert.All(diffProducing, request =>
         {
             Assert.Contains("--no-ext-diff", request.Arguments);
             Assert.Contains("--no-textconv", request.Arguments);
         });
+    }
+
+    // --attr-source is a global option: it must come before the subcommand. The empty tree has no .gitattributes, so
+    // no clean filter (or other driver) chosen by the repository's attributes can run.
+    [Theory]
+    [MemberData(nameof(Operations))]
+    public async Task FR19_EveryDiffProducingCall_ReadsAttributesFromTheEmptyTree(string operation)
+    {
+        var runner = Answering(OneCommitLog);
+
+        await RunAsync(new GitClient(runner, Root), operation);
+
+        var diffProducing = runner.Requests.Where(r => Subcommand(r) is "log" or "show" or "diff").ToList();
+        Assert.NotEmpty(diffProducing);
+        Assert.All(diffProducing, request =>
+        {
+            var arguments = request.Arguments.ToList();
+            var attributes = arguments.IndexOf("--attr-source=" + EmptyTree);
+            Assert.True(attributes > 0, "--attr-source is missing.");
+            Assert.True(attributes < arguments.IndexOf(Subcommand(request)), "--attr-source must precede the subcommand.");
+        });
+    }
+
+    [Theory]
+    [InlineData("log")]
+    [InlineData("show")]
+    public async Task FR19_LogAndShow_NeverVerifySignatures(string operation)
+    {
+        var runner = Answering(OneCommitLog);
+
+        await RunAsync(new GitClient(runner, Root), operation);
+
+        var calls = runner.Requests.Where(r => Subcommand(r) == operation).ToList();
+        Assert.NotEmpty(calls);
+        Assert.All(calls, request => Assert.Contains("--no-show-signature", request.Arguments));
     }
 
     [Fact]
@@ -57,8 +94,8 @@ public sealed class GitClientCommandLineTests
 
         await new GitClient(runner, Root).LogAsync("HEAD", 5, TestContext.Current.CancellationToken);
 
-        var patchId = Assert.Single(runner.Requests, r => r.Arguments[6] == "patch-id");
-        Assert.Equal(["patch-id", "--stable"], patchId.Arguments.Skip(6));
+        var patchId = Assert.Single(runner.Requests, r => Subcommand(r) == "patch-id");
+        Assert.Equal(["patch-id", "--stable"], patchId.Arguments.Skip(SafeConfigLength));
         Assert.Equal(OneCommitLog, patchId.StandardInput);
     }
 
@@ -72,7 +109,7 @@ public sealed class GitClientCommandLineTests
         await client.LogAsync("--output=x", 1, TestContext.Current.CancellationToken);
         await client.ShowFileAsync("--output=x", "f.txt", TestContext.Current.CancellationToken);
 
-        var withRevision = runner.Requests.Where(r => r.Arguments[6] is "log" or "show").ToList();
+        var withRevision = runner.Requests.Where(r => Subcommand(r) is "log" or "show").ToList();
         Assert.Equal(3, withRevision.Count);
         Assert.All(withRevision, request =>
         {
@@ -127,6 +164,10 @@ public sealed class GitClientCommandLineTests
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.LogAsync("HEAD", 0, token));
         await Assert.ThrowsAsync<ArgumentException>(() => client.ShowFileAsync("HEAD", "", token));
     }
+
+    // The first argument after the safe config that is not another global option.
+    private static string Subcommand(ProcessRequest request) =>
+        request.Arguments.Skip(SafeConfigLength).First(a => !a.StartsWith("--attr-source=", StringComparison.Ordinal));
 
     private static RecordingProcessRunner Answering(string standardOutput) =>
         new(Result<ProcessOutput>.Success(new ProcessOutput(0, standardOutput, "")));

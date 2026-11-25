@@ -41,7 +41,7 @@ internal static class GitLogParser
             }
 
             commits.Add(new Commit(
-                sha, patchIds.GetValueOrDefault(sha, string.Empty), timestamp.ToUniversalTime(), author, message, files));
+                sha, patchIds.GetValueOrDefault(sha), timestamp.ToUniversalTime(), author, message, files));
         }
 
         return Result<IReadOnlyList<Commit>>.Success(commits);

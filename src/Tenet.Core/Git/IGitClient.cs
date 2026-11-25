@@ -11,7 +11,7 @@ public interface IGitClient
 {
     /// <summary>
     /// The commits reachable from <paramref name="revision"/>, newest first, at most <paramref name="maxCount"/>, each
-    /// with its <c>git patch-id --stable</c>; a commit with no diff of its own (empty, or a merge) has an empty patch id.
+    /// with its <c>git patch-id --stable</c>; a commit with no diff of its own (empty, or a merge) has none (null).
     /// </summary>
     Task<Result<IReadOnlyList<Commit>>> LogAsync(string revision, int maxCount, CancellationToken cancellationToken);
 

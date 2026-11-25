@@ -38,7 +38,7 @@ public sealed class GitClient : IGitClient
         string[] range = [$"--max-count={maxCount}", "--end-of-options", revision, "--"];
 
         var metadata = await RunAsync(
-            GitCommandLine.DiffProducing(repositoryRoot, "log", ["-z", "--name-only", "--no-color", LogFormat, .. range]),
+            GitCommandLine.History(repositoryRoot, "log", ["-z", "--name-only", "--no-color", LogFormat, .. range]),
             cancellationToken).ConfigureAwait(false);
         if (!metadata.IsSuccess)
         {
@@ -47,7 +47,7 @@ public sealed class GitClient : IGitClient
 
         // git patch-id reads "commit <sha>" headers followed by each commit's patch; the medium format has them.
         var patches = await RunAsync(
-            GitCommandLine.DiffProducing(repositoryRoot, "log", ["-p", "--format=medium", "--no-decorate", .. PatchFormat, .. range]),
+            GitCommandLine.History(repositoryRoot, "log", ["-p", "--format=medium", "--no-decorate", .. PatchFormat, .. range]),
             cancellationToken).ConfigureAwait(false);
         if (!patches.IsSuccess)
         {
@@ -74,7 +74,7 @@ public sealed class GitClient : IGitClient
         ArgumentException.ThrowIfNullOrEmpty(revision);
         ArgumentException.ThrowIfNullOrEmpty(path);
         return RunAsync(
-            GitCommandLine.DiffProducing(repositoryRoot, "show", ["--no-color", "--end-of-options", $"{revision}:{path}", "--"]),
+            GitCommandLine.History(repositoryRoot, "show", ["--no-color", "--end-of-options", $"{revision}:{path}", "--"]),
             cancellationToken);
     }
 

@@ -42,10 +42,13 @@ internal sealed class TempGitRepository : IDisposable
     }
 
     /// <summary>Runs git in the repository, unhardened (test set-up only), and returns stdout; a failure fails the test.</summary>
-    public async Task<string> GitAsync(params string[] arguments)
+    public Task<string> GitAsync(params string[] arguments) => GitWithInputAsync(null, arguments);
+
+    /// <summary>Like <see cref="GitAsync"/>, with <paramref name="input"/> on git's stdin.</summary>
+    public async Task<string> GitWithInputAsync(string? input, params string[] arguments)
     {
         var result = await runner.RunAsync(
-            new ProcessRequest("git", ["-C", Root, .. arguments]), TestContext.Current.CancellationToken);
+            new ProcessRequest("git", ["-C", Root, .. arguments], input), TestContext.Current.CancellationToken);
         Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
         Assert.True(result.Value.ExitCode == 0, $"git {string.Join(' ', arguments)}: {result.Value.StandardError}");
         return result.Value.StandardOutput;

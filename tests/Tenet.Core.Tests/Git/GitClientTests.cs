@@ -102,7 +102,7 @@ public sealed class GitClientTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Log_EmptyCommit_HasNoFilesAndAnEmptyPatchId()
+    public async Task Log_EmptyCommit_HasNoFilesAndNoPatchId()
     {
         repository.Write("a.txt", "a\n");
         await repository.CommitAllAsync("first");
@@ -114,8 +114,30 @@ public sealed class GitClientTests : IAsyncLifetime
         Assert.Equal(2, result.Value.Count);
         Assert.Equal(empty, result.Value[0].Sha);
         Assert.Empty(result.Value[0].Files);
-        Assert.Equal(string.Empty, result.Value[0].PatchId);
-        Assert.NotEqual(string.Empty, result.Value[1].PatchId);
+        Assert.Null(result.Value[0].PatchId);
+        Assert.NotNull(result.Value[1].PatchId);
+    }
+
+    // A merge has no diff of its own in git log -p, so it has no patch id (owner decision: commits.patch_id may be NULL).
+    [Fact]
+    public async Task Log_MergeCommit_HasNoPatchId()
+    {
+        repository.Write("a.txt", "a\n");
+        repository.Write("b.txt", "b\n");
+        await repository.CommitAllAsync("base");
+        await repository.GitAsync("checkout", "--quiet", "-b", "side");
+        repository.Write("a.txt", "a side\n");
+        await repository.CommitAllAsync("side");
+        await repository.GitAsync("checkout", "--quiet", "main");
+        repository.Write("b.txt", "b main\n");
+        await repository.CommitAllAsync("main");
+        await repository.GitAsync("merge", "--quiet", "--no-ff", "--no-edit", "side");
+
+        var result = await client.LogAsync("HEAD", 1, Token);
+
+        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
+        Assert.StartsWith("Merge branch", result.Value[0].Message, StringComparison.Ordinal);
+        Assert.Null(result.Value[0].PatchId);
     }
 
     [Fact]
