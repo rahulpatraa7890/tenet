@@ -185,9 +185,9 @@ The handoff is written by plain code, with no LLM call. Each field has a concret
 |---|---|---|
 | `schema_version` | version, applied_at | Drives migrations when Tenet is upgraded |
 | `sessions` | id, tool (claude-code / cursor), model, transcript_path, read_offset, started_at, ended_at, status (active / ended) | One AI session, and how far its transcript has been read |
-| `events` | id, session_id, ts, kind (user_msg / ai_msg / tool_call / edit), file, payload_json | Normalised transcript events (redacted) |
-| `ai_edits` | id, session_id, model, file, before_hash, after_text, ts, source (live / history) | What the AI wrote |
-| `commits` | sha, patch_id, ts, author, message, files_json | Git commits; `patch_id` lets an amended or rebased commit be counted once |
+| `events` | id, session_id, line_offset, seq, ts, kind (user_msg / ai_msg / tool_call / edit), file, payload_json; unique (session_id, line_offset, seq) | Normalised transcript events (redacted). `line_offset` is the byte position of the transcript line, `seq` the item within it, so a re-read line is never stored twice |
+| `ai_edits` | id, session_id, line_offset, seq, model, file, before_hash, after_text, ts, source (live / history); unique (session_id, line_offset, seq) | What the AI wrote |
+| `commits` | sha, patch_id (NULL for merge and empty commits), ts, author, message, files_json | Git commits; `patch_id` lets an amended or rebased commit be counted once |
 | `clusters` | id, rule_statement, language, status (open / proposed / closed), close_reason, independent_size | A group of similar corrections; `independent_size` counts distinct commits or sessions |
 | `corrections` | id, source (chat / silent_git / review / bugfix), session_id, model, commit_sha, file, before, after, rule_statement, cluster_id, evidence_ref | A single observed correction |
 | `rule_candidates` | id, origin (learned / words / imported), cluster_id (learned only), summary, check_kind, check_body, fix, fix_rejected_reason, examples_json (words and imported), source_pack and source_rule (imported only), backtest_json, status (proposed / approved / rejected) | Proposed rule with evidence |

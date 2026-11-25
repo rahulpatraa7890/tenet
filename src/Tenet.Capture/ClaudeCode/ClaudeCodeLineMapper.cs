@@ -62,13 +62,33 @@ internal static class ClaudeCodeLineMapper
 
             return type switch
             {
-                UserLine => MapMessageLine(root, ClaudeCodeUserMessage.Map),
+                UserLine => MapUserLine(root),
                 AssistantLine => MapMessageLine(root, ClaudeCodeAssistantMessage.Map),
                 _ when KnownUnusedLineTypes.Contains(type) => MappedLine.Nothing,
                 _ => MappedLine.UnknownKind,
             };
         }
     }
+
+    /// <summary>
+    /// A user line is read first, so a malformed one still gives a warning (FR-3); its events are then dropped when the
+    /// human did not type it.
+    /// </summary>
+    private static MappedLine MapUserLine(JsonElement root)
+    {
+        var mapped = MapMessageLine(root, ClaudeCodeUserMessage.Map);
+        return mapped.SkipReason is null && IsNotTypedByTheUser(root) ? MappedLine.Nothing : mapped;
+    }
+
+    /// <summary>
+    /// A user line the human did not type (SPEC.md §3.2, decision P10): a slash-command expansion or injected note
+    /// (<c>isMeta</c>), or a sub-agent's prompt from its parent agent (<c>isSidechain</c>). Only a JSON <c>true</c>
+    /// counts. Sub-agent assistant lines are read as usual, so their edits are AI edits.
+    /// </summary>
+    private static bool IsNotTypedByTheUser(JsonElement root) => IsTrue(root, "isMeta") || IsTrue(root, "isSidechain");
+
+    private static bool IsTrue(JsonElement element, string name) =>
+        JsonText.TryGetProperty(element, name, out var value) && value.ValueKind == JsonValueKind.True;
 
     private static MappedLine MapMessageLine(
         JsonElement root,
