@@ -30,6 +30,7 @@ public sealed class HookEntryPointTests
 
         Assert.Same(Request, seen);
         Assert.Equal(FakeAdapter.Written(response), output);
+        Assert.Same(Request, adapter.LastWrittenFor);
         Assert.Equal(("post-commit", Folder), adapter.LastRead);
     }
 
@@ -200,7 +201,21 @@ public sealed class HookEntryPointTests
 
         var output = await entry.RunAsync("post-commit", new MemoryStream(), Folder, caller.Token);
 
-        Assert.StartsWith("tenet: hook stopped", FakeAdapter.FailOpenWarningOf(output), StringComparison.Ordinal);
+        // Only a real overrun says "did not finish within"; a stop from outside says what happened.
+        Assert.Equal("tenet: hook stopped: it was cancelled; nothing more was done.", FakeAdapter.FailOpenWarningOf(output));
+    }
+
+    // Work that throws OperationCanceledException on its own, with no budget overrun and no cancellation, is an error.
+    [Fact]
+    public async Task WorkThrowsCancellationByItself_FailsOpen_AsAnErrorNotATimeout()
+    {
+        var entry = new HookEntryPoint(new FakeAdapter(), (_, _) => throw new OperationCanceledException(), FullBudget);
+
+        var output = await RunAsync(entry);
+
+        Assert.Equal(
+            "tenet: hook stopped: internal error (OperationCanceledException); nothing more was done.",
+            FakeAdapter.FailOpenWarningOf(output));
     }
 
     // R-PERF-1: a hook finishes within 2 s, so a longer or missing budget is a wiring bug.
@@ -235,6 +250,8 @@ public sealed class HookEntryPointTests
 
         public (string Event, string Folder)? LastRead { get; private set; }
 
+        public HookRequest? LastWrittenFor { get; private set; }
+
         public string Tool => "fake";
 
         public static HookOutput Written(HookResponse response) => new(10, "written", response.ViolationMessage ?? "");
@@ -251,7 +268,11 @@ public sealed class HookEntryPointTests
             return Read(hookEvent, workingDirectory);
         }
 
-        public HookOutput WriteResponse(HookResponse response) => Write(response);
+        public HookOutput WriteResponse(HookRequest request, HookResponse response)
+        {
+            LastWrittenFor = request;
+            return Write(response);
+        }
 
         public HookOutput FailOpen(string warning) => new(FailOpenCode, "", warning);
     }

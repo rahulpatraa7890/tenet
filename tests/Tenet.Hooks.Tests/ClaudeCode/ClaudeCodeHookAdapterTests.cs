@@ -13,7 +13,6 @@ namespace Tenet.Hooks.Tests.ClaudeCode;
 public sealed class ClaudeCodeHookAdapterTests
 {
     private const string FixtureSessionId = "<UUID>";
-    private const string FixtureCwd = @"C:\Users\<USER>\AppData\Local\Temp\claude\<HASH>\<UUID>\scratchpad\cc-capture\proj";
     private const string FixtureTranscript =
         @"C:\Users\<USER>\.claude\projects\C--Users-<USER>-AppData-Local-Temp-claude-<HASH>-<UUID>-scratchpad-cc-capture-proj\<UUID>.jsonl";
 
@@ -32,14 +31,14 @@ public sealed class ClaudeCodeHookAdapterTests
         "42",
         "\"text\"",
         "{}",
-        """{"transcript_path":"/work/t.jsonl","cwd":"/work/demo"}""",
+        """{"transcript_path":"/work/t.jsonl","cwd":{cwd}}""",
         """{"session_id":"s-1","transcript_path":"/work/t.jsonl"}""",
-        """{"session_id":"","transcript_path":"/work/t.jsonl","cwd":"/work/demo"}""",
+        """{"session_id":"","transcript_path":"/work/t.jsonl","cwd":{cwd}}""",
         """{"session_id":"s-1","transcript_path":"/work/t.jsonl","cwd":"  "}""",
-        """{"session_id":7,"transcript_path":"/work/t.jsonl","cwd":"/work/demo"}""",
+        """{"session_id":7,"transcript_path":"/work/t.jsonl","cwd":{cwd}}""",
         """{"session_id":"s-1","transcript_path":"/work/t.jsonl","cwd":null}""",
-        """{"session_id":"s-1","transcript_path":"/work/t.jsonl","cwd":{"path":"/work/demo"}}""",
-        """{"session_id":"s-1","transcript_path":"/work/t.jsonl","cwd":"/work/demo","x":""" + Nested(100) + "}",
+        """{"session_id":"s-1","transcript_path":"/work/t.jsonl","cwd":{"path":{cwd}}}""",
+        """{"session_id":"s-1","transcript_path":"/work/t.jsonl","cwd":{cwd},"x":""" + Nested(100) + "}",
     ];
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -55,7 +54,7 @@ public sealed class ClaudeCodeHookAdapterTests
         var result = await ReadAsync(hookEvent, payload);
 
         Assert.Equal(
-            new AgentHookRequest(expected, FixtureCwd, AiTool.ClaudeCode, FixtureSessionId, FixtureTranscript, Model: null),
+            new AgentHookRequest(expected, ClaudeCodeHookFixtures.Cwd, AiTool.ClaudeCode, FixtureSessionId, FixtureTranscript, Model: null),
             Assert.IsType<AgentHookRequest>(result.Value));
     }
 
@@ -134,17 +133,17 @@ public sealed class ClaudeCodeHookAdapterTests
 
     // SPEC.md §7.1 step 3: a missing transcript is normal; the rest of the hook (checks) still runs.
     [Theory]
-    [InlineData("""{"session_id":"s-1","cwd":"/work/demo"}""")]
-    [InlineData("""{"session_id":"s-1","transcript_path":null,"cwd":"/work/demo"}""")]
-    [InlineData("""{"session_id":"s-1","transcript_path":"","cwd":"/work/demo"}""")]
-    [InlineData("""{"session_id":"s-1","transcript_path":5,"cwd":"/work/demo"}""")]
+    [InlineData("""{"session_id":"s-1","cwd":{cwd}}""")]
+    [InlineData("""{"session_id":"s-1","transcript_path":null,"cwd":{cwd}}""")]
+    [InlineData("""{"session_id":"s-1","transcript_path":"","cwd":{cwd}}""")]
+    [InlineData("""{"session_id":"s-1","transcript_path":5,"cwd":{cwd}}""")]
     public async Task PayloadWithoutATranscriptPath_IsRead_WithNoTranscript(string json)
     {
-        using var payload = ClaudeCodePayloads.FromText(json);
+        using var payload = ClaudeCodePayloads.FromText(ClaudeCodePayloads.WithCwd(json));
 
         var request = await ReadRequestAsync("post-tool-use", payload);
 
-        Assert.Equal(new AgentHookRequest(HookEvent.PostToolUse, "/work/demo", AiTool.ClaudeCode, "s-1", null, null), request);
+        Assert.Equal(new AgentHookRequest(HookEvent.PostToolUse, ClaudeCodePayloads.Cwd, AiTool.ClaudeCode, "s-1", null, null), request);
     }
 
     [Fact]
@@ -154,14 +153,14 @@ public sealed class ClaudeCodeHookAdapterTests
 
         var request = await ReadRequestAsync("stop", payload);
 
-        Assert.Equal("/work/demo", request.WorkingDirectory);
+        Assert.Equal(ClaudeCodePayloads.Cwd, request.WorkingDirectory);
     }
 
     [Theory]
     [MemberData(nameof(UnusablePayloads))]
     public async Task UnusablePayload_IsAnExpectedFailure(string json)
     {
-        using var payload = ClaudeCodePayloads.FromText(json);
+        using var payload = ClaudeCodePayloads.FromText(ClaudeCodePayloads.WithCwd(json));
 
         var result = await ReadAsync("stop", payload);
 
@@ -175,7 +174,7 @@ public sealed class ClaudeCodeHookAdapterTests
     [InlineData(new byte[] { 0xC3 })]
     public async Task SessionIdWithInvalidUtf8_IsAnExpectedFailure(byte[] badBytes)
     {
-        byte[] json = [.. "{\"session_id\":\"a"u8, .. badBytes, .. "\",\"cwd\":\"/work/demo\"}"u8];
+        byte[] json = [.. "{\"session_id\":\"a"u8, .. badBytes, .. "\",\"cwd\":"u8, .. Encoding.UTF8.GetBytes(ClaudeCodeHookFixtures.JsonString(ClaudeCodePayloads.Cwd)), .. "}"u8];
         using var payload = new MemoryStream(json);
 
         var result = await ReadAsync("stop", payload);
@@ -186,7 +185,7 @@ public sealed class ClaudeCodeHookAdapterTests
     [Fact]
     public async Task SessionIdWithALoneSurrogate_IsAnExpectedFailure()
     {
-        using var payload = ClaudeCodePayloads.FromText("""{"session_id":"a\ud800b","cwd":"/work/demo"}""");
+        using var payload = ClaudeCodePayloads.FromText(ClaudeCodePayloads.WithCwd("""{"session_id":"a\ud800b","cwd":{cwd}}"""));
 
         var result = await ReadAsync("stop", payload);
 
@@ -200,12 +199,77 @@ public sealed class ClaudeCodeHookAdapterTests
     [InlineData("SECRET-MARKER")]
     public async Task UnusablePayload_ErrorMessage_NeverRepeatsThePayload(string json)
     {
-        using var payload = ClaudeCodePayloads.FromText(json);
+        using var payload = ClaudeCodePayloads.FromText(ClaudeCodePayloads.WithCwd(json));
 
         var result = await ReadAsync("stop", payload);
 
         Assert.DoesNotContain("SECRET-MARKER", result.Error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain('\n', result.Error.Message);
+    }
+
+    // Owner decision (T1.11 review): the repository is found from cwd, so a cwd that is not a fully qualified path would
+    // be resolved against Tenet's own folder; such a payload is invalid and the hook fails open.
+    [Theory]
+    [InlineData("work/demo")]
+    [InlineData(".")]
+    [InlineData("..")]
+    [InlineData("~/demo")]
+    [InlineData(@"\work\demo")]
+    [InlineData("C:work")]
+    public async Task CwdThatIsNotAFullyQualifiedPath_IsAnExpectedFailure(string cwd)
+    {
+        var json = ClaudeCodePayloads.MinimalTemplate.Replace(
+            ClaudeCodePayloads.CwdPlaceholder, ClaudeCodeHookFixtures.JsonString(cwd), StringComparison.Ordinal);
+        using var payload = ClaudeCodePayloads.FromText(json);
+
+        var result = await ReadAsync("stop", payload);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCode.HookPayloadInvalid, result.Error.Code);
+    }
+
+    // Some shells write a UTF-8 byte order mark first when they pipe text to a program (Windows PowerShell 5.1 does).
+    [Fact]
+    public async Task PayloadWithAUtf8ByteOrderMark_IsRead()
+    {
+        byte[] json = [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(ClaudeCodePayloads.MinimalJson)];
+        using var payload = new MemoryStream(json);
+
+        var request = await ReadRequestAsync("stop", payload);
+
+        Assert.Equal("s-1", request.SessionId);
+    }
+
+    // Owner decision (SPEC.md §3.3): hook stdin is capped at 64 MiB.
+    [Fact]
+    public void PayloadCap_Is64MiB() => Assert.Equal(64 * 1024 * 1024, ClaudeCodeHookAdapter.MaxPayloadBytes);
+
+    [Fact]
+    public async Task PayloadOfExactlyTheCap_IsRead()
+    {
+        var json = ClaudeCodePayloads.MinimalJson;
+        using var payload = ClaudeCodePayloads.FromText(json + new string(' ', 100));
+        var adapter = new ClaudeCodeHookAdapter(maxPayloadBytes: Encoding.UTF8.GetByteCount(json) + 100);
+
+        var result = await adapter.ReadRequestAsync("stop", payload, ProcessFolder, Token);
+
+        Assert.True(result.IsSuccess);
+    }
+
+    [Fact]
+    public async Task PayloadOverTheCap_IsAnExpectedFailure_ReadOnlyUpToTheCap()
+    {
+        var json = ClaudeCodePayloads.MinimalJson;
+        var cap = Encoding.UTF8.GetByteCount(json) + 100;
+        using var payload = new CountingStream(Encoding.UTF8.GetBytes(json + new string(' ', 10_000)));
+        var adapter = new ClaudeCodeHookAdapter(maxPayloadBytes: cap);
+
+        var result = await adapter.ReadRequestAsync("stop", payload, ProcessFolder, Token);
+
+        Assert.Equal(ErrorCode.HookPayloadInvalid, result.Error.Code);
+        Assert.Contains("larger than", result.Error.Message, StringComparison.Ordinal);
+        // The read stops soon after the cap instead of taking in the whole (possibly endless) stream.
+        Assert.True(payload.BytesRead <= cap + 1, $"read {payload.BytesRead} bytes with a cap of {cap}");
     }
 
     [Fact]
@@ -217,6 +281,24 @@ public sealed class ClaudeCodeHookAdapterTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => new ClaudeCodeHookAdapter().ReadRequestAsync("stop", payload, ProcessFolder, cancelled.Token));
+    }
+
+    // SPEC.md §4.2: only PostToolUse reports violations to the model (exit 2). Exit 2 at SessionStart, a model switch or
+    // Stop would block Claude Code (at Stop it keeps the model working), so these events never use it.
+    [Theory]
+    [InlineData("post-tool-use", 2)]
+    [InlineData("session-start", 0)]
+    [InlineData("model-switch", 0)]
+    [InlineData("stop", 0)]
+    public async Task Violations_UseExit2_OnlyAtPostToolUse(string hookEvent, int expectedExitCode)
+    {
+        using var payload = ClaudeCodePayloads.Minimal();
+        var adapter = new ClaudeCodeHookAdapter();
+        var request = (await adapter.ReadRequestAsync(hookEvent, payload, ProcessFolder, Token)).Value;
+
+        var output = adapter.WriteResponse(request, HookResponse.Violations("tenet: 1 rule broken\n", hasBlockModeViolation: true));
+
+        Assert.Equal(expectedExitCode, output.ExitCode);
     }
 
     private static Stream WithFields(string fields) =>
@@ -232,5 +314,21 @@ public sealed class ClaudeCodeHookAdapterTests
         var result = await ReadAsync(hookEvent, payload);
         Assert.True(result.IsSuccess, result.IsSuccess ? "" : result.Error.Message);
         return Assert.IsType<AgentHookRequest>(result.Value);
+    }
+
+    /// <summary>A stream that counts the bytes it hands out (MemoryStream's async reads go through these two).</summary>
+    private sealed class CountingStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public long BytesRead { get; private set; }
+
+        public override int Read(byte[] buffer, int offset, int count) => Count(base.Read(buffer, offset, count));
+
+        public override int Read(Span<byte> buffer) => Count(base.Read(buffer));
+
+        private int Count(int read)
+        {
+            BytesRead += read;
+            return read;
+        }
     }
 }

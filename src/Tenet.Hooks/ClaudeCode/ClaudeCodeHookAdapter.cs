@@ -7,12 +7,15 @@ using Tenet.Core.Results;
 namespace Tenet.Hooks.ClaudeCode;
 
 /// <summary>
-/// Claude Code's hooks (SPEC.md §3.2, confirmed in spike T0.8): the payload is JSON on stdin; exit 2 shows stderr to the
-/// model; any other non-zero exit is a non-blocking error shown to the user (R-PAT-2). The payload is read tolerantly
-/// with <see cref="JsonDocument"/> (R-AOT-3), because its fields change between Claude Code versions.
+/// Claude Code's hooks (SPEC.md §3.2, confirmed in spike T0.8): the payload is JSON on stdin; at PostToolUse exit 2 shows
+/// stderr to the model; any other non-zero exit is a non-blocking error shown to the user (R-PAT-2). The payload is read
+/// tolerantly with <see cref="JsonDocument"/> (R-AOT-3), because its fields change between Claude Code versions.
 /// </summary>
 public sealed class ClaudeCodeHookAdapter : IHookAdapter
 {
+    /// <summary>The largest hook payload read from stdin (64 MiB, SPEC.md §3.3); a larger one is invalid.</summary>
+    public const int MaxPayloadBytes = 64 * 1024 * 1024;
+
     // SPEC.md §4.2: exit 2 is Claude Code's "tell the model" channel; exit 1 is a non-blocking error (fail open).
     private const int ShowToModelExitCode = 2;
     private const int NonBlockingErrorExitCode = 1;
@@ -27,6 +30,26 @@ public sealed class ClaudeCodeHookAdapter : IHookAdapter
             ["post-tool-use"] = (HookEvent.PostToolUse, null),
             ["stop"] = (HookEvent.Stop, null),
         }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    // SPEC.md §4.2: only PostToolUse reports violations to the model. Exit 2 elsewhere would block Claude Code (at Stop
+    // it would keep the model working), so the other events never show them.
+    private static readonly FrozenSet<HookEvent> ReportingEvents = new[] { HookEvent.PostToolUse }.ToFrozenSet();
+
+    private readonly int maxPayloadBytes;
+
+    private static ReadOnlySpan<byte> Utf8ByteOrderMark => [0xEF, 0xBB, 0xBF];
+
+    /// <summary>Creates an adapter that reads payloads of up to <see cref="MaxPayloadBytes"/>.</summary>
+    public ClaudeCodeHookAdapter()
+        : this(MaxPayloadBytes)
+    {
+    }
+
+    internal ClaudeCodeHookAdapter(int maxPayloadBytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPayloadBytes);
+        this.maxPayloadBytes = maxPayloadBytes;
+    }
 
     /// <inheritdoc />
     public string Tool => HookToolName.ClaudeCode;
@@ -46,10 +69,22 @@ public sealed class ClaudeCodeHookAdapter : IHookAdapter
             return Failure(ErrorCode.HookEventUnknown, "Claude Code has no hook event of that name.");
         }
 
+        var bytes = await BoundedPayload.ReadAsync(payload, maxPayloadBytes, cancellationToken).ConfigureAwait(false);
+        if (bytes is not { } json)
+        {
+            return Failure(ErrorCode.HookPayloadInvalid, $"the Claude Code hook payload is larger than {maxPayloadBytes} bytes.");
+        }
+
+        // Some shells write a UTF-8 byte order mark before piped text (Windows PowerShell 5.1); JSON text has none.
+        if (json.Span.StartsWith(Utf8ByteOrderMark))
+        {
+            json = json[Utf8ByteOrderMark.Length..];
+        }
+
         JsonDocument document;
         try
         {
-            document = await JsonDocument.ParseAsync(payload, default, cancellationToken).ConfigureAwait(false);
+            document = JsonDocument.Parse(json);
         }
         catch (JsonException)
         {
@@ -64,12 +99,13 @@ public sealed class ClaudeCodeHookAdapter : IHookAdapter
     }
 
     /// <inheritdoc />
-    public HookOutput WriteResponse(HookResponse response)
+    public HookOutput WriteResponse(HookRequest request, HookResponse response)
     {
+        ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(response);
 
         // Warn and block violations alike go to the model; the edit has already happened (SPEC.md §4.2).
-        return response.ViolationMessage is { } message
+        return response.ViolationMessage is { } message && ReportingEvents.Contains(request.Event)
             ? new HookOutput(ShowToModelExitCode, "", message)
             : new HookOutput(0, "", "");
     }
@@ -89,6 +125,12 @@ public sealed class ClaudeCodeHookAdapter : IHookAdapter
         if (sessionId is null || cwd is null)
         {
             return Failure(ErrorCode.HookPayloadInvalid, "the Claude Code hook payload has no usable session_id or cwd.");
+        }
+
+        // The repository is found from cwd (SPEC.md §7.1); a relative one would be resolved against Tenet's own folder.
+        if (!Path.IsPathFullyQualified(cwd))
+        {
+            return Failure(ErrorCode.HookPayloadInvalid, "the cwd of the Claude Code hook payload is not a fully qualified path.");
         }
 
         // A missing transcript is normal (SPEC.md §7.1 step 3): capture skips it, and the rest of the hook still runs.

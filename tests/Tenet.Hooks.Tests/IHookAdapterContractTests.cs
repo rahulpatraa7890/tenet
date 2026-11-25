@@ -21,6 +21,9 @@ public abstract class IHookAdapterContractTests
     /// <summary>The exit code with which the adapter fails open: one the tool never treats as "block".</summary>
     protected abstract int ExpectedFailOpenExitCode { get; }
 
+    /// <summary>The events at which the tool shows violations (SPEC.md §4.2); at every other event they are not shown.</summary>
+    protected abstract IReadOnlySet<HookEvent> ReportingEvents { get; }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -57,33 +60,63 @@ public abstract class IHookAdapterContractTests
     }
 
     [Fact]
-    public void NothingToReport_ExitsZero_WithNoOutput()
+    public async Task NothingToReport_ExitsZero_WithNoOutput_ForEveryEvent()
     {
-        var output = CreateAdapter().WriteResponse(HookResponse.Nothing);
-
-        Assert.Equal(new HookOutput(0, "", ""), output);
+        foreach (var request in await RequestsAsync(Events.Keys))
+        {
+            Assert.Equal(new HookOutput(0, "", ""), CreateAdapter().WriteResponse(request, HookResponse.Nothing));
+        }
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Violations_GoToTheModelChannel_Unchanged_WithTheToolsExitCode(bool block)
+    public async Task Violations_AtAReportingEvent_GoToTheModelChannel_Unchanged_WithTheToolsExitCode(bool block)
     {
         const string Message = "tenet: 1 rule broken\n[no-var] src/sum.ts:1\n  Use let or const instead of var.\n";
 
-        var output = CreateAdapter().WriteResponse(HookResponse.Violations(Message, block));
+        foreach (var request in await RequestsAsync(ReportingEventWords()))
+        {
+            var output = CreateAdapter().WriteResponse(request, HookResponse.Violations(Message, block));
 
-        Assert.Equal(ExpectedViolationExitCode(block), output.ExitCode);
-        // Exactly the rendered message: the adapter adds nothing, so it cannot add a "tenet wrong" line (SPEC.md §4.3).
-        Assert.Equal(Message, ModelChannelOf(output));
+            Assert.Equal(ExpectedViolationExitCode(block), output.ExitCode);
+            // Exactly the rendered message: the adapter adds nothing, so it cannot add a "tenet wrong" line (SPEC.md §4.3).
+            Assert.Equal(Message, ModelChannelOf(output));
+        }
+    }
+
+    // SPEC.md §4.2: an event that does not report violations never shows them or blocks with them, whatever it is given.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Violations_AtAnyOtherEvent_ExitZero_WithNoOutput(bool block)
+    {
+        var others = Events.Where(pair => !ReportingEvents.Contains(pair.Value)).Select(pair => pair.Key).ToList();
+
+        foreach (var request in await RequestsAsync(others))
+        {
+            var output = CreateAdapter().WriteResponse(request, HookResponse.Violations("tenet: 1 rule broken\n", block));
+
+            Assert.Equal(new HookOutput(0, "", ""), output);
+        }
     }
 
     [Fact]
-    public void FR11_ViolationOutput_HasNoTenetWrongLine()
+    public void ReportingEvents_AreSomeOfTheAdaptersEvents()
     {
-        var output = CreateAdapter().WriteResponse(HookResponse.Violations("tenet: 1 rule broken\n", hasBlockModeViolation: true));
+        Assert.NotEmpty(ReportingEvents);
+        Assert.All(ReportingEvents, reporting => Assert.Contains(reporting, Events.Values));
+    }
 
-        Assert.DoesNotContain("tenet wrong", output.StandardOutput + output.StandardError, StringComparison.Ordinal);
+    [Fact]
+    public async Task FR11_ViolationOutput_HasNoTenetWrongLine()
+    {
+        foreach (var request in await RequestsAsync(Events.Keys))
+        {
+            var output = CreateAdapter().WriteResponse(request, HookResponse.Violations("tenet: 1 rule broken\n", hasBlockModeViolation: true));
+
+            Assert.DoesNotContain("tenet wrong", output.StandardOutput + output.StandardError, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -111,6 +144,23 @@ public abstract class IHookAdapterContractTests
 
     /// <summary>A working directory that exists on every OS and is not the real home folder (R-TEST-4).</summary>
     protected static string WorkingDirectory() => Path.GetTempPath();
+
+    private List<string> ReportingEventWords() =>
+        [.. Events.Where(pair => ReportingEvents.Contains(pair.Value)).Select(pair => pair.Key)];
+
+    /// <summary>The request the adapter reads for each event word, from its valid payload.</summary>
+    private async Task<List<HookRequest>> RequestsAsync(IEnumerable<string> words)
+    {
+        var adapter = CreateAdapter();
+        var requests = new List<HookRequest>();
+        foreach (var word in words)
+        {
+            using var payload = ValidPayload(word);
+            requests.Add((await adapter.ReadRequestAsync(word, payload, WorkingDirectory(), Token)).Value);
+        }
+
+        return requests;
+    }
 
     /// <summary>The exit code the tool needs for warn-mode (or, with <paramref name="block"/>, block-mode) violations.</summary>
     protected abstract int ExpectedViolationExitCode(bool block);

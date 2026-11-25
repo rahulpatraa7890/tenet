@@ -41,6 +41,12 @@ public sealed class HookAdapterRegistryTests
         Assert.DoesNotContain("SECRET-MARKER", result.Error.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Tools_AreTheToolWords_InTheOrderGiven()
+    {
+        Assert.Equal(["claude-code", "git"], new HookAdapterRegistry([claudeCode, git]).Tools);
+    }
+
     // Two adapters for one tool is a wiring bug in the composition root.
     [Fact]
     public void TwoAdaptersForOneTool_AreRejected()

@@ -8,13 +8,19 @@ namespace Tenet.Hooks;
 public sealed class HookAdapterRegistry
 {
     private readonly FrozenDictionary<string, IHookAdapter> adapters;
+    private readonly string[] toolsInOrder;
 
     /// <summary>Holds <paramref name="adapters"/>; two adapters for one tool word are a wiring bug and throw.</summary>
     public HookAdapterRegistry(IEnumerable<IHookAdapter> adapters)
     {
         ArgumentNullException.ThrowIfNull(adapters);
-        this.adapters = adapters.ToDictionary(adapter => adapter.Tool, StringComparer.Ordinal).ToFrozenDictionary(StringComparer.Ordinal);
+        var list = adapters.ToList();
+        this.adapters = list.ToDictionary(adapter => adapter.Tool, StringComparer.Ordinal).ToFrozenDictionary(StringComparer.Ordinal);
+        toolsInOrder = [.. list.Select(adapter => adapter.Tool)];
     }
+
+    /// <summary>The tool words the registry knows, in the order the adapters were given.</summary>
+    public IReadOnlyList<string> Tools => toolsInOrder;
 
     /// <summary>The adapter for <paramref name="tool"/>, or <see cref="ErrorCode.HookToolUnknown"/>.</summary>
     public Result<IHookAdapter> Find(string tool)

@@ -41,11 +41,13 @@ public sealed class GitHookAdapter : IHookAdapter
     }
 
     /// <inheritdoc />
-    public HookOutput WriteResponse(HookResponse response)
+    public HookOutput WriteResponse(HookRequest request, HookResponse response)
     {
+        ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(response);
 
-        return response.ViolationMessage is { } message
+        // SPEC.md §4.2: only pre-commit shows violations; post-commit runs after the commit, when nothing can be blocked.
+        return response.ViolationMessage is { } message && request.Event == HookEvent.PreCommit
             ? new HookOutput(response.HasBlockModeViolation ? BlockCommitExitCode : 0, "", message)
             : new HookOutput(0, "", "");
     }

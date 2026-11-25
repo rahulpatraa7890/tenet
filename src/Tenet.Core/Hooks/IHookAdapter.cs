@@ -21,8 +21,11 @@ public interface IHookAdapter
         string workingDirectory,
         CancellationToken cancellationToken);
 
-    /// <summary>The tool's output for <paramref name="response"/>: violations go to the tool's "tell the model" channel.</summary>
-    HookOutput WriteResponse(HookResponse response);
+    /// <summary>
+    /// The tool's output for <paramref name="response"/> to <paramref name="request"/>. Violations go to the tool's "tell the
+    /// model" channel only for an event that reports them (SPEC.md §4.2); for any other event they are not shown.
+    /// </summary>
+    HookOutput WriteResponse(HookRequest request, HookResponse response);
 
     /// <summary>The tool's fail-open output (SPEC.md §4.2): never blocks the tool, and shows the one-line <paramref name="warning"/>.</summary>
     HookOutput FailOpen(string warning);

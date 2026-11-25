@@ -38,8 +38,10 @@ public sealed class HookEntryPoint
         string workingDirectory,
         CancellationToken cancellationToken)
     {
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        limit.CancelAfter(budget);
+        // The budget has its own source, so the warning can tell a real overrun from a stop asked for by the caller.
+        using var overrun = new CancellationTokenSource();
+        overrun.CancelAfter(budget);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, overrun.Token);
 
         // On a thread-pool thread, so work that blocks its thread or ignores its token (a stdin read that cannot be
         // cancelled, a stuck lock) still cannot hold the hook past the budget: the call returns, and the process exits.
@@ -48,16 +50,16 @@ public sealed class HookEntryPoint
 
         if (await Task.WhenAny(run, stop).ConfigureAwait(false) != run)
         {
-            return adapter.FailOpen(Stopped());
+            return adapter.FailOpen(Stopped(overrun.IsCancellationRequested));
         }
 
         try
         {
             return await run.ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (limit.IsCancellationRequested)
         {
-            return adapter.FailOpen(Stopped());
+            return adapter.FailOpen(Stopped(overrun.IsCancellationRequested));
         }
         catch (Exception exception)
         {
@@ -80,9 +82,10 @@ public sealed class HookEntryPoint
         }
 
         var response = await work(request.Value, cancellationToken).ConfigureAwait(false);
-        return adapter.WriteResponse(response);
+        return adapter.WriteResponse(request.Value, response);
     }
 
-    private string Stopped() =>
-        $"tenet: hook stopped: it did not finish within {budget.TotalMilliseconds:0} ms; nothing more was done.";
+    private string Stopped(bool budgetRanOut) => budgetRanOut
+        ? $"tenet: hook stopped: it did not finish within {budget.TotalMilliseconds:0} ms; nothing more was done."
+        : "tenet: hook stopped: it was cancelled; nothing more was done.";
 }

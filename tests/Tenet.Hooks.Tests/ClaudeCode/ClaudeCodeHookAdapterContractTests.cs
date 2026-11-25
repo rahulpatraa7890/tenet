@@ -18,6 +18,9 @@ public sealed class ClaudeCodeHookAdapterContractTests : IHookAdapterContractTes
     // SPEC.md §4.2: exit 1 is Claude Code's non-blocking error; exit 2 would block the tool call or the stop.
     protected override int ExpectedFailOpenExitCode => 1;
 
+    // SPEC.md §4.2: only PostToolUse reports violations to the model; at the other events exit 2 would block Claude Code.
+    protected override IReadOnlySet<HookEvent> ReportingEvents { get; } = new HashSet<HookEvent> { HookEvent.PostToolUse };
+
     // SPEC.md §3.2, §4.2: exit 2 shows stderr to the model, for warn and block violations alike.
     protected override int ExpectedViolationExitCode(bool block) => 2;
 

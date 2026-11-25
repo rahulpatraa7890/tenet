@@ -16,6 +16,9 @@ public sealed class GitHookAdapterContractTests : IHookAdapterContractTests
     // SPEC.md §4.2: a failing Tenet never stops a commit.
     protected override int ExpectedFailOpenExitCode => 0;
 
+    // SPEC.md §4.2: pre-commit reports violations; post-commit runs after the commit and reports nothing.
+    protected override IReadOnlySet<HookEvent> ReportingEvents { get; } = new HashSet<HookEvent> { HookEvent.PreCommit };
+
     // SPEC.md §4.2: the message is always shown; only a block-mode violation stops the commit.
     protected override int ExpectedViolationExitCode(bool block) => block ? 1 : 0;
 
