@@ -7,7 +7,7 @@ description: Use when implementing any task from docs/requirements/PLAN.md in th
 
 Follow every step, in order. Do not skip a step because it looks obvious. All rule ids refer to `docs/requirements/RULES.md`.
 
-1. Open `docs/requirements/PLAN.md`. Take the **first unchecked task**. State its id and its "Done when". Do not skip ahead or batch tasks.
+1. Open `docs/requirements/PLAN.md`. Take the **first unchecked task**, or the task you were given as part of an approved parallel wave (AGENTS.md rule 1). State its id and its "Done when". Do not skip ahead or batch tasks; work on your own branch `task/T<phase>.<n>`.
 2. Read the `docs/requirements/SPEC.md` sections and FRs the task names, and the rules in `docs/requirements/RULES.md` that touch it.
 3. Write a short design note: the types you will add or change, the project each belongs to, the interface each implements, and the pattern (R-PAT id) each uses. If a type fits no pattern in the table and no existing interface, use the `tenet-blocked` skill.
 4. If a more specific skill applies, follow it for the next steps:

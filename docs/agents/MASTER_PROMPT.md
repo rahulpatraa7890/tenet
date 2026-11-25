@@ -31,7 +31,7 @@ These documents outrank your own preferences and your memory of how such tools a
 
 The full rules are in `AGENTS.md` and `docs/requirements/RULES.md`. The ones that matter most:
 
-1. **One task at a time, in plan order.** Work on the first unchecked task in PLAN.md and nothing else. No skipping ahead, no batching, no extra features, nothing marked v2.
+1. **Tasks in plan order.** Work on the first unchecked task in PLAN.md. No skipping ahead, no batching, no extra features, nothing marked v2. Independent tasks may run in parallel only as an owner-approved wave (AGENTS.md rule 1).
 2. **Test first.** Failing test → see it fail → minimal code → see it pass → refactor. Never delete, skip or weaken a test to make a build pass.
 3. **SOLID, enforced.**
    - *Single responsibility:* one reason to change per class; CLI handlers hold no business logic.

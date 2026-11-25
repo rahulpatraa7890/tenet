@@ -4,7 +4,7 @@ The ordered task list for building Tenet v1. Phases match REQUIREMENTS.md §6.
 
 ## How to use this plan
 
-1. Work on **one task at a time**: the first unchecked task, top to bottom. Do not skip ahead or batch tasks.
+1. Work top to bottom: the first unchecked task. Do not skip ahead or batch tasks. Tasks that do not depend on each other's unmerged work may run in parallel as a **wave** (owner approval, 2026-11-25; AGENTS.md rule 1): one branch, worktree and review per task, merged one at a time in plan order.
 2. Follow the skill for the kind of task (start with S-1, `tenet-implement-task`; SKILLS.md lists them all).
 3. A task is done only when its "Done when" holds **and** the Definition of Done in AGENTS.md holds. Where a task has no "Done when", it is done when the SPEC.md sections it names are implemented and their tests pass.
 4. Tick the box (`- [x]`) in the same commit as the task. Change nothing else in this file.
