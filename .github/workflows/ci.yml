@@ -15,6 +15,8 @@ env:
   DOTNET_NOLOGO: "1"
   DOTNET_CLI_TELEMETRY_OPTOUT: "1"
   TESTINGPLATFORM_TELEMETRY_OPTOUT: "1"
+  # Set explicitly so locked restore can never turn off silently (GitHub also sets it).
+  CI: "true"
 
 jobs:
   build-and-test:
@@ -75,6 +77,6 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/src" -w /src \
             -e CI -e DOTNET_NOLOGO -e DOTNET_CLI_TELEMETRY_OPTOUT \
-            mcr.microsoft.com/dotnet/sdk:10.0.404-alpine3.24-aot \
+            mcr.microsoft.com/dotnet/sdk:10.0.404-alpine3.24-aot@sha256:85991a5d9f61414223b52fa0e343fd4418acd2d71fe00b99253cf974b8a2e117 \
             sh -c 'dotnet publish src/Tenet.Cli -c Release -r ${{ matrix.rid }} -warnaserror -o artifacts/publish/${{ matrix.rid }} \
               && ./artifacts/publish/${{ matrix.rid }}/tenet --version'
