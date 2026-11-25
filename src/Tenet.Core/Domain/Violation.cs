@@ -2,7 +2,8 @@ namespace Tenet.Core.Domain;
 
 /// <summary>
 /// A hit recorded at an enforcement point (SPEC.md §1). Unique per rule, file, line, session and content hash.
-/// <c>Model</c> is <see cref="ModelName.Unknown"/> when it cannot be attributed.
+/// <c>Model</c> is <see cref="ModelName.Unknown"/> when it cannot be attributed. <c>Mode</c> is never
+/// <see cref="RuleMode.Off"/>: rules in off mode are not run, so they record nothing (SPEC.md §4.1).
 /// </summary>
 public sealed record Violation(
     long Id,
