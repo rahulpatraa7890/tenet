@@ -1,0 +1,47 @@
+using System.Text.Json;
+using Tenet.Core.Capture;
+
+namespace Tenet.Capture.ClaudeCode;
+
+/// <summary>
+/// Reads a <c>tool_use</c> block. Claude Code's <c>Write</c> (<c>file_path</c>, <c>content</c>: the whole file) and
+/// <c>Edit</c> (<c>file_path</c>, <c>old_string</c>, <c>new_string</c>) tools are AI edits (FR-2); every other tool
+/// is a tool call. File paths are kept as written; ingest makes them repo-relative (R-CODE-10).
+/// </summary>
+internal static class ClaudeCodeToolUse
+{
+    private const string WriteTool = "Write";
+    private const string EditTool = "Edit";
+    private const string FilePath = "file_path";
+
+    /// <summary>The event of the block, or null when the block is malformed.</summary>
+    public static TranscriptEvent? Map(JsonElement block, DateTimeOffset timestamp, string model)
+    {
+        if (ClaudeCodeLineMapper.StringProperty(block, "name") is not { } name
+            || !block.TryGetProperty("input", out var input)
+            || input.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        return name switch
+        {
+            WriteTool => MapWrite(input, timestamp, model),
+            EditTool => MapEdit(input, timestamp, model),
+            _ => new ToolCallEvent(timestamp, model, name, input.GetRawText()),
+        };
+    }
+
+    private static AiEditEvent? MapWrite(JsonElement input, DateTimeOffset timestamp, string model) =>
+        ClaudeCodeLineMapper.StringProperty(input, FilePath) is { } file
+        && ClaudeCodeLineMapper.StringProperty(input, "content") is { } content
+            ? new AiEditEvent(timestamp, model, WriteTool, file, null, content)
+            : null;
+
+    private static AiEditEvent? MapEdit(JsonElement input, DateTimeOffset timestamp, string model) =>
+        ClaudeCodeLineMapper.StringProperty(input, FilePath) is { } file
+        && ClaudeCodeLineMapper.StringProperty(input, "old_string") is { } replaced
+        && ClaudeCodeLineMapper.StringProperty(input, "new_string") is { } written
+            ? new AiEditEvent(timestamp, model, EditTool, file, replaced, written)
+            : null;
+}

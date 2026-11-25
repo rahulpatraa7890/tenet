@@ -46,3 +46,15 @@ edit 1 and edit 2 on the same file). The other 79 lines are kinds the parser doe
 - Each line has `uuid` and `parentUuid`, `sessionId`, `timestamp` (UTC ISO 8601); `user`/`assistant` lines also
   `cwd`, `version`, `gitBranch`.
 - One assistant API response can span several `assistant` lines (thinking, then tool use), sharing `message.id`.
+
+## Synthetic fixtures (T1.7)
+
+Small hand-written transcripts in the same format, one per case the parser must survive. Their parse is checked by
+Verify snapshots in `tests/Tenet.Capture.Tests/ClaudeCode/`. `.gitattributes` in this folder keeps every fixture's
+bytes the same on every OS (LF), except `crlf-line-endings.jsonl`, which is stored exactly as written.
+
+| File | Case | Expected parse |
+|---|---|---|
+| `format-drift.jsonl` | Unknown fields on lines, messages and tool input; an unknown line type (`hologram`, byte 190); one corrupt line (byte 292); an unknown content block; an assistant line without `message.model` | 3 events (user message, `Edit` AI edit, AI message with model `unknown`); 2 warnings |
+| `half-written-last-line.jsonl` | The last line has no line ending yet | 2 events; the last line is not consumed (next offset 398) |
+| `crlf-line-endings.jsonl` | CRLF line endings | 3 events, the same as with LF |

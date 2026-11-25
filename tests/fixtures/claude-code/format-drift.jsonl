@@ -1,0 +1,6 @@
+{"type":"user","message":{"role":"user","content":"Fix sum.ts and never use var.","futureField":true},"uuid":"u-1","timestamp":"2026-11-25T10:00:00.000Z","brandNewField":{"nested":[1,2,3]}}
+{"type":"hologram","uuid":"h-1","timestamp":"2026-11-25T10:00:01.000Z","payload":{"anything":"goes"}}
+{"type":"assistant","message":{"model":"claude-haiku-5-5","role":"assistant","content":[{"type":"text","text":"Fixing it
+{"type":"assistant","message":{"model":"claude-haiku-5-5","role":"assistant","content":[{"type":"hologram_block","data":"?"},{"type":"tool_use","id":"toolu_1","name":"Edit","input":{"file_path":"C:\\work\\demo\\src\\sum.ts","old_string":"var total = 0;","new_string":"let total = 0;","replace_all":false,"futureOption":1}}],"futureMessageField":2},"uuid":"a-1","timestamp":"2026-11-25T10:00:02.000Z"}
+{"type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_1","type":"tool_result","content":"The file has been updated."}]},"uuid":"u-2","timestamp":"2026-11-25T10:00:03.000Z"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Done: sum.ts now uses let."}]},"uuid":"a-2","timestamp":"2026-11-25T10:00:04.000Z"}

@@ -1,0 +1,4 @@
+# Fixture bytes must be the same on every OS, so byte offsets and snapshots match (R-TEST-10).
+*.jsonl text eol=lf
+# Kept exactly as committed: this fixture exists to test CRLF line endings.
+crlf-line-endings.jsonl -text

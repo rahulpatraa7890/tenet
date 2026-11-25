@@ -1,0 +1,3 @@
+{"type":"user","message":{"role":"user","content":"Create src/a.ts."},"uuid":"u-1","timestamp":"2026-11-25T11:00:00.000Z"}
+{"type":"assistant","message":{"model":"claude-haiku-5-5","role":"assistant","content":[{"type":"tool_use","id":"toolu_2","name":"Write","input":{"file_path":"/home/dev/demo/src/a.ts","content":"export const a = 1;\n"}}]},"uuid":"a-1","timestamp":"2026-11-25T11:00:01.000Z"}
+{"type":"assistant","message":{"model":"claude-haiku-5-5","role":"assistant","content":[{"type":"text","text":"Created src/a
