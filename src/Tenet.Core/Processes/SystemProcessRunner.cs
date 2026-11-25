@@ -5,13 +5,20 @@ using Tenet.Core.Results;
 
 namespace Tenet.Core.Processes;
 
-/// <summary>The real process runner; wired only in the composition root, always inside a <see cref="TimeoutProcessRunner"/> (R-PERF-4).</summary>
+/// <summary>
+/// The real process runner; wired only in the composition root, always inside a <see cref="TimeoutProcessRunner"/> (R-PERF-4).
+/// On cancellation it kills the process and every descendant it can still find. A background grandchild whose parent
+/// has already exited is orphaned and cannot be found, so it is not killed; a Job Object or process group would be
+/// needed for that and is out of scope.
+/// </summary>
 public sealed class SystemProcessRunner : IProcessRunner
 {
     /// <inheritdoc />
     public async Task<Result<ProcessOutput>> RunAsync(ProcessRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.FileName);
+        ArgumentNullException.ThrowIfNull(request.Arguments);
         using var process = new Process { StartInfo = CreateStartInfo(request) };
         try
         {
@@ -38,8 +45,22 @@ public sealed class SystemProcessRunner : IProcessRunner
         }
         catch (OperationCanceledException)
         {
-            process.Kill(entireProcessTree: true);
+            KillProcessTree(process);
             throw;
+        }
+    }
+
+    // Killing is best effort: the process may already have exited, or a descendant may be inaccessible. Either way the
+    // caller must still see the cancellation, so TimeoutProcessRunner can report a timeout instead of a crash.
+    private static void KillProcessTree(Process process)
+    {
+        try
+        {
+            process.Kill(entireProcessTree: true);
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or Win32Exception or AggregateException)
+        {
+            // Nothing left to stop that can be reached; the cancellation is rethrown by the caller.
         }
     }
 

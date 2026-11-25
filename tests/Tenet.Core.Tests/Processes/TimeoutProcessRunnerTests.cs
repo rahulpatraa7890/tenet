@@ -77,6 +77,30 @@ public sealed class TimeoutProcessRunnerTests
             () => new TimeoutProcessRunner(new NeverFinishingRunner(), Timeout.InfiniteTimeSpan));
     }
 
+    // CancelAfter accepts at most uint.MaxValue - 1 ms (about 49.7 days); a larger limit is a wiring bug found at
+    // construction, not on the first run.
+    [Fact]
+    public void TimeoutAboveTheTimerMaximum_IsRejected()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => new TimeoutProcessRunner(new NeverFinishingRunner(), TimeSpan.MaxValue));
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => new TimeoutProcessRunner(new NeverFinishingRunner(), TimerMaximum + TimeSpan.FromMilliseconds(1)));
+    }
+
+    [Fact]
+    public async Task TimeoutAtTheTimerMaximum_Works()
+    {
+        var expected = Result<ProcessOutput>.Success(new ProcessOutput(0, "", ""));
+        var runner = new TimeoutProcessRunner(new FinishingRunner(expected), TimerMaximum);
+
+        var result = await runner.RunAsync(Request, TestContext.Current.CancellationToken);
+
+        Assert.Same(expected, result);
+    }
+
+    private static TimeSpan TimerMaximum => TimeSpan.FromMilliseconds(uint.MaxValue - 1);
+
     private sealed class FinishingRunner(Result<ProcessOutput> result) : IProcessRunner
     {
         public ProcessRequest? LastRequest { get; private set; }
