@@ -1,5 +1,4 @@
 using System.Collections.Frozen;
-using System.Text.RegularExpressions;
 using Tenet.Core.Domain;
 using Tenet.Core.Results;
 using static Tenet.Core.Config.Yaml.ConfigLimits;
@@ -76,35 +75,14 @@ internal static class RepoConfigMapper
 
         for (var index = 0; index < patterns.Count; index++)
         {
-            if (!IsSafePattern(patterns[index]))
+            if (!ExtraPatternCheck.IsSafe(patterns[index]))
             {
                 return $"entry {index + 1} of 'redaction.extra_patterns' must be a regular expression of at most "
                     + $"{MaxExtraPatternLength} characters that runs in non-backtracking mode (no backreferences or "
-                    + "lookarounds) and does not match empty text.";
+                    + $"lookarounds), repeats at most {MaxPatternRepetitions} times in all and never matches zero characters.";
             }
         }
 
         return null;
-    }
-
-    private static bool IsSafePattern(string? pattern)
-    {
-        if (string.IsNullOrEmpty(pattern) || pattern.Length > MaxExtraPatternLength)
-        {
-            return false;
-        }
-
-        try
-        {
-            return !new Regex(pattern, RegexOptions.NonBacktracking | RegexOptions.CultureInvariant).IsMatch("");
-        }
-        catch (ArgumentException)
-        {
-            return false;
-        }
-        catch (NotSupportedException)
-        {
-            return false;
-        }
     }
 }

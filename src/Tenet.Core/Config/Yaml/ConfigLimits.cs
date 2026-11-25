@@ -38,6 +38,9 @@ internal static class ConfigLimits
     public const int MaxExtraPatterns = 100;
     public const int MaxExtraPatternLength = 1_000;
 
+    /// <summary>Largest total of counted repetitions ({n}, {n,m}) in one extra pattern.</summary>
+    public const int MaxPatternRepetitions = 1_000;
+
     public const int MinCallBudget = 1;
     public const int MaxCallBudget = 1_000;
 }

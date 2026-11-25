@@ -13,20 +13,26 @@ namespace Tenet.Core.Config.Yaml;
 /// </summary>
 internal static class ConfigYamlFile
 {
-    /// <summary>Reads the file, refusing one larger than <see cref="ConfigLimits.MaxFileBytes"/> before reading it.</summary>
+    /// <summary>
+    /// Reads the file. A path that is a link, or anything but a regular file, is refused before it is opened: git
+    /// checks symbolic links out, so a repository could otherwise point the config at /dev/zero or /dev/stdin.
+    /// </summary>
     public static Result<string> ReadText(string path, string label)
     {
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            if (stream.Length > ConfigLimits.MaxFileBytes)
+            if (RefuseLink(new FileInfo(path), label) is { } link)
             {
-                return Result<string>.Failure(
-                    Invalid(label, $"the file is larger than {ConfigLimits.MaxFileBytes} bytes, which no config needs."));
+                return Result<string>.Failure(link);
             }
 
-            using var reader = new StreamReader(stream);
-            return Result<string>.Success(reader.ReadToEnd());
+            if (Directory.Exists(path))
+            {
+                return Result<string>.Failure(Invalid(label, "this is a folder, not a regular file."));
+            }
+
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            return ReadBounded(stream, label);
         }
         catch (FileNotFoundException)
         {
@@ -44,6 +50,59 @@ internal static class ConfigYamlFile
         {
             return Unreadable(label);
         }
+        catch (NotSupportedException)
+        {
+            return Unreadable(label);
+        }
+    }
+
+    /// <summary>A failure when the file or folder is a symbolic link, junction or other reparse point; otherwise null.</summary>
+    public static Error? RefuseLink(FileSystemInfo entry, string label)
+    {
+        try
+        {
+            return entry.LinkTarget is not null || (entry.Exists && entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                ? Invalid(label, $"'{entry.Name}' is a link. A repository is untrusted, so Tenet reads its config only from a regular file (FR-19).")
+                : null;
+        }
+        catch (IOException)
+        {
+            return Invalid(label, "the file cannot be read.");
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Invalid(label, "the file cannot be read.");
+        }
+    }
+
+    /// <summary>
+    /// Reads at most <see cref="ConfigLimits.MaxFileBytes"/> bytes and refuses the file when there are more. The
+    /// reported length is never trusted: a device reports 0 and a file can grow after it was measured.
+    /// </summary>
+    public static Result<string> ReadBounded(Stream stream, string label)
+    {
+        // A pipe or terminal cannot seek, and reading one could block a hook until the user types.
+        if (!stream.CanSeek)
+        {
+            return Result<string>.Failure(Invalid(label, "this is not a regular file."));
+        }
+
+        var buffer = new byte[ConfigLimits.MaxFileBytes + 1];
+        var total = 0;
+        int read;
+        while (total < buffer.Length && (read = stream.Read(buffer, total, buffer.Length - total)) > 0)
+        {
+            total += read;
+        }
+
+        if (total > ConfigLimits.MaxFileBytes)
+        {
+            return Result<string>.Failure(
+                Invalid(label, $"the file is larger than {ConfigLimits.MaxFileBytes} bytes, which no config needs."));
+        }
+
+        using var reader = new StreamReader(new MemoryStream(buffer, 0, total), System.Text.Encoding.UTF8);
+        return Result<string>.Success(reader.ReadToEnd());
     }
 
     /// <summary>

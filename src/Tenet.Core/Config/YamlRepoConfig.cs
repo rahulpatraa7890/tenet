@@ -17,7 +17,14 @@ public sealed class YamlRepoConfig(string repositoryRoot) : IRepoConfig
     /// <inheritdoc />
     public Result<RepoConfig> Load()
     {
-        var text = ConfigYamlFile.ReadText(Path.Combine(repositoryRoot, ".tenet", "config.yml"), Label);
+        // The folder is checked as well: a committed `.tenet` link would redirect the config just like a file link.
+        var folder = Path.Combine(repositoryRoot, ".tenet");
+        if (ConfigYamlFile.RefuseLink(new DirectoryInfo(folder), Label) is { } link)
+        {
+            return Result<RepoConfig>.Failure(link);
+        }
+
+        var text = ConfigYamlFile.ReadText(Path.Combine(folder, "config.yml"), Label);
         if (!text.IsSuccess)
         {
             return Result<RepoConfig>.Failure(text.Error);

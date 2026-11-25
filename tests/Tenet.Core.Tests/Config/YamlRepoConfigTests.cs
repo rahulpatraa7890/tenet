@@ -294,6 +294,16 @@ public sealed class YamlRepoConfigTests : IDisposable
     [InlineData("(?<!a)b")]
     [InlineData("a*")]
     [InlineData("")]
+    [InlineData("\\b")]
+    [InlineData("\\B")]
+    [InlineData("(?m)$")]
+    [InlineData("x?")]
+    [InlineData("a{1001}")]
+    [InlineData("a{2147483647}")]
+    [InlineData("a{99999999999}")]
+    [InlineData("a{1,1001}")]
+    [InlineData("a{5000,}")]
+    [InlineData("(a{1000}){1000}")]
     public void ExtraPattern_ThatIsInvalidOrUnsafe_IsAConfigError_WithoutEchoingIt(string pattern)
     {
         var result = Load("version: 1\nredaction:\n  extra_patterns: ['" + pattern + "']\n");
@@ -304,6 +314,17 @@ public sealed class YamlRepoConfigTests : IDisposable
         {
             Assert.DoesNotContain(pattern, result.Error.Message, StringComparison.Ordinal);
         }
+    }
+
+    [Theory]
+    [InlineData("a{1000}")]
+    [InlineData("a{2,1000}")]
+    [InlineData("a{3,}")]
+    [InlineData("\\bacme_[a-z]+\\b")]
+    [InlineData("\\{literal\\}")]
+    public void ExtraPattern_WithinTheLimits_IsAccepted(string pattern)
+    {
+        Assert.True(Load("version: 1\nredaction:\n  extra_patterns: ['" + pattern + "']\n").IsSuccess);
     }
 
     [Theory]
