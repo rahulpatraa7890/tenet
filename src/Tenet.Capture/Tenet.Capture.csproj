@@ -4,4 +4,9 @@
     <ProjectReference Include="../../src/Tenet.Core/Tenet.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The line reader's limits are tested directly, with a small maximum line length. -->
+    <InternalsVisibleTo Include="Tenet.Capture.Tests" />
+  </ItemGroup>
+
 </Project>

@@ -11,6 +11,19 @@ namespace Tenet.Capture.ClaudeCode;
 /// </summary>
 public sealed class ClaudeCodeTranscriptParser : ITranscriptParser
 {
+    /// <summary>The longest line read (64 MiB); a longer line is skipped with a warning.</summary>
+    public const int MaxLineBytes = 64 * 1024 * 1024;
+
+    private readonly int maxLineBytes;
+
+    /// <summary>Creates a parser that reads lines of up to <see cref="MaxLineBytes"/>.</summary>
+    public ClaudeCodeTranscriptParser()
+        : this(MaxLineBytes)
+    {
+    }
+
+    internal ClaudeCodeTranscriptParser(int maxLineBytes) => this.maxLineBytes = maxLineBytes;
+
     /// <inheritdoc />
     public AiTool Tool => AiTool.ClaudeCode;
 
@@ -21,9 +34,15 @@ public sealed class ClaudeCodeTranscriptParser : ITranscriptParser
         var warnings = new List<TranscriptWarning>();
         var nextOffset = offset;
 
-        await foreach (var line in CompleteLineReader.ReadAsync(transcript, offset, cancellationToken).ConfigureAwait(false))
+        await foreach (var line in CompleteLineReader.ReadAsync(transcript, offset, maxLineBytes, cancellationToken).ConfigureAwait(false))
         {
             nextOffset = line.NextOffset;
+            if (line.IsTooLong)
+            {
+                warnings.Add(new TranscriptWarning(line.Offset, TranscriptWarningReason.MalformedLine));
+                continue;
+            }
+
             if (IsBlank(line.Bytes.Span))
             {
                 continue;

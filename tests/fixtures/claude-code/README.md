@@ -58,3 +58,12 @@ bytes the same on every OS (LF), except `crlf-line-endings.jsonl`, which is stor
 | `format-drift.jsonl` | Unknown fields on lines, messages and tool input; an unknown line type (`hologram`, byte 190); one corrupt line (byte 292); an unknown content block; an assistant line without `message.model` | 3 events (user message, `Edit` AI edit, AI message with model `unknown`); 2 warnings |
 | `half-written-last-line.jsonl` | The last line has no line ending yet | 2 events; the last line is not consumed (next offset 398) |
 | `crlf-line-endings.jsonl` | CRLF line endings | 3 events, the same as with LF |
+
+Also tested in code, without fixture files: a string the parser reads that holds invalid UTF-8 or a lone surrogate
+escape (`\ud800`, which a JSON writer leaves when it cuts a string inside an emoji) makes its line malformed; a
+UTF-8 byte order mark at offset 0 is skipped; a line over 64 MiB is skipped with a warning once its line ending is
+written.
+
+Known gaps (owner decisions pending): `Edit` with `replace_all` gives one AI edit without the replace-all flag;
+`MultiEdit` and `NotebookEdit` are recorded as tool calls, not AI edits; `isMeta` and sidechain (subagent) `user`
+lines are read like any other; an offset past the end of the transcript reads nothing and keeps the offset.

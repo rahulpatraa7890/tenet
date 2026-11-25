@@ -60,7 +60,77 @@ public sealed class ClaudeCodeTranscriptParserTests
         "crlf-line-endings.jsonl",
     ];
 
+    /// <summary>
+    /// Valid lines with <c>@@</c> inside a string the parser reads, and which corruptions to put there: invalid UTF-8
+    /// bytes, a lone surrogate escape, or both. The raw tool input is kept as JSON text, so a lone surrogate escape
+    /// there is valid text, not a corruption.
+    /// </summary>
+    public static TheoryData<string, string> CorruptedReadStrings =>
+    [
+        ("""{"type":"user@@","message":{"content":"Hi"},"timestamp":"2026-11-25T10:00:00.000Z"}""", Both),
+        ("""{"type":"user","message":{"content":"Hi"},"timestamp":"2026-11-25T10:00:00.000Z@@"}""", Both),
+        ("""{"type":"user","message":{"content":"Hi@@"},"timestamp":"2026-11-25T10:00:00.000Z"}""", Both),
+        ("""{"type":"user","message":{"content":[{"type":"text","text":"Hi@@"}]},"timestamp":"2026-11-25T10:00:00.000Z"}""", Both),
+        ("""{"type":"assistant","message":{"model":"claude-haiku-5-5@@","content":[{"type":"text","text":"Hi"}]},"timestamp":"2026-11-25T10:00:00.000Z"}""", Both),
+        ("""{"type":"assistant","message":{"model":"m","content":[{"type":"text","text":"Hi@@"}]},"timestamp":"2026-11-25T10:00:00.000Z"}""", Both),
+        ("""{"type":"assistant","message":{"model":"m","content":[{"type":"tool_use","name":"Read@@","input":{"file_path":"a.ts"}}]},"timestamp":"2026-11-25T10:00:00.000Z"}""", Both),
+        ("""{"type":"assistant","message":{"model":"m","content":[{"type":"tool_use","name":"Read","input":{"file_path":"a.ts@@"}}]},"timestamp":"2026-11-25T10:00:00.000Z"}""", InvalidUtf8),
+        ("""{"type":"assistant","message":{"model":"m","content":[{"type":"tool_use","name":"Write","input":{"file_path":"a.ts@@","content":"x"}}]},"timestamp":"2026-11-25T10:00:00.000Z"}""", Both),
+        ("""{"type":"assistant","message":{"model":"m","content":[{"type":"tool_use","name":"Write","input":{"file_path":"a.ts","content":"x@@"}}]},"timestamp":"2026-11-25T10:00:00.000Z"}""", Both),
+        ("""{"type":"assistant","message":{"model":"m","content":[{"type":"tool_use","name":"Edit","input":{"file_path":"a.ts","old_string":"a@@","new_string":"b"}}]},"timestamp":"2026-11-25T10:00:00.000Z"}""", Both),
+        ("""{"type":"assistant","message":{"model":"m","content":[{"type":"tool_use","name":"Edit","input":{"file_path":"a.ts","old_string":"a","new_string":"b@@"}}]},"timestamp":"2026-11-25T10:00:00.000Z"}""", Both),
+    ];
+
+    private const string InvalidUtf8 = "invalid UTF-8";
+    private const string Both = "invalid UTF-8 and lone surrogate";
+
+    private const string NextLine =
+        """{"type":"user","message":{"content":"Next."},"timestamp":"2026-11-25T10:00:01.000Z"}""";
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    // Review of T1.7: JsonDocument accepts these lines, but reading the string throws; that must not stop capture.
+    [Theory]
+    [MemberData(nameof(CorruptedReadStrings))]
+    public async Task FR03_CorruptStringThatIsRead_SkipsTheLineWithAWarning_AndTheNextLineIsRead(string template, string corruptions)
+    {
+        List<byte[]> corruptionBytes = corruptions == Both ? [[0xFF, 0xFE], "\\ud800"u8.ToArray()] : [[0xFF, 0xFE]];
+        var parts = template.Split("@@");
+        var expected = (await ParseAsync(Encoding.UTF8.GetBytes(NextLine + "\n"), 0)).Events;
+
+        foreach (var bad in corruptionBytes)
+        {
+            byte[] bytes =
+            [
+                .. Encoding.UTF8.GetBytes(parts[0]), .. bad, .. Encoding.UTF8.GetBytes(parts[1] + "\n" + NextLine + "\n"),
+            ];
+
+            var result = await ParseAsync(bytes, 0);
+
+            Assert.Equal([new TranscriptWarning(0, TranscriptWarningReason.MalformedLine)], result.Warnings);
+            Assert.Equal(expected, result.Events);
+            Assert.Equal(bytes.Length, result.NextOffset);
+        }
+    }
+
+    [Fact]
+    public void MaxLineBytes_Is64MiB() => Assert.Equal(64 * 1024 * 1024, ClaudeCodeTranscriptParser.MaxLineBytes);
+
+    // Review of T1.7: a line longer than the cap is skipped with a warning once it is complete; reading goes on after it.
+    [Fact]
+    public async Task FR03_LineLongerThanTheCap_IsSkippedWithAWarning_AndTheNextLineIsRead()
+    {
+        var longLine = "{\"type\":\"user\",\"message\":{\"content\":\"" + new string('x', 200) + "\"}," + Timestamp + "}\n";
+        var bytes = Encoding.UTF8.GetBytes(longLine + NextLine + "\n");
+        var parser = new ClaudeCodeTranscriptParser(maxLineBytes: 100);
+        await using var stream = new MemoryStream(bytes, writable: false);
+
+        var result = await parser.ParseAsync(stream, 0, Token);
+
+        Assert.Equal([new TranscriptWarning(0, TranscriptWarningReason.MalformedLine)], result.Warnings);
+        Assert.Equal((await ParseAsync(Encoding.UTF8.GetBytes(NextLine + "\n"), 0)).Events, result.Events);
+        Assert.Equal(bytes.Length, result.NextOffset);
+    }
 
     [Fact]
     public async Task FR02_RealFixture_YieldsTheTwoAiEdits_WithFileModelAndContent()

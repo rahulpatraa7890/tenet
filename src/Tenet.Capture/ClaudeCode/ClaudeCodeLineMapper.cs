@@ -36,17 +36,29 @@ internal static class ClaudeCodeLineMapper
 
     public static MappedLine Map(ReadOnlyMemory<byte> line)
     {
-        JsonDocument document;
+        // JsonDocument accepts some strings it cannot turn into text later (invalid UTF-8, a lone surrogate escape);
+        // reading one throws InvalidOperationException. Either failure makes only this line malformed (FR-3).
         try
         {
-            document = JsonDocument.Parse(line);
+            return MapDocument(line);
         }
         catch (JsonException)
         {
             return MappedLine.Malformed;
         }
+        catch (InvalidOperationException)
+        {
+            return MappedLine.Malformed;
+        }
+    }
 
-        using (document)
+    /// <summary>The string value of <paramref name="name"/>, or null when it is absent or not a string.</summary>
+    internal static string? StringProperty(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static MappedLine MapDocument(ReadOnlyMemory<byte> line)
+    {
+        using (var document = JsonDocument.Parse(line))
         {
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object || StringProperty(root, "type") is not { } type)
@@ -63,10 +75,6 @@ internal static class ClaudeCodeLineMapper
             };
         }
     }
-
-    /// <summary>The string value of <paramref name="name"/>, or null when it is absent or not a string.</summary>
-    internal static string? StringProperty(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
     private static MappedLine MapMessageLine(
         JsonElement root,

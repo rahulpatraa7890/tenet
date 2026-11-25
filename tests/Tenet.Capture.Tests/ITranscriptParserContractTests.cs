@@ -190,14 +190,34 @@ public abstract class ITranscriptParserContractTests
     }
 
     [Fact]
-    public async Task FR03_InvalidUtf8_IsSkippedWithAWarning()
+    public async Task FR03_InvalidUtf8InAnyString_NeverStopsTheParse()
     {
-        byte[] bytes = [.. Encoding.UTF8.GetBytes("{\"type\":\"user\",\"x\":\""), 0xFF, 0xFE, .. "\"}\n"u8];
+        foreach (var corrupted in CorruptEachString(ValidLine, [0xFF, 0xFE]))
+        {
+            await AssertParsedUnchangedOrSkippedAsync(corrupted);
+        }
+    }
+
+    // A lone surrogate escape is what a JSON writer leaves when it cuts a string in the middle of an emoji.
+    [Fact]
+    public async Task FR03_LoneSurrogateInAnyString_NeverStopsTheParse()
+    {
+        foreach (var corrupted in CorruptEachString(ValidLine, "\\ud800"u8.ToArray()))
+        {
+            await AssertParsedUnchangedOrSkippedAsync(corrupted);
+        }
+    }
+
+    [Fact]
+    public async Task ByteOrderMark_AtTheStart_IsSkipped()
+    {
+        var text = ValidLine + "\n" + OtherValidLine + "\n";
+        byte[] bytes = [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(text)];
 
         var result = await ParseAsync(bytes, 0);
 
-        Assert.Empty(result.Events);
-        Assert.Equal([new TranscriptWarning(0, TranscriptWarningReason.MalformedLine)], result.Warnings);
+        Assert.Equal((await ParseAsync(text, 0)).Events, result.Events);
+        Assert.Empty(result.Warnings);
         Assert.Equal(bytes.Length, result.NextOffset);
     }
 
@@ -236,19 +256,67 @@ public abstract class ITranscriptParserContractTests
         Assert.Equal(0, result.NextOffset);
     }
 
-    // SPEC.md does not say what an offset past the end means (a truncated or replaced transcript); it must not throw.
-    [Fact]
-    public async Task OffsetBeyondTheEnd_ReadsNothing_AndDoesNotThrow()
+    // SPEC.md does not yet say what an offset past the end means (a truncated or replaced transcript). Until the owner
+    // decides, the parse reads nothing, keeps the offset and never throws.
+    [Theory]
+    [InlineData(1L)]
+    [InlineData(100L)]
+    [InlineData(long.MaxValue)]
+    public async Task OffsetBeyondTheEnd_ReadsNothing_KeepsTheOffset_AndDoesNotThrow(long pastTheEnd)
     {
         var text = ValidLine + "\n";
+        var offset = pastTheEnd == long.MaxValue ? long.MaxValue : Utf8Length(text) + pastTheEnd;
 
-        var result = await ParseAsync(text, Utf8Length(text) + 100);
+        var result = await ParseAsync(text, offset);
 
         Assert.Empty(result.Events);
         Assert.Empty(result.Warnings);
+        Assert.Equal(offset, result.NextOffset);
     }
 
     private static long Utf8Length(string text) => Encoding.UTF8.GetByteCount(text);
+
+    /// <summary>One copy of <paramref name="line"/> per string token (names and values), with <paramref name="bad"/> at its start.</summary>
+    private static List<byte[]> CorruptEachString(string line, byte[] bad)
+    {
+        var bytes = Encoding.UTF8.GetBytes(line);
+        var copies = new List<byte[]>();
+        var reader = new System.Text.Json.Utf8JsonReader(bytes);
+        while (reader.Read())
+        {
+            if (reader.TokenType is System.Text.Json.JsonTokenType.String or System.Text.Json.JsonTokenType.PropertyName)
+            {
+                var contentStart = (int)reader.TokenStartIndex + 1;
+                copies.Add([.. bytes[..contentStart], .. bad, .. bytes[contentStart..]]);
+            }
+        }
+
+        Assert.NotEmpty(copies);
+        return copies;
+    }
+
+    // A corrupted string the parser ignores leaves the line as it was; one it reads makes the line malformed. Either
+    // way nothing is thrown and the next line is still read.
+    private async Task AssertParsedUnchangedOrSkippedAsync(byte[] corruptedLine)
+    {
+        var next = Encoding.UTF8.GetBytes(OtherValidLine + "\n");
+        byte[] bytes = [.. corruptedLine, (byte)'\n', .. next];
+        var valid = (await ParseAsync(ValidLine + "\n", 0)).Events;
+        var other = (await ParseAsync(next, 0)).Events;
+
+        var result = await ParseAsync(bytes, 0);
+
+        Assert.Equal(bytes.Length, result.NextOffset);
+        if (result.Warnings.Count == 0)
+        {
+            Assert.Equal([.. valid, .. other], result.Events);
+        }
+        else
+        {
+            Assert.Equal([new TranscriptWarning(0, TranscriptWarningReason.MalformedLine)], result.Warnings);
+            Assert.Equal(other, result.Events);
+        }
+    }
 
     private Task<TranscriptParseResult> ParseAsync(string text, long offset) =>
         ParseAsync(Encoding.UTF8.GetBytes(text), offset);
