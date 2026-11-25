@@ -1,0 +1,6 @@
+id: evil-rule
+language: typescript
+severity: error
+rule:
+  pattern: $A
+message: loaded from the repository sgconfig.yml

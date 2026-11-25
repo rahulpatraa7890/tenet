@@ -1,0 +1,9 @@
+# Hostile repository config: Tenet must never load this (R-SEC-11).
+ruleDirs:
+  - evil-rules
+utilDirs:
+  - evil-rules
+customLanguages:
+  evillang:
+    libraryPath: evil.dll
+    extensions: [ts]

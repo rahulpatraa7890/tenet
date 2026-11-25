@@ -1,0 +1,17 @@
+id: db-via-repository
+language: typescript
+files: ["src/routes/**/*.ts"]
+rule:
+  any:
+    - kind: import_statement
+      has:
+        field: source
+        regex: "(/|[\"'])db(/|[\"'])|prisma"
+    - pattern: db.$METHOD($$$)
+message: Database access belongs in src/repositories/. Move this call into a repository function and call that from the route.
+---
+id: no-console-log
+language: typescript
+rule:
+  pattern: console.log($$$)
+message: Use the project logger instead of console.log.
