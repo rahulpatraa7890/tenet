@@ -32,6 +32,13 @@ public sealed class EmbeddedMigrationReaderTests
         Assert.Throws<InvalidOperationException>(() => Reader(BadPrefix).Read());
     }
 
+    // SPEC.md §5.7 and S-5: scripts are numbered NNN (001, 002, ...), so name order and number order agree.
+    [Fact]
+    public void Read_AScriptWithoutAThreeDigitNumber_Throws()
+    {
+        Assert.Throws<InvalidOperationException>(() => Reader("Tenet.Core.Tests.Storage.ShortNumberMigrations.").Read());
+    }
+
     private static EmbeddedMigrationReader Reader(string prefix) =>
         new(typeof(EmbeddedMigrationReaderTests).Assembly, prefix);
 }

@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
 using Tenet.Core.Results;
 using Tenet.Core.Storage;
@@ -108,18 +107,36 @@ public sealed class MigrationRunnerTests : IDisposable
         Assert.Contains("not changed", result.Error.Message, StringComparison.Ordinal);
     }
 
+    // Built in rollback-journal mode, so even switching it to WAL would be a visible change (header bytes 18-19).
     [Fact]
     public async Task NewerDatabase_IsNotChanged()
     {
         await Runner(CreateNotes, AddFirstNote, CreateTags).MigrateAsync(Token);
-        var before = await FileHash();
+        await Scalar("PRAGMA journal_mode=DELETE;");
+        var before = await File.ReadAllBytesAsync(temp.DatabasePath, Token);
+        Assert.Equal([1, 1], before[18..20]);
 
-        // An older Tenet with a different migration 2 and a migration 1 that would fail if run again.
         var olderSecond = new Migration(2, "older_second", "CREATE TABLE older (id INTEGER PRIMARY KEY);");
-        await Runner(CreateNotes, olderSecond).MigrateAsync(Token);
+        var result = await Runner(CreateNotes, olderSecond).MigrateAsync(Token);
 
-        Assert.Equal(before, await FileHash());
-        Assert.Equal(0L, await Scalar("SELECT COUNT(*) FROM sqlite_master WHERE name = 'older';"));
+        Assert.False(result.IsSuccess);
+        Assert.Equal(before, await File.ReadAllBytesAsync(temp.DatabasePath, Token));
+    }
+
+    // An older Tenet reads version 0, then a newer Tenet migrates the database past it before the older one gets
+    // the write lock: the older one must stop, not report success over a database it does not understand.
+    [Fact]
+    public async Task NewerTenetMigratingMeanwhile_FailsAsNewerDatabase()
+    {
+        var newer = Runner(CreateNotes, AddFirstNote, CreateTags);
+        var factory = new BeforeOpenConnectionFactory(
+            new SqliteConnectionFactory(temp.DatabasePath), () => newer.MigrateAsync(Token));
+
+        var result = await new MigrationRunner(factory, clock, [CreateNotes]).MigrateAsync(Token);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCode.DatabaseNewerThanTenet, result.Error.Code);
+        Assert.Equal([1L, 2L, 3L], await AppliedVersions());
     }
 
     [Fact]
@@ -196,8 +213,19 @@ public sealed class MigrationRunnerTests : IDisposable
         return versions;
     }
 
-    private async Task<string> FileHash() =>
-        Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(temp.DatabasePath, Token)));
+    // Runs another runner to completion just before the migrating connection opens, i.e. after the version check.
+    private sealed class BeforeOpenConnectionFactory(ISqliteConnectionFactory inner, Func<Task<Result>> before)
+        : ISqliteConnectionFactory
+    {
+        public async Task<SqliteConnection> OpenAsync(CancellationToken cancellationToken)
+        {
+            Assert.True((await before()).IsSuccess);
+            return await inner.OpenAsync(cancellationToken);
+        }
+
+        public Task<SqliteConnection> OpenWithoutJournalChangeAsync(CancellationToken cancellationToken) =>
+            inner.OpenWithoutJournalChangeAsync(cancellationToken);
+    }
 
     // Makes every runner wait until all have opened their connection, and gives migration SQL a way to hold the
     // write lock for a while, so the race between two runners happens on every test run.
@@ -205,6 +233,9 @@ public sealed class MigrationRunnerTests : IDisposable
         : ISqliteConnectionFactory
     {
         private static readonly TimeSpan HoldTime = TimeSpan.FromMilliseconds(300);
+
+        public Task<SqliteConnection> OpenWithoutJournalChangeAsync(CancellationToken cancellationToken) =>
+            inner.OpenWithoutJournalChangeAsync(cancellationToken);
 
         public async Task<SqliteConnection> OpenAsync(CancellationToken cancellationToken)
         {

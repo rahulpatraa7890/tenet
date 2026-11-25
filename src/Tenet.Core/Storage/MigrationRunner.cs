@@ -52,34 +52,50 @@ public sealed class MigrationRunner
     /// </summary>
     public async Task<Result> MigrateAsync(CancellationToken cancellationToken)
     {
-        await using var connection = await connections.OpenAsync(cancellationToken).ConfigureAwait(false);
-
-        // Checked before anything is written, so a newer database is never touched.
-        var startVersion = await ReadVersionAsync(connection, null, cancellationToken).ConfigureAwait(false);
+        // Checked on a connection that does not switch the journal mode, before anything is written, so a newer
+        // database is never touched.
+        var startVersion = await ReadStartVersionAsync(cancellationToken).ConfigureAwait(false);
         if (startVersion > LatestVersion)
         {
             return Result.Failure(NewerDatabase(startVersion));
         }
 
+        await using var connection = await connections.OpenAsync(cancellationToken).ConfigureAwait(false);
         await ExecuteAsync(connection, null, CreateSchemaVersion, cancellationToken).ConfigureAwait(false);
 
         foreach (var migration in migrations.Where(m => m.Version > startVersion))
         {
-            await ApplyAsync(connection, migration, cancellationToken).ConfigureAwait(false);
+            var applied = await ApplyAsync(connection, migration, cancellationToken).ConfigureAwait(false);
+            if (!applied.IsSuccess)
+            {
+                return applied;
+            }
         }
 
         return Result.Success();
     }
 
+    private async Task<int> ReadStartVersionAsync(CancellationToken cancellationToken)
+    {
+        await using var connection = await connections.OpenWithoutJournalChangeAsync(cancellationToken).ConfigureAwait(false);
+        return await ReadVersionAsync(connection, null, cancellationToken).ConfigureAwait(false);
+    }
+
     // BEGIN IMMEDIATE takes the write lock first; the version is then re-read, so a migration another process
-    // applied meanwhile is skipped rather than run twice.
-    private async Task ApplyAsync(SqliteConnection connection, Migration migration, CancellationToken cancellationToken)
+    // applied meanwhile is skipped rather than run twice, and a newer Tenet that migrated meanwhile stops this one.
+    private async Task<Result> ApplyAsync(SqliteConnection connection, Migration migration, CancellationToken cancellationToken)
     {
         await using var transaction = connection.BeginTransaction(deferred: false);
 
-        if (await ReadVersionAsync(connection, transaction, cancellationToken).ConfigureAwait(false) >= migration.Version)
+        var currentVersion = await ReadVersionAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
+        if (currentVersion > LatestVersion)
         {
-            return;
+            return Result.Failure(NewerDatabase(currentVersion));
+        }
+
+        if (currentVersion >= migration.Version)
+        {
+            return Result.Success();
         }
 
         await ExecuteAsync(connection, transaction, migration.Sql, cancellationToken).ConfigureAwait(false);
@@ -92,6 +108,7 @@ public sealed class MigrationRunner
         await record.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return Result.Success();
     }
 
     private static async Task<int> ReadVersionAsync(

@@ -27,7 +27,7 @@ public sealed partial class EmbeddedMigrationReader
             .Select(ReadOne)
             .OrderBy(migration => migration.Version)];
 
-    [GeneratedRegex(@"^(?<version>[0-9]+)_(?<name>[A-Za-z0-9_]+)\.sql$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?<version>[0-9]{3})_(?<name>[A-Za-z0-9_]+)\.sql$", RegexOptions.CultureInvariant)]
     private static partial Regex ScriptName();
 
     private Migration ReadOne(string resourceName)
@@ -37,7 +37,7 @@ public sealed partial class EmbeddedMigrationReader
         if (!match.Success)
         {
             throw new InvalidOperationException(
-                $"Embedded migration '{resourceName}' is not named NNN_name.sql.");
+                $"Embedded migration '{resourceName}' is not named NNN_name.sql (three digits).");
         }
 
         using var stream = assembly.GetManifestResourceStream(resourceName)

@@ -8,6 +8,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Storage/TestMigrations/*.sql" LogicalName="Tenet.Core.Tests.Storage.TestMigrations.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Storage/BadMigrations/*.sql" LogicalName="Tenet.Core.Tests.Storage.BadMigrations.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Storage/ShortNumberMigrations/*.sql" LogicalName="Tenet.Core.Tests.Storage.ShortNumberMigrations.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>
