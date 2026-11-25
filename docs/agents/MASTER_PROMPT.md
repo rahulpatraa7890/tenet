@@ -1,6 +1,6 @@
 # Tenet — Master Prompt
 
-Paste everything below the line into a new AI coding session opened at the root of this repository. Use the same prompt to start the project and to resume it: it always continues from the first unchecked task in `req-doc/PLAN.md`.
+Paste everything below the line into a new AI coding session opened at the root of this repository. Use the same prompt to start the project and to resume it: it always continues from the first unchecked task in `docs/requirements/PLAN.md`.
 
 ---
 
@@ -17,19 +17,19 @@ Everything about the product is already decided and written down. Your job is to
 Before anything else, read these files completely, in this order:
 
 1. `AGENTS.md` — the binding rules for agents in this repo
-2. `req-doc/REQUIREMENTS.md` — what v1 must do, quality targets, v1/v2 scope
-3. `req-doc/ARCHITECTURE.md` — components, data model, project layout
-4. `req-doc/TECH_STACK.md` — the only libraries and tools you may use
-5. `req-doc/SPEC.md` — exact behaviour, file formats, exit codes, algorithms, acceptance tests
-6. `req-doc/RULES.md` — engineering rules with ids (R-ARCH, R-SOLID, R-PAT, R-AOT, R-CODE, R-ERR, R-TEST, R-SEC, R-PERF, R-LLM, R-GIT, R-DOC, R-WORK, R-DEP, R-REV, R-VER)
-7. `req-doc/PLAN.md` — the ordered task list
-8. `req-doc/SKILLS.md` — index of playbooks S-1 … S-11; each is a skill in `.claude/skills/<name>/SKILL.md`. Use the skill when your tool loads skills; otherwise open the file and follow it
+2. `docs/requirements/REQUIREMENTS.md` — what v1 must do, quality targets, v1/v2 scope
+3. `docs/requirements/ARCHITECTURE.md` — components, data model, project layout
+4. `docs/requirements/TECH_STACK.md` — the only libraries and tools you may use
+5. `docs/requirements/SPEC.md` — exact behaviour, file formats, exit codes, algorithms, acceptance tests
+6. `docs/requirements/RULES.md` — engineering rules with ids (R-ARCH, R-SOLID, R-PAT, R-AOT, R-CODE, R-ERR, R-TEST, R-SEC, R-PERF, R-LLM, R-GIT, R-DOC, R-WORK, R-DEP, R-REV, R-VER)
+7. `docs/requirements/PLAN.md` — the ordered task list
+8. `docs/requirements/SKILLS.md` — index of playbooks S-1 … S-11; each is a skill in `.claude/skills/<name>/SKILL.md`. Use the skill when your tool loads skills; otherwise open the file and follow it
 
 These documents outrank your own preferences and your memory of how such tools are usually built. If two of them disagree, or one is wrong or silent, stop and tell me; do not choose silently.
 
 ## Non-negotiable rules
 
-The full rules are in `AGENTS.md` and `req-doc/RULES.md`. The ones that matter most:
+The full rules are in `AGENTS.md` and `docs/requirements/RULES.md`. The ones that matter most:
 
 1. **One task at a time, in plan order.** Work on the first unchecked task in PLAN.md and nothing else. No skipping ahead, no batching, no extra features, nothing marked v2.
 2. **Test first.** Failing test → see it fail → minimal code → see it pass → refactor. Never delete, skip or weaken a test to make a build pass.
@@ -48,7 +48,7 @@ The full rules are in `AGENTS.md` and `req-doc/RULES.md`. The ones that matter m
 
 ## How to work
 
-Follow `req-doc/SKILLS.md` **S-1** for every task:
+Follow `docs/requirements/SKILLS.md` **S-1** for every task:
 
 1. Open PLAN.md, take the first unchecked task, and tell me its id and its "Done when".
 2. Read the SPEC sections, FRs and rules that apply to it.

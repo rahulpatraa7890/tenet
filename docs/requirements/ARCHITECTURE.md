@@ -226,10 +226,16 @@ LLM settings (provider, endpoint, models) are **not** in the project. They live 
 
 ```
 tenet/
+├── README.md                    # what Tenet is, repository map, how to build and test
+├── AGENTS.md, CLAUDE.md         # binding rules for AI agents (CLAUDE.md is one line: @AGENTS.md)
+├── CHANGELOG.md                 # user-visible changes (R-VER-6)
+├── THIRD-PARTY-NOTICES.md       # shipped dependencies and their licences (R-DEP-5)
 ├── Tenet.slnx
-├── Directory.Build.props        # net10.0, C# 14, nullable, warnings as errors
+├── global.json                  # pinned .NET SDK (the AOT compiler version follows it)
+├── Directory.Build.props        # net10.0, C# 14, nullable, warnings as errors, version, NuGet audit, lock files
 ├── Directory.Packages.props     # central NuGet versions
-├── src/
+├── .claude/skills/              # agent playbooks S-1 … S-11 (index: docs/requirements/SKILLS.md)
+├── src/                         # Directory.Build.props here: PublishAot and the eight RIDs for every shipped project
 │   ├── Tenet.Core/              # event model, SQLite store (Microsoft.Data.Sqlite), redaction, config, GitClient
 │   ├── Tenet.Capture/           # incremental ingest + parsers: ClaudeCode, Git; (v2) watcher daemon, Cursor, Codex
 │   ├── Tenet.Agent/             # correction finder, clustering, check generator, backtester (Microsoft.Extensions.AI)
@@ -248,10 +254,17 @@ tenet/
 │   ├── Tenet.Handoff.Tests/
 │   ├── Tenet.Hooks.Tests/
 │   ├── Tenet.Cli.Tests/
-│   └── fixtures/                # sample transcripts + sample repos
+│   ├── Shared/                  # helpers compiled into every test project
+│   └── fixtures/                # sample transcripts + sample repos (redacted)
 ├── tools/ast-grep/              # VERSION, CHECKSUMS and AstGrep.targets; the build fetches the official binary per RID into tools/ast-grep/<rid>/ (git-ignored) and fails on a checksum mismatch; the first build needs the network (offline: place the official binary there yourself, it is still checked)
+├── spikes/                      # Phase 0 throw-away experiments (not in the solution)
 ├── .github/workflows/           # build, test, AOT publish per OS, sign and package
 └── docs/
+    ├── requirements/            # the binding documents: REQUIREMENTS, ARCHITECTURE, TECH_STACK, SPEC, RULES, PLAN, SKILLS
+    ├── spikes/                  # Phase 0 findings and redacted sample payloads
+    ├── proposals/               # design proposals and their approval status
+    ├── research/                # background research and the original concept document
+    └── agents/                  # MASTER_PROMPT.md: the prompt that starts or resumes an AI coding session
 ```
 
 `Tenet.Cli` references the other projects and is the only one published. All projects are AOT-compatible (`<IsAotCompatible>true</IsAotCompatible>`).

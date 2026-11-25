@@ -12,5 +12,8 @@
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
     <Using Include="Xunit" />
+    <Using Include="Tenet.Tests.Shared" />
+    <!-- Helpers shared by every test project. -->
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/**/*.cs" Link="Shared/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>
