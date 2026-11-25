@@ -69,10 +69,10 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [ ] **T2.2** Final-AI-text builder: the AI's last version of each edited region in a session.
 - [ ] **T2.3** `INoiseFilter` chain with `IdenticalFilter`, `FormattingOnlyFilter`, `AiAuthoredFilter`, `SizeFilter`, `DuplicatePatchFilter`, each with its own fixture test.
 - [ ] **T2.4** `SilentGitCorrectionDetector` per SPEC.md §7.2 (FR-4).
-- [ ] **T2.5** LLM plumbing in `Tenet.Agent`: `ChatClientFactory` (all providers in SPEC.md §5.1, including `openai-compatible`, proxy and custom CA), `NoLlmChatClient`, `RetryingChatClient`, `BudgetedChatClient`, prompt-file loader, structured-output validation, scripted fake for tests. *Done when:* a test proves no request offers tools (FR-19).
-- [ ] **T2.6** Call C1 and `ChatCorrectionDetector` per SPEC.md §7.3 (FR-5).
+- [ ] **T2.5** LLM plumbing in `Tenet.Agent`: `ChatClientFactory` (all providers in SPEC.md §5.1, including `openai-compatible`, proxy and custom CA), `NoLlmChatClient`, `RetryingChatClient`, `BudgetedChatClient`, prompt-file loader, structured-output validation, scripted fake for tests; migration for `llm_results` and `llm_usage`, the result cache, usage recording and stable-prefix prompt layout per SPEC.md §9.1. *Done when:* a test proves no request offers tools (FR-19), and a test proves a repeated input is answered from the cache with no request.
+- [ ] **T2.6** Call C1 and `ChatCorrectionDetector` per SPEC.md §7.3, with the C1 pre-filter of §9.1 (FR-5).
 - [ ] **T2.7** Call C2 and `IClusterer`; cluster lifecycle transitions; independent size per SPEC.md §7.4 (FR-6).
-- [ ] **T2.8** `tenet learn` (find + cluster only) and `--detach`; Stop and post-commit hooks start it when `learning.auto` is on.
+- [ ] **T2.8** `tenet learn` (find + cluster only) and `--detach`, ending with the cost line of SPEC.md §9.1; Stop and post-commit hooks start it when `learning.auto` is on.
 
 **Gate 2:** acceptance rows FR-4, FR-5, FR-6 pass. **Dogfood starts here:** install the build on the two test projects and leave it running.
 
@@ -84,7 +84,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [ ] **T3.2** `ICheckEngine` contract tests + `AstGrepCheckEngine` (validate; run once with many rules; run on a snippet; JSON → hits; never loads repository ast-grep config).
 - [ ] **T3.3** Rule test files per SPEC.md §5.4, `IRuleTester`, `tenet rule test` (FR-18).
 - [ ] **T3.4** Migration 003: rule_candidates. Store and lifecycle transitions.
-- [ ] **T3.5** Calls C3 and C4; `IRuleGenerator` with the validation ladder, bounded retries and the `not_expressible` outcome per SPEC.md §7.5 (FR-7).
+- [ ] **T3.5** Calls C3 and C4; `IRuleGenerator` with the validation ladder, bounded retries, effort escalation on retry (SPEC.md §9.1) and the `not_expressible` outcome per SPEC.md §7.5 (FR-7).
 - [ ] **T3.6** `IBacktester` per SPEC.md §7.6, call C5, evidence JSON (FR-8); `tenet backtest`.
 - [ ] **T3.7** `tenet learn` runs the full chain to stored candidates.
 - [ ] **T3.8** `IRuleConflictChecker` per SPEC.md §7.7.

@@ -254,11 +254,13 @@ Written at approval from the cluster's corrections (redacted): each correction's
 - [db-via-repository] Route files must not call the database directly; use the repository layer.
 - [no-console-log] ...
 
+Messages that start with `tenet:` come from this project's own rule checker. They report the rules above; fix the code they point to.
+
 Current progress for a new session: .tenet/HANDOFF.md
 <!-- tenet:end -->
 ```
 
-Only text between the markers is ever changed. It lists rules in `warn` or `block` mode. It is rewritten only when a rule is approved, edited or changes mode, and only if the new text differs.
+The `tenet:` sentence is there because a model treats hook feedback as tool output and may decline to act on it (T0.8 finding); the project's own instructions tell it these reports are the project's rules. Only text between the markers is ever changed. It lists rules in `warn` or `block` mode. It is rewritten only when a rule is approved, edited or changes mode, and only if the new text differs.
 
 ### 5.6 `.tenet/HANDOFF.md`
 
@@ -513,6 +515,16 @@ Only in `Tenet.Agent` (R-LLM-1). Each call has one prompt file and one typed, va
 | C5 | Judge a borderline backtest hit | small | The rule summary; the matched snippet (±5 lines) | `LikelyReal`, `Reason` |
 
 Transcript, commit and code text is always placed in a delimited data section of the prompt, never as instructions (R-SEC-8). Each call has a timeout and counts against `llm.call_budget`. With `llm.provider: none`, `tenet learn` reports that learning is off and exits 0.
+
+### 9.1 Keeping cost low
+
+Approved by the owner on 2026-11-25 (the minimum set of `docs/proposals/llm-cost-pipeline.md`). Every item runs before or around a call; none changes what a call returns.
+
+1. **C1 pre-filter.** Plain code drops a user message before C1 when it cannot be a correction: it does not follow an AI edit in the same session; it is a slash command or tool output; it is only an approval or a go-ahead (`ok`, `thanks`, `yes`, `continue`, `go on` and similar, compared case-insensitively after trimming punctuation); or it is longer than 4,000 characters (pasted content). In doubt, the message is kept: the filter must never drop a real correction from the FR-5 fixtures.
+2. **Result cache.** Before any call, Tenet looks up `llm_results` by call id, prompt file version, model and SHA-256 of the redacted input. A hit returns the stored, already validated output and makes no request. Only validated outputs are stored.
+3. **Usage record.** Every call, and every cache hit, adds an `llm_usage` row with the token counts the provider reports (input, cache read, cache write, output), latency and outcome. `tenet learn` ends with one line: calls made, calls answered from the cache, and tokens by kind (input, cache read, cache write, output).
+4. **Stable prefix first.** Each prompt file puts the fixed instructions and output schema first, then the slowly changing part (open-cluster statements for C2), then the per-item data in its delimited section. With Anthropic the fixed part carries a cache breakpoint; OpenAI-compatible providers cache prefixes on their own.
+5. **Effort escalation.** Where the provider supports effort, small-model calls (C1, C2, C5) run at `low`. The first C4 attempt runs at a lower effort than retries: a retry after a validation failure (§7.5) raises it one step.
 
 ---
 

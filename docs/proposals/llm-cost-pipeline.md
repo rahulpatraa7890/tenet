@@ -1,6 +1,6 @@
 # Proposal — LLM cost pipeline for `tenet learn`
 
-Status: **proposal, waiting for the owner's approval** (2026-11-25). Nothing here changes SPEC.md or PLAN.md until
+Status: **minimum set approved by the owner on 2026-11-25** (C1 pre-filter, result cache, usage table, stable-prefix prompts, effort escalation), now in SPEC.md §9.1. Batch mode, multi-item requests, the duplicate-correction gate and the monthly budget are not approved. Nothing here changes SPEC.md or PLAN.md until
 approved (R-DOC-1). Items marked *(in spec)* are already required; items marked *(new)* need approval because they add
 a table, a config key or a behaviour.
 
