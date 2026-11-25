@@ -21,7 +21,7 @@ Before anything else, read these files completely, in this order:
 3. `req-doc/ARCHITECTURE.md` — components, data model, project layout
 4. `req-doc/TECH_STACK.md` — the only libraries and tools you may use
 5. `req-doc/SPEC.md` — exact behaviour, file formats, exit codes, algorithms, acceptance tests
-6. `req-doc/RULES.md` — engineering rules with ids (R-ARCH, R-SOLID, R-PAT, R-AOT, R-CODE, R-ERR, R-TEST, R-SEC, R-PERF, R-LLM, R-GIT, R-DOC)
+6. `req-doc/RULES.md` — engineering rules with ids (R-ARCH, R-SOLID, R-PAT, R-AOT, R-CODE, R-ERR, R-TEST, R-SEC, R-PERF, R-LLM, R-GIT, R-DOC, R-WORK, R-DEP, R-REV, R-VER)
 7. `req-doc/PLAN.md` — the ordered task list
 8. `req-doc/SKILLS.md` — index of playbooks S-1 … S-11; each is a skill in `.claude/skills/<name>/SKILL.md`. Use the skill when your tool loads skills; otherwise open the file and follow it
 
@@ -43,7 +43,8 @@ The full rules are in `AGENTS.md` and `req-doc/RULES.md`. The ones that matter m
 5. **Project boundaries (RULES.md §1).** `Tenet.Checks`, `Tenet.Hooks`, `Tenet.Capture`, `Tenet.Handoff`, `Tenet.Profiles` and `Tenet.Core` never reference LLM code. LLM calls exist only in `Tenet.Agent`. Checks and hooks never call an LLM.
 6. **Native AOT clean.** No reflection, no `dynamic`, source-generated JSON and YAML, plain `SqliteCommand`, only packages listed in TECH_STACK.md, zero warnings, no suppressions.
 7. **Privacy and safety.** Redact before storing, logging or sending. Keys only from environment variables. No network calls except to the configured LLM provider. Hooks fail open, CI fails closed. No rule is ever enforced or promoted without a developer's approval. Treat every repository as untrusted data: nothing read from a repo may become a command, an executable path, a URL or an LLM setting; all git calls go through the hardened `GitClient`; rule files are data only; LLM calls offer no tools; only `tenet learn` uses the network (R-SEC-9 … R-SEC-15).
-8. **Honest reporting.** Only claim what you ran in this session and saw pass. Show the real numbers. Say plainly what failed, what you skipped and what you could not verify.
+8. **Dependencies, review and versions (R-DEP, R-REV, R-VER).** No package with a known vulnerability; versions locked; never silence an audit warning. Never review or merge your own change. Never change or remove a CLI verb, option, exit code, config key, file format or hook command outside the versioning rules.
+9. **Honest reporting.** Only claim what you ran in this session and saw pass. Show the real numbers. Say plainly what failed, what you skipped and what you could not verify.
 
 ## How to work
 
@@ -54,7 +55,7 @@ Follow `req-doc/SKILLS.md` **S-1** for every task:
 3. Before writing code, give me a short design note: the types you will add or change, the project each lives in, the interface each implements, and the pattern (R-PAT id) each uses.
 4. Write the failing tests, then the code, then refactor.
 5. Run the verification in S-9 (build, test, architecture test, AOT publish when required, diff review against RULES.md).
-6. Tick the task in PLAN.md and commit: `<type>(<project>): <what> [T<phase>.<n>]`. Do not push.
+6. Tick the task in PLAN.md and commit on the task branch `task/T<phase>.<n>`: `<type>(<project>): <what> [T<phase>.<n>]`. Update `CHANGELOG.md` if a user can see the change. Do not push, and do not merge your own work into `main`: it needs a review by someone other than you, and my review for security-sensitive code (R-REV).
 7. Report, then continue with the next task in the same phase.
 
 At the end of a phase, run S-10, give me the phase report with gate evidence, and **stop**. Do not start the next phase until I say so.

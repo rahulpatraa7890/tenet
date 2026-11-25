@@ -20,6 +20,8 @@ Run every step and read the output. Do not claim success from memory. Rule ids r
    - no commented-out code, dead code, or `TODO` without a task id;
    - no change outside the task.
 6. Documents are updated if behaviour changed (R-DOC-2).
+7. Dependencies (R-DEP): the build's package audit reports no known vulnerability; lock files are up to date and restore works in locked mode; any new package has its reason in `req-doc/TECH_STACK.md` and an entry in `THIRD-PARTY-NOTICES`. Never silence an audit warning.
+8. Public contract (R-VER): no CLI verb, option, exit code, config key, file format or hook command was changed or removed outside the versioning rules; `CHANGELOG.md` is updated if a user can see the change.
 
 If any step fails, fix it and start again from step 1.
 

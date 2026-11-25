@@ -26,7 +26,7 @@ Follow every step, in order. Do not skip a step because it looks obvious. All ru
 6. Write the smallest code that makes them pass.
 7. Refactor with tests green. Check SOLID: one reason to change per class; no new `switch` on a kind; dependencies injected through the constructor.
 8. Run the `tenet-verify` skill.
-9. Tick the task in `req-doc/PLAN.md` and commit: `<type>(<project>): <what> [T<phase>.<n>]`. Do not push.
+9. Tick the task in `req-doc/PLAN.md` and commit on the task branch `task/T<phase>.<n>`: `<type>(<project>): <what> [T<phase>.<n>]`. Update `CHANGELOG.md` in the same commit if a user can see the change (R-VER-6). Do not push, and do not merge your own work into `main`: ask for a review by someone other than the author, and by the owner for security-sensitive code (R-REV-1, R-REV-4).
 10. Report in this format, with the real numbers from this session:
 
     ```

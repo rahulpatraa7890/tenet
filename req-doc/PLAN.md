@@ -8,6 +8,8 @@ The ordered task list for building Tenet v1. Phases match REQUIREMENTS.md §6.
 2. Follow the skill for the kind of task (start with S-1, `tenet-implement-task`; SKILLS.md lists them all).
 3. A task is done only when its "Done when" holds **and** the Definition of Done in AGENTS.md holds. Where a task has no "Done when", it is done when the SPEC.md sections it names are implemented and their tests pass.
 4. Tick the box (`- [x]`) in the same commit as the task. Change nothing else in this file.
+   - From task T0.10 onward, each task is committed on its own branch `task/T<phase>.<n>` and reaches `main` only after review by someone other than its author (R-REV). Security-sensitive tasks need the owner's review (R-REV-4).
+   - A change a user can see also updates `CHANGELOG.md` in the same commit (R-VER-6).
 5. A phase is closed only when its **Gate** passes. Do not start the next phase before that; stop and report to the owner.
 6. If a task turns out to be wrong, too big, or blocked: stop and ask. Do not rewrite the plan yourself.
 
@@ -25,11 +27,15 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [ ] **T0.4** CI workflow: build and test on Windows, macOS and Linux; AOT publish for all eight RIDs (including the two musl ones) on matching runners. *Done when:* the workflow is green on an empty `tenet --version`.
 - [ ] **T0.5** Spike: Native AOT with Microsoft.Data.Sqlite (WAL, static linking or side-by-side library), YamlDotNet static context, System.Text.Json source generation, the Anthropic SDK and Microsoft.Extensions.AI, including an OpenAI-compatible base URL and a proxy. *Done when:* a published AOT binary does all of them with zero warnings; findings written.
 - [ ] **T0.6** Spike: start time of an AOT `tenet hook` that opens the database and exits. *Done when:* measured under 100 ms on the dev machine; number written.
-- [ ] **T0.7** Spike: call the pinned ast-grep binary as a process with several rules and files, read its JSON; run it on a text snippet; run the example rule from ARCHITECTURE.md §8 against a small TypeScript fixture; confirm Tenet can run it without any repository `sgconfig.yml`. *Done when:* the rule matches the bad file and not the good one; if it does not, the example and SPEC are corrected.
+- [ ] **T0.7** Spike: call the pinned ast-grep binary as a process with several rules and files, read its JSON; run it on a text snippet; run the example rule from ARCHITECTURE.md §8 against a small TypeScript fixture; confirm Tenet can run it without any repository `sgconfig.yml`. The binary is taken only from ast-grep's official release, at the version written to `tools/ast-grep/VERSION` (R-DEP-3). *Done when:* the rule matches the bad file and not the good one; if it does not, the example and SPEC are corrected.
 - [ ] **T0.8** Spike: confirm every **[verify]** item in SPEC.md against the official Claude Code and Cursor hook documentation **and real captured payloads**. Must cover: payload field names; the `timeout` field of a hook entry; where the model name is available (SessionStart, PostModelSwitch, transcript); the PreToolUse deny response; PostToolUse feedback; whether Cursor loads `.claude/settings.json` hooks; whether Cursor after-edit feedback and `stop` follow-up reach the model. *Done when:* findings and sample payloads (redacted) are saved, and SPEC.md §3–§4 and §7.9 are corrected where needed.
 - [ ] **T0.9** Spike: parse one real (redacted) Claude Code transcript; list its edits and the user's corrections by hand-check; note whether each AI message records its model. Save it as the first fixture. *Done when:* the fixture and a short format note are committed.
+- [ ] **T0.10** Dependency safety (R-DEP-1, R-DEP-2, R-DEP-4): turn on NuGet audit for direct and transitive packages (`NuGetAuditMode=all`) so a high or critical vulnerability fails the build; commit `packages.lock.json` for every project and restore in locked mode in CI; pin every GitHub Action in the workflows to a full commit hash and give each workflow the smallest permissions it needs. *Done when:* CI is green with locked restore and audit on, and a test branch that adds a package with a known vulnerability fails the build.
+- [ ] **T0.11** ast-grep checksum (R-DEP-3): commit the SHA-256 of each bundled ast-grep binary in `tools/ast-grep/CHECKSUMS` and check it in the build. *Done when:* the build fails when a binary's bytes are changed by hand.
+- [ ] **T0.12** Versioning base (R-VER-1, R-VER-6): one version property in `Directory.Build.props` that `tenet --version` prints; `CHANGELOG.md` with the standard headings and a first "Unreleased" section. *Done when:* a test proves `tenet --version` equals the build's version.
+- [ ] **T0.13** Review setup (R-REV): add a pull request template that lists the reviewer's checks (task "Done when", SPEC.md, RULES.md by id, build and tests run by the reviewer) and a `CODEOWNERS` file that names the owner for the security-sensitive paths in R-REV-4. *Done when:* both files are committed and this task itself went through a branch and a review.
 
-**Gate 0:** all spikes have a findings file; every [verify] mark in SPEC.md is resolved; the owner has decided the open items in REQUIREMENTS.md §7 that block Phase 1 (first check language; Cursor fallback; licence).
+**Gate 0:** all spikes have a findings file; every [verify] mark in SPEC.md is resolved; CI runs the dependency audit and locked restore; tasks from T0.10 on were reviewed before reaching `main`; the owner has decided the open items in REQUIREMENTS.md §7 that block Phase 1 (first check language; Cursor fallback; licence).
 
 ---
 
@@ -128,12 +134,12 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [ ] **T6.2** Windows code signing and macOS signing and notarization, for `tenet` **and** the bundled ast-grep binary.
 - [ ] **T6.3** SHA-256 checksum file published with every release; `THIRD-PARTY-NOTICES` (ast-grep and all NuGet packages); `LICENSE`; `SECURITY.md` with how to report a vulnerability.
 - [ ] **T6.4** winget manifest, Homebrew tap, npm wrapper with one package per platform in `optionalDependencies`.
-- [ ] **T6.5** User documentation: install, `tenet init`, daily use, rule modes, `doctor`, uninstall, exit codes, versioning policy.
+- [ ] **T6.5** User documentation: install, `tenet init`, daily use, rule modes, `doctor`, uninstall, exit codes, and the versioning policy (the public contract and the deprecation promise of R-VER-2 … R-VER-5).
 - [ ] **T6.6** `docs/PRIVACY.md`: one page on what leaves the machine (nothing, except the listed LLM inputs during `learn`), no telemetry, where data is stored.
 - [ ] **T6.7** CI recipes: GitHub Action, plus a generic recipe for GitLab, Azure DevOps and others using `tenet check --changed --ci`.
 - [ ] **T6.8** Clean-machine install test on Windows, macOS, glibc Linux and Alpine.
 
-**Gate 6:** a fresh machine with only Git installs Tenet from each channel, verifies the checksum, and passes `tenet init` + `tenet doctor` + one captured session + one check + `tenet uninstall`.
+**Gate 6:** the release build has no known vulnerability of any severity (R-DEP-1) and every dependency is in `THIRD-PARTY-NOTICES` (R-DEP-5); `CHANGELOG.md` has the entry for this version; a fresh machine with only Git installs Tenet from each channel, verifies the checksum, and passes `tenet init` + `tenet doctor` + one captured session + one check + `tenet uninstall`.
 
 ---
 

@@ -224,7 +224,7 @@ Added at the owner's request on 2026-11-25.
 
 | Id | Rule |
 |---|---|
-| R-REV-1 | Work is committed on a branch. It reaches `main` only after a review by someone other than its author: the owner, another developer, or a separate AI agent that starts with fresh context and did not write the change. |
+| R-REV-1 | From PLAN.md task T0.10 onward, each task is committed on its own branch `task/T<phase>.<n>`. It reaches `main` only after a review by someone other than its author: the owner, another developer, or a separate AI agent that starts with fresh context and did not write the change. |
 | R-REV-2 | The reviewer checks the change against the task's "Done when", SPEC.md and every section of this file, and cites rules by id. The reviewer runs the build and the tests; reading the diff is not enough. |
 | R-REV-3 | Every finding is either fixed or answered in writing. The author does not close a finding by deleting or weakening a test or a check (R-TEST-8). |
 | R-REV-4 | Changes to security-sensitive code need the **owner's** review, not only an agent's: `GitClient`, config loading, the rule file loader, hook adapters and anything `tenet init` writes, redaction, LLM request building, and release or CI workflows. |

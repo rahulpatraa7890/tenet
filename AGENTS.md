@@ -38,6 +38,9 @@ Breaking any of these makes the work unacceptable, whatever else it achieves. Fu
 12. **Nothing is enforced without a developer's approval.** No code path approves a rule or raises its mode by itself. Tenet may demote a rule; it never promotes one.
 12a. **A repository is untrusted data** (RULES.md R-SEC-9 … R-SEC-15). Nothing read from a repo is ever used as a command, path to execute, URL or LLM setting. All git calls go through the hardened `GitClient`. Rule files are data only. LLM calls offer no tools. Only `tenet learn` touches the network.
 13. **Zero warnings, all tests green before every commit.** Never use `--no-verify`. Never push, force-push or rewrite history unless the owner asks.
+13a. **Branch and review** (RULES.md R-REV). From task T0.10 on, commit each task on its own branch `task/T<phase>.<n>`. It reaches `main` only after review by someone other than its author. Never review or merge your own work. Security-sensitive code (R-REV-4) needs the owner's review.
+13b. **Safe dependencies** (RULES.md R-DEP). No package with a known vulnerability, versions locked, no new dependency without a written reason. Never silence a vulnerability warning.
+13c. **Keep the public contract** (RULES.md R-VER). Do not change or remove a CLI verb, option, exit code, config key, file format or hook command without following the versioning rules. Update `CHANGELOG.md` with every change a user can see.
 14. **Report honestly.** Say exactly what you ran and what it printed. If something failed, was skipped or was not verified, say so. Never claim "done" or "passing" without having run the commands in this session.
 15. **Do not guess.** If something is unclear, missing, or contradicts a rule, stop and ask (S-11).
 
@@ -45,7 +48,7 @@ Breaking any of these makes the work unacceptable, whatever else it achieves. Fu
 
 For every task, follow SKILLS.md **S-1**:
 
-1. Pick the task → 2. read its spec and rules → 3. name the types, projects and patterns → 4. failing test → 5. minimal code → 6. refactor → 7. verify (S-9) → 8. tick PLAN.md and commit → 9. report.
+1. Pick the task → 2. read its spec and rules → 3. name the types, projects and patterns → 4. failing test → 5. minimal code → 6. refactor → 7. verify (S-9) → 8. tick PLAN.md and commit on the task branch → 9. report and ask for review.
 
 One task per commit: `<type>(<project>): <what> [T<phase>.<n>]`.
 
@@ -60,7 +63,10 @@ A task is done only when **all** of these are true:
 - [ ] AOT publish is warning-free (when the task added a package, a serialised type or a project).
 - [ ] No rule in RULES.md is broken; no change outside the task.
 - [ ] Documents updated where behaviour changed; the task is ticked in PLAN.md.
-- [ ] Committed with the task id.
+- [ ] No known vulnerability reported by the package audit; lock files up to date.
+- [ ] `CHANGELOG.md` updated if a user can see the change.
+- [ ] Committed with the task id, on the task branch.
+- [ ] Reviewed by someone other than the author before it reaches `main`.
 
 ## 5. Commands
 
@@ -77,6 +83,8 @@ dotnet publish src/Tenet.Cli -c Release -r <rid> /p:PublishAot=true   # zero war
 - Two documents conflict, or a document is wrong or silent on something you need.
 - A rule makes the task impossible, or a library turns out not to be AOT-safe.
 - You would need a new package, pattern, CLI verb, config key, table or LLM input.
+- A package has a known vulnerability with no fixed version, or a change would break the public contract (R-VER-2).
+- The task touches security-sensitive code (R-REV-4): the owner must review it.
 - The task needs something that is v2.
 - A phase gate is reached (S-10). Never start the next phase on your own.
 - Anything destructive or outward-facing: deleting files you did not create, changing git history, pushing, publishing a release.
