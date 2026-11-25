@@ -26,4 +26,13 @@ public enum ErrorCode
 
     /// <summary>The database was written by a newer Tenet; it is left unchanged (R-VER-5).</summary>
     DatabaseNewerThanTenet,
+
+    /// <summary>A hook call named a tool that has no hook adapter.</summary>
+    HookToolUnknown,
+
+    /// <summary>A hook call named an event its tool's adapter does not handle.</summary>
+    HookEventUnknown,
+
+    /// <summary>A hook payload could not be read: not JSON, or a required field missing (SPEC.md §3.2).</summary>
+    HookPayloadInvalid,
 }
