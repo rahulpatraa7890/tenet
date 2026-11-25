@@ -1,0 +1,15 @@
+# Build output
+bin/
+obj/
+artifacts/
+publish/
+*.user
+*.suo
+.vs/
+.idea/
+TestResults/
+
+# Tenet local state (R-GIT-3)
+.tenet/tenet.db*
+.tenet/logs/
+HANDOFF.md

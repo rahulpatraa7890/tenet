@@ -19,7 +19,7 @@ Task ids (`T2.4`) are used in commit messages and in `TODO` comments.
 
 Goal: scaffold the solution and remove the biggest technical risks before real code is written. Spike code lives in `spikes/` and is thrown away; findings are written to `docs/spikes/<topic>.md`.
 
-- [ ] **T0.1** Create the git repo, `.gitignore`, `.editorconfig`, `Tenet.slnx`, `Directory.Build.props` (net10.0, C# 14, nullable, warnings as errors, `IsAotCompatible`), `Directory.Packages.props`. *Done when:* `dotnet build` passes with zero warnings on an empty solution.
+- [x] **T0.1** Create the git repo, `.gitignore`, `.editorconfig`, `Tenet.slnx`, `Directory.Build.props` (net10.0, C# 14, nullable, warnings as errors, `IsAotCompatible`), `Directory.Packages.props`. *Done when:* `dotnet build` passes with zero warnings on an empty solution.
 - [ ] **T0.2** Create the eight v1 `src/` projects (all in ARCHITECTURE.md §7 except `Tenet.Mcp`, which is v2) and the four test projects, with only the references allowed by R-ARCH-1. *Done when:* the solution builds with zero warnings and contains no sample or placeholder classes.
 - [ ] **T0.3** Write the architecture test (R-ARCH-8) that reads every `.csproj` and enforces R-ARCH-1 and R-ARCH-2. *Done when:* the test passes, and fails when a forbidden reference is added by hand.
 - [ ] **T0.4** CI workflow: build and test on Windows, macOS and Linux; AOT publish for all eight RIDs (including the two musl ones) on matching runners. *Done when:* the workflow is green on an empty `tenet --version`.
