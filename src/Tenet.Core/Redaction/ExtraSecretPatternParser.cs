@@ -35,10 +35,10 @@ internal static class ExtraSecretPatternParser
 
     private static Regex? TryCompile(string pattern, out string reason)
     {
+        Regex regex;
         try
         {
-            reason = string.Empty;
-            return new Regex(pattern, Options);
+            regex = new Regex(pattern, Options);
         }
         catch (RegexParseException ex)
         {
@@ -47,8 +47,18 @@ internal static class ExtraSecretPatternParser
         }
         catch (NotSupportedException)
         {
-            reason = "it needs backtracking, such as a back-reference or a lookaround";
+            reason = "the linear-time engine cannot run it: it uses a back-reference, lookaround, atomic group or " +
+                "conditional, or it is too large";
             return null;
         }
+
+        if (regex.IsMatch(string.Empty))
+        {
+            reason = "it matches empty text";
+            return null;
+        }
+
+        reason = string.Empty;
+        return regex;
     }
 }

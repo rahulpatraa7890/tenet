@@ -1,5 +1,6 @@
 using Tenet.Core.Redaction;
 using Tenet.Core.Results;
+using static Tenet.Core.Tests.Redaction.FakeSecret;
 
 namespace Tenet.Core.Tests.Redaction;
 
@@ -210,12 +211,13 @@ public sealed class RedactorTests
     [Fact]
     public void FR15_EnvFileValue_IsRedacted()
     {
+        // Owner decision (b), 2026-11-25: only keys that name a secret are redacted.
         var value = "db" + Filler(8) + ".internal";
 
-        var result = redactor.Redact($"DATABASE_HOST={value}\nexport REGION=eu-west-1\n").Value;
+        var result = redactor.Redact($"DB_PASS={value}\nexport GITHUB_TOKEN={value}\nREGION=eu-west-1\n").Value;
 
         Assert.Equal(
-            $"DATABASE_HOST=[REDACTED:{RedactionKind.EnvValue}]\nexport REGION=[REDACTED:{RedactionKind.EnvValue}]\n",
+            $"DB_PASS=[REDACTED:{RedactionKind.EnvValue}]\nexport GITHUB_TOKEN=[REDACTED:{RedactionKind.EnvValue}]\nREGION=eu-west-1\n",
             result);
     }
 
@@ -284,19 +286,49 @@ public sealed class RedactorTests
         AssertKept("public int Add(int a, int b) => a + b;");
     }
 
-    private static string Filler(int length)
+    // A pattern that matches empty text would put a marker between every character.
+    [Theory]
+    [InlineData("")]
+    [InlineData("^")]
+    [InlineData("a*")]
+    public void FR15_ExtraPatternMatchingEmptyText_IsAConfigError(string pattern)
     {
-        const string Alphabet = "Ab3dE5gH7jK9mN1pQ";
-        return string.Create(length, Alphabet, static (span, alphabet) =>
-        {
-            for (var i = 0; i < span.Length; i++)
-            {
-                span[i] = alphabet[i % alphabet.Length];
-            }
-        });
+        var result = Redactor.Create([pattern]);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCode.ConfigInvalid, result.Error.Code);
+        Assert.Contains("empty", result.Error.Message, StringComparison.Ordinal);
     }
 
-    private static string Dashes(string label) => "-----" + label + "-----";
+    [Fact]
+    public void FR15_ExtraPatternWithOnlyEmptyMatches_RedactsNothing()
+    {
+        var extra = Redactor.Create([@"\b"]).Value;
+
+        const string Text = "plain words here";
+        Assert.Equal(Text, extra.Redact(Text).Value);
+    }
+
+    [Fact]
+    public void FR15_ExtraPattern_DoesNotRewriteAMarker()
+    {
+        var extra = Redactor.Create(["REDACTED", "github-token"]).Value;
+        var token = "ghp_" + Filler(36);
+
+        var result = extra.Redact($"use {token} now").Value;
+
+        Assert.Equal($"use [REDACTED:{RedactionKind.GitHubToken}] now", result);
+    }
+
+    [Fact]
+    public void FR15_ExtraPatternTooLargeForTheEngine_IsAConfigError_WithAnAccurateReason()
+    {
+        var result = Redactor.Create(["(a{1000}){1000}"]);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCode.ConfigInvalid, result.Error.Code);
+        Assert.Contains("too large", result.Error.Message, StringComparison.Ordinal);
+    }
 
     private void AssertRedacted(string text, string secret, string kind)
     {

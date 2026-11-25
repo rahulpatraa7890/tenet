@@ -35,15 +35,22 @@ public sealed class Redactor : IRedactor
 
         foreach (var pattern in patterns)
         {
-            var marker = $"[REDACTED:{pattern.Kind}]";
-            text = pattern.Regex.Replace(text, match => Replace(match, marker));
+            var marker = RedactionMarker.For(pattern.Kind);
+            var markers = RedactionMarker.Find(text);
+            text = pattern.Regex.Replace(text, match => Replace(match, marker, markers));
         }
 
         return new Redacted<string>(text);
     }
 
-    private static string Replace(Match match, string marker)
+    private static string Replace(Match match, string marker, IReadOnlyList<(int Start, int Length)> markers)
     {
+        // An empty match hides nothing, and a match inside an earlier marker would only mangle that marker.
+        if (match.Length == 0 || RedactionMarker.IsInside(markers, match.Index, match.Length))
+        {
+            return match.Value;
+        }
+
         var secret = match.Groups[SecretPattern.SecretGroup];
         if (!secret.Success)
         {

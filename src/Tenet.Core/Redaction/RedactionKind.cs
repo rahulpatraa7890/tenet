@@ -27,6 +27,9 @@ public static class RedactionKind
     /// <summary>The token of an HTTP bearer credential.</summary>
     public const string BearerToken = "bearer-token";
 
+    /// <summary>The credential in an <c>Authorization</c> or API-key HTTP header.</summary>
+    public const string AuthHeader = "auth-header";
+
     /// <summary>A JSON Web Token.</summary>
     public const string Jwt = "jwt";
 
