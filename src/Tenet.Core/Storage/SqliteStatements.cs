@@ -24,7 +24,44 @@ internal static class SqliteStatements
         string sql,
         IReadOnlyList<(string Name, object? Value)> parameters,
         CancellationToken cancellationToken) =>
-        BusyAsFailureAsync(() => InsertInTransactionAsync(connections, sql, parameters, cancellationToken));
+        InTransactionAsync(
+            connections,
+            async transaction =>
+            {
+                var stored = await ExecuteAsync(transaction, sql, parameters, cancellationToken).ConfigureAwait(false) > 0;
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                return Result<bool>.Success(stored);
+            },
+            cancellationToken);
+
+    /// <summary>
+    /// Runs <paramref name="work"/> in one short transaction started with <c>BEGIN IMMEDIATE</c>, so the write lock is
+    /// taken before its first statement and no other writer can make its view stale part-way (R-PERF-5, SPEC.md
+    /// §5.7). <paramref name="work"/> commits; anything it does not commit is rolled back. A database still locked by
+    /// another process after the busy timeout is the expected failure <see cref="ErrorCode.DatabaseBusy"/> (SPEC.md §6).
+    /// </summary>
+    public static Task<Result<T>> InTransactionAsync<T>(
+        ISqliteConnectionFactory connections,
+        Func<SqliteTransaction, Task<Result<T>>> work,
+        CancellationToken cancellationToken) =>
+        BusyAsFailureAsync(async () =>
+        {
+            await using var connection = await connections.OpenAsync(cancellationToken).ConfigureAwait(false);
+            await using var transaction = connection.BeginTransaction(deferred: false);
+            return await work(transaction).ConfigureAwait(false);
+        });
+
+    /// <summary>Runs one statement inside <paramref name="transaction"/> and returns the number of rows it changed.</summary>
+    public static async Task<int> ExecuteAsync(
+        SqliteTransaction transaction,
+        string sql,
+        IReadOnlyList<(string Name, object? Value)> parameters,
+        CancellationToken cancellationToken)
+    {
+        await using var command = Command(transaction.Connection!, sql, parameters);
+        command.Transaction = transaction;
+        return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
 
     // Covers the whole call, including opening the connection: its journal_mode pragma can find the database locked.
     private static async Task<Result<T>> BusyAsFailureAsync<T>(Func<Task<Result<T>>> run)
@@ -37,22 +74,6 @@ internal static class SqliteStatements
         {
             return Result<T>.Failure(Busy);
         }
-    }
-
-    private static async Task<Result<bool>> InsertInTransactionAsync(
-        ISqliteConnectionFactory connections,
-        string sql,
-        IReadOnlyList<(string Name, object? Value)> parameters,
-        CancellationToken cancellationToken)
-    {
-        await using var connection = await connections.OpenAsync(cancellationToken).ConfigureAwait(false);
-        await using var transaction = connection.BeginTransaction(deferred: false);
-        await using var command = Command(connection, sql, parameters);
-        command.Transaction = transaction;
-
-        var stored = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is not null;
-        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return Result<bool>.Success(stored);
     }
 
     /// <summary>Runs a query that finds at most one row; null when it finds none.</summary>

@@ -11,7 +11,8 @@ namespace Tenet.Core.Tests.Storage;
 /// </summary>
 public sealed class StoreInputRedactionTests
 {
-    private static readonly Type[] InputRecords = [typeof(NewSession), typeof(NewEvent), typeof(NewAiEdit), typeof(NewCommit)];
+    private static readonly Type[] InputRecords =
+        [typeof(NewSession), typeof(NewEvent), typeof(NewAiEdit), typeof(NewCommit), typeof(CaptureBatch)];
 
     // SPEC.md §6 (IRedactor row): commit sha, patch id, session id and content hashes, plus the transcript path, which
     // tenet sync reopens (owner decision); all checked by format.
@@ -24,6 +25,7 @@ public sealed class StoreInputRedactionTests
         "NewAiEdit.BeforeHash",
         "NewCommit.Sha",
         "NewCommit.PatchId",
+        "CaptureBatch.SessionId",
     ];
 
     [Fact]
@@ -35,9 +37,10 @@ public sealed class StoreInputRedactionTests
             .. typeof(NewEvent).GetProperties(),
             .. typeof(NewAiEdit).GetProperties(),
             .. typeof(NewCommit).GetProperties(),
+            .. typeof(CaptureBatch).GetProperties(),
         ];
 
-        Assert.Equal(27, properties.Length);
+        Assert.Equal(32, properties.Length);
         Assert.Equal(
             PlainKeys.Order(StringComparer.Ordinal),
             properties
@@ -57,13 +60,14 @@ public sealed class StoreInputRedactionTests
             .. typeof(IEventStore).GetMethods(),
             .. typeof(IAiEditStore).GetMethods(),
             .. typeof(ICommitStore).GetMethods(),
+            .. typeof(ICaptureBatchStore).GetMethods(),
         ];
         var writes = methods
             .Where(method => !method.Name.StartsWith("Get", StringComparison.Ordinal)
                 && !method.Name.StartsWith("List", StringComparison.Ordinal))
             .ToList();
 
-        Assert.Equal(4, writes.Count);
+        Assert.Equal(5, writes.Count);
         Assert.All(
             writes.SelectMany(method => method.GetParameters()),
             parameter => Assert.True(

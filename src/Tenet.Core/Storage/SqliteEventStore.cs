@@ -7,8 +7,9 @@ namespace Tenet.Core.Storage;
 /// <summary>The <c>events</c> table behind <see cref="IEventStore"/> (R-PAT-4).</summary>
 public sealed class SqliteEventStore : IEventStore
 {
-    // The unique key (session_id, line_offset, seq) makes a re-read line a no-op (SPEC.md §7.1 step 4).
-    private const string Insert =
+    // The unique key (session_id, line_offset, seq) makes a re-read line a no-op (SPEC.md §7.1 step 4). Also used by
+    // SqliteCaptureBatchStore, so the events table is written by one statement.
+    internal const string Insert =
         """
         INSERT INTO events (session_id, line_offset, seq, ts, kind, file, payload_json)
         VALUES ($session_id, $line_offset, $seq, $ts, $kind, $file, $payload_json)
@@ -40,20 +41,20 @@ public sealed class SqliteEventStore : IEventStore
             return Task.FromResult(Result<bool>.Failure(invalid));
         }
 
-        return SqliteStatements.InsertAsync(
-            connections,
-            Insert,
-            [
-                ("$session_id", newEvent.SessionId),
-                ("$line_offset", newEvent.LineOffset),
-                ("$seq", newEvent.Seq),
-                ("$ts", StoredTime.ToText(newEvent.Timestamp)),
-                ("$kind", ColumnValues.EventKind.ToText(newEvent.Kind)),
-                ("$file", newEvent.File?.Value),
-                ("$payload_json", newEvent.PayloadJson.Value),
-            ],
-            cancellationToken);
+        return SqliteStatements.InsertAsync(connections, Insert, Parameters(newEvent), cancellationToken);
     }
+
+    /// <summary>The parameters of <see cref="Insert"/> for <paramref name="newEvent"/>.</summary>
+    internal static (string Name, object? Value)[] Parameters(NewEvent newEvent) =>
+    [
+        ("$session_id", newEvent.SessionId),
+        ("$line_offset", newEvent.LineOffset),
+        ("$seq", newEvent.Seq),
+        ("$ts", StoredTime.ToText(newEvent.Timestamp)),
+        ("$kind", ColumnValues.EventKind.ToText(newEvent.Kind)),
+        ("$file", newEvent.File?.Value),
+        ("$payload_json", newEvent.PayloadJson.Value),
+    ];
 
     /// <inheritdoc />
     public Task<Result<IReadOnlyList<Event>>> ListBySessionAsync(string sessionId, CancellationToken cancellationToken)
