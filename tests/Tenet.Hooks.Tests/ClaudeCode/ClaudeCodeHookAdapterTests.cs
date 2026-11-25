@@ -1,0 +1,334 @@
+using System.Text;
+using Tenet.Core.Domain;
+using Tenet.Core.Hooks;
+using Tenet.Core.Results;
+using Tenet.Hooks.ClaudeCode;
+
+namespace Tenet.Hooks.Tests.ClaudeCode;
+
+/// <summary>
+/// The Claude Code adapter against the real redacted payloads of spike T0.8 (<c>tests/fixtures/claude-code-hooks/</c>)
+/// and hand-written ones (SPEC.md §3.2, §7.1 step 1).
+/// </summary>
+public sealed class ClaudeCodeHookAdapterTests
+{
+    private const string FixtureSessionId = "<UUID>";
+    private const string FixtureTranscript =
+        @"C:\Users\<USER>\.claude\projects\C--Users-<USER>-AppData-Local-Temp-claude-<HASH>-<UUID>-scratchpad-cc-capture-proj\<UUID>.jsonl";
+
+    // The process's own folder; the adapter must use the payload's cwd instead.
+    private const string ProcessFolder = "/not/the/session/folder";
+
+    /// <summary>Payloads that are not usable: not JSON, not an object, or without a required field of the right kind.</summary>
+    public static TheoryData<string> UnusablePayloads =>
+    [
+        "",
+        "   ",
+        "not json",
+        "{\"session_id\":\"s-1\",",
+        "[]",
+        "null",
+        "42",
+        "\"text\"",
+        "{}",
+        """{"transcript_path":"/work/t.jsonl","cwd":{cwd}}""",
+        """{"session_id":"s-1","transcript_path":"/work/t.jsonl"}""",
+        """{"session_id":"","transcript_path":"/work/t.jsonl","cwd":{cwd}}""",
+        """{"session_id":"s-1","transcript_path":"/work/t.jsonl","cwd":"  "}""",
+        """{"session_id":7,"transcript_path":"/work/t.jsonl","cwd":{cwd}}""",
+        """{"session_id":"s-1","transcript_path":"/work/t.jsonl","cwd":null}""",
+        """{"session_id":"s-1","transcript_path":"/work/t.jsonl","cwd":{"path":{cwd}}}""",
+        """{"session_id":"s-1","transcript_path":"/work/t.jsonl","cwd":{cwd},"x":""" + Nested(100) + "}",
+    ];
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Theory]
+    [InlineData("SessionStart.json", "session-start", HookEvent.SessionStart)]
+    [InlineData("PostToolUse.json", "post-tool-use", HookEvent.PostToolUse)]
+    [InlineData("Stop.json", "stop", HookEvent.Stop)]
+    public async Task FR01_RealPayload_YieldsSessionTranscriptAndCwd(string fixture, string hookEvent, HookEvent expected)
+    {
+        using var payload = ClaudeCodePayloads.Fixture(fixture);
+
+        var result = await ReadAsync(hookEvent, payload);
+
+        Assert.Equal(
+            new AgentHookRequest(expected, ClaudeCodeHookFixtures.Cwd, AiTool.ClaudeCode, FixtureSessionId, FixtureTranscript, Model: null),
+            Assert.IsType<AgentHookRequest>(result.Value));
+    }
+
+    [Fact]
+    public async Task SessionStart_WithAModel_YieldsTheModel()
+    {
+        using var payload = WithFields("\"source\":\"startup\",\"model\":\"claude-opus-5-5\"");
+
+        var request = await ReadRequestAsync("session-start", payload);
+
+        Assert.Equal("claude-opus-5-5", request.Model);
+    }
+
+    // T0.8: the live SessionStart payload had no model; it is only sometimes present.
+    [Fact]
+    public async Task SessionStart_WithoutAModel_HasNoModel()
+    {
+        using var payload = ClaudeCodePayloads.Fixture("SessionStart.json");
+
+        var request = await ReadRequestAsync("session-start", payload);
+
+        Assert.Null(request.Model);
+    }
+
+    // Written from the hooks reference: PostModelSwitch has from_model and to_model (live capture in T1.13).
+    [Fact]
+    public async Task ModelSwitch_YieldsTheModelSwitchedTo()
+    {
+        using var payload = WithFields("\"from_model\":\"claude-haiku-5-5\",\"to_model\":\"claude-opus-5-5\"");
+
+        var request = await ReadRequestAsync("model-switch", payload);
+
+        Assert.Equal(HookEvent.ModelSwitch, request.Event);
+        Assert.Equal("claude-opus-5-5", request.Model);
+    }
+
+    // The model is read only where the hooks reference puts it; another event's model field is not trusted as one.
+    [Theory]
+    [InlineData("post-tool-use", "\"model\":\"claude-opus-5-5\"")]
+    [InlineData("stop", "\"model\":\"claude-opus-5-5\",\"to_model\":\"claude-opus-5-5\"")]
+    [InlineData("session-start", "\"to_model\":\"claude-opus-5-5\"")]
+    [InlineData("model-switch", "\"model\":\"claude-opus-5-5\"")]
+    public async Task ModelField_OfAnotherEvent_IsNotRead(string hookEvent, string fields)
+    {
+        using var payload = WithFields(fields);
+
+        var request = await ReadRequestAsync(hookEvent, payload);
+
+        Assert.Null(request.Model);
+    }
+
+    // Unknown fields are ignored (new ones appear between versions), and so is a model field of an unexpected kind.
+    [Theory]
+    [InlineData("\"model\":{\"id\":\"claude-opus-5-5\"}")]
+    [InlineData("\"model\":42")]
+    [InlineData("\"model\":null")]
+    [InlineData("\"model\":\"\"")]
+    [InlineData("\"model\":\"   \"")]
+    public async Task SessionStart_ModelOfAnUnexpectedKind_IsIgnored(string fields)
+    {
+        using var payload = WithFields(fields);
+
+        var request = await ReadRequestAsync("session-start", payload);
+
+        Assert.Null(request.Model);
+    }
+
+    [Fact]
+    public async Task FR03_UnknownFields_AreIgnored()
+    {
+        using var plain = ClaudeCodePayloads.Minimal();
+        using var extended = WithFields("\"future_field\":{\"a\":[1,2,3]},\"another\":true,\"effort\":{\"level\":\"high\"}");
+
+        Assert.Equal(await ReadRequestAsync("stop", plain), await ReadRequestAsync("stop", extended));
+    }
+
+    // SPEC.md §7.1 step 3: a missing transcript is normal; the rest of the hook (checks) still runs.
+    [Theory]
+    [InlineData("""{"session_id":"s-1","cwd":{cwd}}""")]
+    [InlineData("""{"session_id":"s-1","transcript_path":null,"cwd":{cwd}}""")]
+    [InlineData("""{"session_id":"s-1","transcript_path":"","cwd":{cwd}}""")]
+    [InlineData("""{"session_id":"s-1","transcript_path":5,"cwd":{cwd}}""")]
+    public async Task PayloadWithoutATranscriptPath_IsRead_WithNoTranscript(string json)
+    {
+        using var payload = ClaudeCodePayloads.FromText(ClaudeCodePayloads.WithCwd(json));
+
+        var request = await ReadRequestAsync("post-tool-use", payload);
+
+        Assert.Equal(new AgentHookRequest(HookEvent.PostToolUse, ClaudeCodePayloads.Cwd, AiTool.ClaudeCode, "s-1", null, null), request);
+    }
+
+    [Fact]
+    public async Task Request_UsesThePayloadsCwd_NotTheProcessFolder()
+    {
+        using var payload = ClaudeCodePayloads.Minimal();
+
+        var request = await ReadRequestAsync("stop", payload);
+
+        Assert.Equal(ClaudeCodePayloads.Cwd, request.WorkingDirectory);
+    }
+
+    [Theory]
+    [MemberData(nameof(UnusablePayloads))]
+    public async Task UnusablePayload_IsAnExpectedFailure(string json)
+    {
+        using var payload = ClaudeCodePayloads.FromText(ClaudeCodePayloads.WithCwd(json));
+
+        var result = await ReadAsync("stop", payload);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCode.HookPayloadInvalid, result.Error.Code);
+    }
+
+    // A string that cannot be decoded (invalid UTF-8, or a lone surrogate escape) is an unusable payload, not a crash.
+    [Theory]
+    [InlineData(new byte[] { 0xFF, 0xFE })]
+    [InlineData(new byte[] { 0xC3 })]
+    public async Task SessionIdWithInvalidUtf8_IsAnExpectedFailure(byte[] badBytes)
+    {
+        byte[] json = [.. "{\"session_id\":\"a"u8, .. badBytes, .. "\",\"cwd\":"u8, .. Encoding.UTF8.GetBytes(ClaudeCodeHookFixtures.JsonString(ClaudeCodePayloads.Cwd)), .. "}"u8];
+        using var payload = new MemoryStream(json);
+
+        var result = await ReadAsync("stop", payload);
+
+        Assert.Equal(ErrorCode.HookPayloadInvalid, result.Error.Code);
+    }
+
+    [Fact]
+    public async Task SessionIdWithALoneSurrogate_IsAnExpectedFailure()
+    {
+        using var payload = ClaudeCodePayloads.FromText(ClaudeCodePayloads.WithCwd("""{"session_id":"a\ud800b","cwd":{cwd}}"""));
+
+        var result = await ReadAsync("stop", payload);
+
+        Assert.Equal(ErrorCode.HookPayloadInvalid, result.Error.Code);
+    }
+
+    // R-ERR-5: the error message is shown on stderr, so it never repeats payload text, which may hold a secret.
+    [Theory]
+    [InlineData("""{"session_id":"SECRET-MARKER","transcript_path":"/work/t.jsonl"}""")]
+    [InlineData("""{"session_id":"s-1","cwd":"SECRET-MARKER""")]
+    [InlineData("SECRET-MARKER")]
+    public async Task UnusablePayload_ErrorMessage_NeverRepeatsThePayload(string json)
+    {
+        using var payload = ClaudeCodePayloads.FromText(ClaudeCodePayloads.WithCwd(json));
+
+        var result = await ReadAsync("stop", payload);
+
+        Assert.DoesNotContain("SECRET-MARKER", result.Error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain('\n', result.Error.Message);
+    }
+
+    // Owner decision (T1.11 review): the repository is found from cwd, so a cwd that is not a fully qualified path would
+    // be resolved against Tenet's own folder; such a payload is invalid and the hook fails open.
+    [Theory]
+    [InlineData("work/demo")]
+    [InlineData(".")]
+    [InlineData("..")]
+    [InlineData("~/demo")]
+    [InlineData(@"\work\demo")]
+    [InlineData("C:work")]
+    public async Task CwdThatIsNotAFullyQualifiedPath_IsAnExpectedFailure(string cwd)
+    {
+        var json = ClaudeCodePayloads.MinimalTemplate.Replace(
+            ClaudeCodePayloads.CwdPlaceholder, ClaudeCodeHookFixtures.JsonString(cwd), StringComparison.Ordinal);
+        using var payload = ClaudeCodePayloads.FromText(json);
+
+        var result = await ReadAsync("stop", payload);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCode.HookPayloadInvalid, result.Error.Code);
+    }
+
+    // Some shells write a UTF-8 byte order mark first when they pipe text to a program (Windows PowerShell 5.1 does).
+    [Fact]
+    public async Task PayloadWithAUtf8ByteOrderMark_IsRead()
+    {
+        byte[] json = [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(ClaudeCodePayloads.MinimalJson)];
+        using var payload = new MemoryStream(json);
+
+        var request = await ReadRequestAsync("stop", payload);
+
+        Assert.Equal("s-1", request.SessionId);
+    }
+
+    // Owner decision (SPEC.md §3.3): hook stdin is capped at 64 MiB.
+    [Fact]
+    public void PayloadCap_Is64MiB() => Assert.Equal(64 * 1024 * 1024, ClaudeCodeHookAdapter.MaxPayloadBytes);
+
+    [Fact]
+    public async Task PayloadOfExactlyTheCap_IsRead()
+    {
+        var json = ClaudeCodePayloads.MinimalJson;
+        using var payload = ClaudeCodePayloads.FromText(json + new string(' ', 100));
+        var adapter = new ClaudeCodeHookAdapter(maxPayloadBytes: Encoding.UTF8.GetByteCount(json) + 100);
+
+        var result = await adapter.ReadRequestAsync("stop", payload, ProcessFolder, Token);
+
+        Assert.True(result.IsSuccess);
+    }
+
+    [Fact]
+    public async Task PayloadOverTheCap_IsAnExpectedFailure_ReadOnlyUpToTheCap()
+    {
+        var json = ClaudeCodePayloads.MinimalJson;
+        var cap = Encoding.UTF8.GetByteCount(json) + 100;
+        using var payload = new CountingStream(Encoding.UTF8.GetBytes(json + new string(' ', 10_000)));
+        var adapter = new ClaudeCodeHookAdapter(maxPayloadBytes: cap);
+
+        var result = await adapter.ReadRequestAsync("stop", payload, ProcessFolder, Token);
+
+        Assert.Equal(ErrorCode.HookPayloadInvalid, result.Error.Code);
+        Assert.Contains("larger than", result.Error.Message, StringComparison.Ordinal);
+        // The read stops soon after the cap instead of taking in the whole (possibly endless) stream.
+        Assert.True(payload.BytesRead <= cap + 1, $"read {payload.BytesRead} bytes with a cap of {cap}");
+    }
+
+    [Fact]
+    public async Task ReadingThePayload_StopsWhenCancelled()
+    {
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        using var payload = ClaudeCodePayloads.Minimal();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => new ClaudeCodeHookAdapter().ReadRequestAsync("stop", payload, ProcessFolder, cancelled.Token));
+    }
+
+    // SPEC.md §4.2: only PostToolUse reports violations to the model (exit 2). Exit 2 at SessionStart, a model switch or
+    // Stop would block Claude Code (at Stop it keeps the model working), so these events never use it.
+    [Theory]
+    [InlineData("post-tool-use", 2)]
+    [InlineData("session-start", 0)]
+    [InlineData("model-switch", 0)]
+    [InlineData("stop", 0)]
+    public async Task Violations_UseExit2_OnlyAtPostToolUse(string hookEvent, int expectedExitCode)
+    {
+        using var payload = ClaudeCodePayloads.Minimal();
+        var adapter = new ClaudeCodeHookAdapter();
+        var request = (await adapter.ReadRequestAsync(hookEvent, payload, ProcessFolder, Token)).Value;
+
+        var output = adapter.WriteResponse(request, HookResponse.Violations("tenet: 1 rule broken\n", hasBlockModeViolation: true));
+
+        Assert.Equal(expectedExitCode, output.ExitCode);
+    }
+
+    private static Stream WithFields(string fields) =>
+        ClaudeCodePayloads.FromText(ClaudeCodePayloads.MinimalJson[..^1] + "," + fields + "}");
+
+    private static string Nested(int depth) => new StringBuilder().Insert(0, "[", depth).Insert(depth, "]", depth).ToString();
+
+    private static Task<Result<HookRequest>> ReadAsync(string hookEvent, Stream payload) =>
+        new ClaudeCodeHookAdapter().ReadRequestAsync(hookEvent, payload, ProcessFolder, Token);
+
+    private static async Task<AgentHookRequest> ReadRequestAsync(string hookEvent, Stream payload)
+    {
+        var result = await ReadAsync(hookEvent, payload);
+        Assert.True(result.IsSuccess, result.IsSuccess ? "" : result.Error.Message);
+        return Assert.IsType<AgentHookRequest>(result.Value);
+    }
+
+    /// <summary>A stream that counts the bytes it hands out (MemoryStream's async reads go through these two).</summary>
+    private sealed class CountingStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public long BytesRead { get; private set; }
+
+        public override int Read(byte[] buffer, int offset, int count) => Count(base.Read(buffer, offset, count));
+
+        public override int Read(Span<byte> buffer) => Count(base.Read(buffer));
+
+        private int Count(int read)
+        {
+            BytesRead += read;
+            return read;
+        }
+    }
+}

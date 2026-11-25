@@ -32,4 +32,13 @@ public enum ErrorCode
 
     /// <summary>A key or hash (commit sha, patch id, session id, content hash) is not in its expected format (SPEC.md §6).</summary>
     KeyFormatInvalid,
+
+    /// <summary>A hook call named a tool that has no hook adapter.</summary>
+    HookToolUnknown,
+
+    /// <summary>A hook call named an event its tool's adapter does not handle.</summary>
+    HookEventUnknown,
+
+    /// <summary>A hook payload could not be read: not JSON, or a required field missing (SPEC.md §3.2).</summary>
+    HookPayloadInvalid,
 }

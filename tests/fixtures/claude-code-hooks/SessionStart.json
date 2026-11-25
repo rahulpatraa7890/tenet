@@ -1,0 +1,7 @@
+{
+  "session_id": "<UUID>",
+  "transcript_path": "C:\\Users\\<USER>\\.claude\\projects\\C--Users-<USER>-AppData-Local-Temp-claude-<HASH>-<UUID>-scratchpad-cc-capture-proj\\<UUID>.jsonl",
+  "cwd": "C:\\Users\\<USER>\\AppData\\Local\\Temp\\claude\\<HASH>\\<UUID>\\scratchpad\\cc-capture\\proj",
+  "hook_event_name": "SessionStart",
+  "source": "startup"
+}

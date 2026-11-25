@@ -8,4 +8,9 @@
     <ProjectReference Include="../../src/Tenet.Handoff/Tenet.Handoff.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The stdin payload cap is tested directly, with a small cap. -->
+    <InternalsVisibleTo Include="Tenet.Hooks.Tests" />
+  </ItemGroup>
+
 </Project>
