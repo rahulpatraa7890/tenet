@@ -1,0 +1,72 @@
+using Microsoft.Data.Sqlite;
+using Tenet.Core.Domain;
+using Tenet.Core.Results;
+
+namespace Tenet.Core.Storage;
+
+/// <summary>The <c>sessions</c> table behind <see cref="ISessionStore"/> (R-PAT-4).</summary>
+public sealed class SqliteSessionStore : ISessionStore
+{
+    private const string Insert =
+        """
+        INSERT INTO sessions (id, tool, model, transcript_path, started_at)
+        VALUES ($id, $tool, $model, $transcript_path, $started_at)
+        ON CONFLICT DO NOTHING
+        RETURNING 1;
+        """;
+
+    private const string SelectById =
+        """
+        SELECT id, tool, model, transcript_path, read_offset, started_at, ended_at, status
+        FROM sessions WHERE id = $id;
+        """;
+
+    private readonly ISqliteConnectionFactory connections;
+
+    /// <summary>Creates a store over the database that <paramref name="connections"/> opens.</summary>
+    public SqliteSessionStore(ISqliteConnectionFactory connections)
+    {
+        ArgumentNullException.ThrowIfNull(connections);
+        this.connections = connections;
+    }
+
+    /// <inheritdoc />
+    public Task<Result<bool>> AddAsync(NewSession session, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if ((KeyFormat.CheckSessionId(session.Id) ?? KeyFormat.CheckTranscriptPath(session.TranscriptPath)) is { } invalid)
+        {
+            return Task.FromResult(Result<bool>.Failure(invalid));
+        }
+
+        return SqliteStatements.InsertAsync(
+            connections,
+            Insert,
+            [
+                ("$id", session.Id),
+                ("$tool", ColumnValues.AiTool.ToText(session.Tool)),
+                ("$model", session.Model.Value),
+                ("$transcript_path", session.TranscriptPath),
+                ("$started_at", StoredTime.ToText(session.StartedAt)),
+            ],
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<Result<Session?>> GetAsync(string id, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+
+        return SqliteStatements.ReadSingleAsync(connections, SelectById, [("$id", id)], Map, cancellationToken);
+    }
+
+    private static Session Map(SqliteDataReader reader) => new(
+        reader.GetString(0),
+        ColumnValues.AiTool.FromText(reader.GetString(1)),
+        reader.GetString(2),
+        reader.GetStringOrNull(3),
+        reader.GetInt64(4),
+        StoredTime.FromText(reader.GetString(5)),
+        reader.GetStringOrNull(6) is { } endedAt ? StoredTime.FromText(endedAt) : null,
+        ColumnValues.SessionStatus.FromText(reader.GetString(7)));
+}

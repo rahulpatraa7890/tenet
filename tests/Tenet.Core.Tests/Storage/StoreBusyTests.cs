@@ -1,0 +1,84 @@
+using Microsoft.Data.Sqlite;
+using Tenet.Core.Domain;
+using Tenet.Core.Results;
+using Tenet.Core.Storage;
+
+namespace Tenet.Core.Tests.Storage;
+
+// SPEC.md §6 (IRedactor row) and §5.7: a store write that finds the database still locked returns DatabaseBusy as a
+// Result instead of throwing, so a hook can fail open. Another connection holds the write lock; the store's own
+// connections use the hook busy timeout (250 ms).
+public sealed class StoreBusyTests : IAsyncLifetime
+{
+    private static readonly DateTimeOffset At = new(2026, 11, 25, 10, 40, 0, TimeSpan.Zero);
+    private static readonly TimeSpan HookBusyTimeout = TimeSpan.FromMilliseconds(250);
+
+    private StoreDatabase database = null!;
+    private SqliteConnection holder = null!;
+    private SqliteTransaction writeLock = null!;
+    private ISqliteConnectionFactory shortWait = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        database = await StoreDatabase.CreateAsync();
+        Assert.True((await new SqliteSessionStore(database.Connections).AddAsync(
+            new NewSession(TestKeys.Session1, AiTool.ClaudeCode, database.Redact("m"), null, At), Token)).IsSuccess);
+
+        holder = await database.Connections.OpenAsync(Token);
+        writeLock = holder.BeginTransaction(deferred: false);
+        shortWait = new SqliteConnectionFactory(database.DatabasePath, HookBusyTimeout);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await writeLock.DisposeAsync();
+        await holder.DisposeAsync();
+        database.Dispose();
+    }
+
+    [Fact]
+    public async Task SessionStore_Add_WhileLocked_ReturnsDatabaseBusy()
+    {
+        var added = await new SqliteSessionStore(shortWait).AddAsync(
+            new NewSession(TestKeys.Session2, AiTool.Cursor, database.Redact("m"), null, At), Token);
+
+        AssertBusy(added);
+    }
+
+    [Fact]
+    public async Task EventStore_Add_WhileLocked_ReturnsDatabaseBusy()
+    {
+        var added = await new SqliteEventStore(shortWait).AddAsync(
+            new NewEvent(TestKeys.Session1, 0, 0, At, EventKind.UserMessage, null, database.Redact("{}")), Token);
+
+        AssertBusy(added);
+    }
+
+    [Fact]
+    public async Task AiEditStore_Add_WhileLocked_ReturnsDatabaseBusy()
+    {
+        var added = await new SqliteAiEditStore(shortWait).AddAsync(
+            new NewAiEdit(
+                TestKeys.Session1, 0, 0, database.Redact("m"), database.Redact("a.ts"), null, database.Redact("x"), At, AiEditSource.Live),
+            Token);
+
+        AssertBusy(added);
+    }
+
+    [Fact]
+    public async Task CommitStore_Add_WhileLocked_ReturnsDatabaseBusy()
+    {
+        var added = await new SqliteCommitStore(shortWait).AddAsync(
+            new NewCommit(TestKeys.Sha, null, At, database.Redact("a"), database.Redact("m"), []), Token);
+
+        AssertBusy(added);
+    }
+
+    private static CancellationToken Token => StoreDatabase.Token;
+
+    private static void AssertBusy(Result<bool> result)
+    {
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCode.DatabaseBusy, result.Error.Code);
+    }
+}

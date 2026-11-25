@@ -1,0 +1,183 @@
+using Tenet.Core.Domain;
+using Tenet.Core.Results;
+using Tenet.Core.Storage;
+using Tenet.Core.Tests.Redaction;
+
+namespace Tenet.Core.Tests.Storage;
+
+// ISessionStore (SPEC.md §6, R-PAT-4) against a real temp-file database migrated with Tenet's own migrations.
+public sealed class SqliteSessionStoreTests : IAsyncLifetime
+{
+    private const string Id = TestKeys.Session1;
+
+    // A fully qualified path on every OS, under the temp folder (R-TEST-4: never the real home folder).
+    private static readonly string TranscriptPath = Path.Combine(Path.GetTempPath(), "claude", "projects", "p", TestKeys.Session1 + ".jsonl");
+    private static readonly DateTimeOffset StartedAt = new(2026, 11, 25, 10, 12, 0, TimeSpan.Zero);
+
+    private StoreDatabase database = null!;
+    private SqliteSessionStore store = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        database = await StoreDatabase.CreateAsync();
+        store = new SqliteSessionStore(database.Connections);
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        database.Dispose();
+        return ValueTask.CompletedTask;
+    }
+
+    [Fact]
+    public async Task Add_ThenGet_ReturnsTheSessionActiveAndUnread()
+    {
+        var added = await store.AddAsync(NewSession(Id), Token);
+
+        var session = (await store.GetAsync(Id, Token)).Value;
+
+        Assert.True(added.IsSuccess);
+        Assert.True(added.Value);
+        Assert.Equal(
+            new Session(Id, AiTool.ClaudeCode, "claude-opus-4", TranscriptPath, 0, StartedAt, null, SessionStatus.Active),
+            session);
+    }
+
+    [Fact]
+    public async Task Add_WithoutATranscriptPath_StoresNull()
+    {
+        await store.AddAsync(NewSession(Id) with { TranscriptPath = null }, Token);
+
+        Assert.Null(((await store.GetAsync(Id, Token)).Value)!.TranscriptPath);
+    }
+
+    // ARCHITECTURE.md §5: sessions.tool is claude-code or cursor.
+    [Theory]
+    [InlineData(AiTool.ClaudeCode, "claude-code")]
+    [InlineData(AiTool.Cursor, "cursor")]
+    public async Task Add_StoresTheToolWithItsDataModelName(AiTool tool, string stored)
+    {
+        await store.AddAsync(NewSession(Id) with { Tool = tool }, Token);
+
+        Assert.Equal(stored, await database.ScalarAsync("SELECT tool FROM sessions;"));
+        Assert.Equal(tool, ((await store.GetAsync(Id, Token)).Value)!.Tool);
+    }
+
+    // A SessionStart hook fires again on resume; the first registration and its read offset are kept.
+    [Fact]
+    public async Task Add_AnIdAlreadyStored_KeepsTheFirstAndReturnsFalse()
+    {
+        await store.AddAsync(NewSession(Id), Token);
+        await database.ExecuteAsync("UPDATE sessions SET read_offset = 42;");
+
+        var added = await store.AddAsync(NewSession(Id) with { Model = database.Redact("other-model") }, Token);
+
+        var session = (await store.GetAsync(Id, Token)).Value;
+        Assert.True(added.IsSuccess);
+        Assert.False(added.Value);
+        Assert.Equal("claude-opus-4", session!.Model);
+        Assert.Equal(42, session.ReadOffset);
+    }
+
+    // SPEC.md §6: a session id is a plain key checked by format; anything else is refused, and the refused value is
+    // never repeated in the message, since it may be a secret (R-ERR-5).
+    [Theory]
+    [InlineData("s1")]
+    [InlineData("0B9D6C2E-6F1A-4C3E-9A51-2F7D8E4B1A01")]
+    [InlineData("0b9d6c2e 6f1a")]
+    [InlineData(TestKeys.Session1 + "\n")]
+    [InlineData("")]
+    [InlineData("secret")]
+    public async Task Add_AnIdThatIsNotAKey_IsRefusedAndNothingIsStored(string id)
+    {
+        var value = id == "secret" ? "sk-" + FakeSecret.Filler(40) : id;
+
+        var added = await store.AddAsync(NewSession(value), Token);
+
+        Assert.False(added.IsSuccess);
+        Assert.Equal(ErrorCode.KeyFormatInvalid, added.Error.Code);
+        Assert.Contains("session id", added.Error.Message, StringComparison.Ordinal);
+        if (value.Length > 0)
+        {
+            Assert.DoesNotContain(value, added.Error.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(0L, await database.ScalarAsync("SELECT COUNT(*) FROM sessions;"));
+    }
+
+    // SPEC.md §6 (owner decision): transcript_path is a plain path, because tenet sync reopens the transcript from
+    // it, so it must be fully qualified; anything else is refused and never echoed.
+    [Theory]
+    [InlineData("projects/p/s1.jsonl")]
+    [InlineData("s1.jsonl")]
+    [InlineData("")]
+    [InlineData("secret")]
+    public async Task Add_ATranscriptPathThatIsNotFullyQualified_IsRefusedAndNothingIsStored(string path)
+    {
+        var value = path == "secret" ? "token=" + FakeSecret.Filler(40) : path;
+
+        var added = await store.AddAsync(NewSession(Id) with { TranscriptPath = value }, Token);
+
+        Assert.False(added.IsSuccess);
+        Assert.Equal(ErrorCode.KeyFormatInvalid, added.Error.Code);
+        Assert.Contains("transcript path", added.Error.Message, StringComparison.Ordinal);
+        if (value.Length > 0)
+        {
+            Assert.DoesNotContain(value, added.Error.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(0L, await database.ScalarAsync("SELECT COUNT(*) FROM sessions;"));
+    }
+
+    [Fact]
+    public async Task Add_AFullyQualifiedTranscriptPath_IsStoredAsGiven()
+    {
+        await store.AddAsync(NewSession(Id), Token);
+
+        Assert.Equal(TranscriptPath, await database.ScalarAsync("SELECT transcript_path FROM sessions;"));
+    }
+
+    [Fact]
+    public async Task Get_AnUnknownId_ReturnsNull()
+    {
+        await store.AddAsync(NewSession(Id), Token);
+
+        Assert.Null((await store.GetAsync(TestKeys.Session2, Token)).Value);
+    }
+
+    // SPEC.md §5.7: every timestamp is ISO 8601 text in UTC, "O" format.
+    [Fact]
+    public async Task StartedAt_IsStoredAsUtcIsoText()
+    {
+        var local = new DateTimeOffset(2026, 11, 25, 12, 12, 0, TimeSpan.FromHours(2));
+
+        await store.AddAsync(NewSession(Id) with { StartedAt = local }, Token);
+
+        Assert.Equal("2026-11-25T10:12:00.0000000+00:00", await database.ScalarAsync("SELECT started_at FROM sessions;"));
+        var read = ((await store.GetAsync(Id, Token)).Value)!.StartedAt;
+        Assert.Equal(local, read);
+        Assert.Equal(TimeSpan.Zero, read.Offset);
+    }
+
+    [Fact]
+    public async Task Get_ReadsAnEndedSession()
+    {
+        await store.AddAsync(NewSession(Id), Token);
+        await database.ExecuteAsync(
+            "UPDATE sessions SET status = 'ended', ended_at = '2026-11-25T11:00:00.0000000+00:00';");
+
+        var session = (await store.GetAsync(Id, Token)).Value;
+
+        Assert.Equal(SessionStatus.Ended, session!.Status);
+        Assert.Equal(new DateTimeOffset(2026, 11, 25, 11, 0, 0, TimeSpan.Zero), session.EndedAt);
+    }
+
+    private static CancellationToken Token => StoreDatabase.Token;
+
+    private NewSession NewSession(string id) => new(
+        id,
+        AiTool.ClaudeCode,
+        database.Redact("claude-opus-4"),
+        TranscriptPath,
+        StartedAt);
+}
