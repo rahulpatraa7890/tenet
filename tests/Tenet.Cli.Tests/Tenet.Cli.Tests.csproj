@@ -5,4 +5,9 @@
     <ProjectReference Include="../../src/Tenet.Core/Tenet.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Shared helper: find the repository root from the test binaries. -->
+    <Compile Include="../Tenet.Core.Tests/Architecture/RepositoryRoot.cs" Link="Support/RepositoryRoot.cs" />
+  </ItemGroup>
+
 </Project>

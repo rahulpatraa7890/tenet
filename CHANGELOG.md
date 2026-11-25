@@ -1,13 +1,13 @@
 # Changelog
 
-All changes a Tenet user can see are recorded here, in the same commit as the change (R-VER-6).
+All notable changes to Tenet that a user can see are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Tenet uses
-[semantic versioning](https://semver.org/spec/v2.0.0.html) (R-VER-1). Before 1.0, a breaking change may come in a
-minor version, never in a patch (R-VER-3).
+[semantic versioning](https://semver.org/spec/v2.0.0.html). Before version 1.0, a minor version may contain a
+breaking change; a patch version never does.
 
-Headings used under each version: Added, Changed, Deprecated, Removed, Fixed, Security.
+Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed and Security.
 
-## [Unreleased]
+## Unreleased
 
 ### Added
 
