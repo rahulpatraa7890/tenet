@@ -1,14 +1,14 @@
 ---
 name: tenet-implement-task
-description: Use when implementing any task from req-doc/PLAN.md in the Tenet repo, or when asked to "continue", "do the next task" or "start building". This is the outer loop for all Tenet work (S-1); every other tenet-* skill runs inside it.
+description: Use when implementing any task from docs/requirements/PLAN.md in the Tenet repo, or when asked to "continue", "do the next task" or "start building". This is the outer loop for all Tenet work (S-1); every other tenet-* skill runs inside it.
 ---
 
 # S-1 Implement a plan task
 
-Follow every step, in order. Do not skip a step because it looks obvious. All rule ids refer to `req-doc/RULES.md`.
+Follow every step, in order. Do not skip a step because it looks obvious. All rule ids refer to `docs/requirements/RULES.md`.
 
-1. Open `req-doc/PLAN.md`. Take the **first unchecked task**. State its id and its "Done when". Do not skip ahead or batch tasks.
-2. Read the `req-doc/SPEC.md` sections and FRs the task names, and the rules in `req-doc/RULES.md` that touch it.
+1. Open `docs/requirements/PLAN.md`. Take the **first unchecked task**. State its id and its "Done when". Do not skip ahead or batch tasks.
+2. Read the `docs/requirements/SPEC.md` sections and FRs the task names, and the rules in `docs/requirements/RULES.md` that touch it.
 3. Write a short design note: the types you will add or change, the project each belongs to, the interface each implements, and the pattern (R-PAT id) each uses. If a type fits no pattern in the table and no existing interface, use the `tenet-blocked` skill.
 4. If a more specific skill applies, follow it for the next steps:
 
@@ -26,7 +26,7 @@ Follow every step, in order. Do not skip a step because it looks obvious. All ru
 6. Write the smallest code that makes them pass.
 7. Refactor with tests green. Check SOLID: one reason to change per class; no new `switch` on a kind; dependencies injected through the constructor.
 8. Run the `tenet-verify` skill.
-9. Tick the task in `req-doc/PLAN.md` and commit on the task branch `task/T<phase>.<n>`: `<type>(<project>): <what> [T<phase>.<n>]`. Update `CHANGELOG.md` in the same commit if a user can see the change (R-VER-6). Do not push, and do not merge your own work into `main`: ask for a review by someone other than the author, and by the owner for security-sensitive code (R-REV-1, R-REV-4).
+9. Tick the task in `docs/requirements/PLAN.md` and commit on the task branch `task/T<phase>.<n>`: `<type>(<project>): <what> [T<phase>.<n>]`. Update `CHANGELOG.md` in the same commit if a user can see the change (R-VER-6). Do not push, and do not merge your own work into `main`: ask for a review by someone other than the author, and by the owner for security-sensitive code (R-REV-1, R-REV-4).
 10. Report in this format, with the real numbers from this session:
 
     ```

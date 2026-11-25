@@ -4,7 +4,7 @@ The playbooks for recurring tasks are **Claude Code skills** in `.claude/skills/
 
 Agents in other tools (Cursor, Codex) have no skill loader: open the `SKILL.md` file for the matching row and follow it exactly.
 
-When a task matches a skill, follow the skill in order. Do not skip a step because it "looks obvious". The ids (S-1 … S-11) are used in AGENTS.md, PLAN.md and MASTER_PROMPT.md.
+When a task matches a skill, follow the skill in order. Do not skip a step because it "looks obvious". The ids (S-1 … S-11) are used in AGENTS.md, PLAN.md and docs/agents/MASTER_PROMPT.md.
 
 | Id | Skill | File | Use when |
 |---|---|---|---|

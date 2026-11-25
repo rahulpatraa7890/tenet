@@ -5,7 +5,7 @@ description: Use when adding or changing a check engine (ICheckEngine, e.g. ast-
 
 # S-7 Add a check engine, noise filter or hit filter
 
-Run inside `tenet-implement-task`. Rule ids refer to `req-doc/RULES.md`.
+Run inside `tenet-implement-task`. Rule ids refer to `docs/requirements/RULES.md`.
 
 1. Create a **new** class implementing `ICheckEngine`, `INoiseFilter` or `IHitFilter`. Do not edit existing ones (R-SOLID-O).
 2. For an engine:
@@ -17,4 +17,4 @@ Run inside `tenet-implement-task`. Rule ids refer to `req-doc/RULES.md`.
 3. For a filter: one filter, one reason to drop. Add a fixture test for a dropped case and for a kept case.
 4. Register it in the composition root at the right place in the chain, and add a test that fixes the chain order (R-PAT-6).
 
-Behaviour reference: `req-doc/SPEC.md` §7.2 (noise filters) and §7.8 (check run).
+Behaviour reference: `docs/requirements/SPEC.md` §7.2 (noise filters) and §7.8 (check run).

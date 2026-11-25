@@ -19,10 +19,10 @@ Then wait for the answer.
 Use this when:
 
 - documents conflict, or one is wrong or silent on something you need;
-- a rule in `req-doc/RULES.md` makes the task impossible;
+- a rule in `docs/requirements/RULES.md` makes the task impossible;
 - a library turns out not to be Native AOT-safe;
-- a `[verify]` item in `req-doc/SPEC.md` turns out to be false;
-- the task needs something marked v2 in `req-doc/REQUIREMENTS.md` §3;
+- a `[verify]` item in `docs/requirements/SPEC.md` turns out to be false;
+- the task needs something marked v2 in `docs/requirements/REQUIREMENTS.md` §3;
 - you would need a new package, design pattern, CLI verb, config key, database table or LLM input;
 - the next step is destructive or outward-facing: deleting files you did not create, rewriting git history, pushing, publishing a release.
 

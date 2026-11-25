@@ -10,19 +10,19 @@ Read these, in this order, at the start of every session. Do not write code befo
 
 | # | Document | Answers |
 |---|---|---|
-| 1 | `req-doc/REQUIREMENTS.md` | What v1 must do, how well, and what is out of scope |
-| 2 | `req-doc/ARCHITECTURE.md` | Components, data model, folder and project layout |
-| 3 | `req-doc/TECH_STACK.md` | Which libraries and tools are allowed |
-| 4 | `req-doc/SPEC.md` | Exact behaviour: verbs, hooks, exit codes, file formats, algorithms, acceptance |
-| 5 | `req-doc/RULES.md` | Binding engineering rules: architecture, SOLID, design patterns, AOT, tests, security |
-| 6 | `req-doc/PLAN.md` | The ordered task list; what to do next |
-| 7 | `req-doc/SKILLS.md` | Index of the step-by-step playbooks (S-1 … S-11). Each one is a Claude Code skill in `.claude/skills/<name>/SKILL.md`; in other tools, open that file and follow it |
+| 1 | `docs/requirements/REQUIREMENTS.md` | What v1 must do, how well, and what is out of scope |
+| 2 | `docs/requirements/ARCHITECTURE.md` | Components, data model, folder and project layout |
+| 3 | `docs/requirements/TECH_STACK.md` | Which libraries and tools are allowed |
+| 4 | `docs/requirements/SPEC.md` | Exact behaviour: verbs, hooks, exit codes, file formats, algorithms, acceptance |
+| 5 | `docs/requirements/RULES.md` | Binding engineering rules: architecture, SOLID, design patterns, AOT, tests, security |
+| 6 | `docs/requirements/PLAN.md` | The ordered task list; what to do next |
+| 7 | `docs/requirements/SKILLS.md` | Index of the step-by-step playbooks (S-1 … S-11). Each one is a Claude Code skill in `.claude/skills/<name>/SKILL.md`; in other tools, open that file and follow it |
 
 **If documents disagree:** do not pick one. Stop and report it (SKILLS.md S-11). Until the owner answers, scope follows REQUIREMENTS.md and behaviour follows SPEC.md.
 
 ## 2. Hard rules
 
-Breaking any of these makes the work unacceptable, whatever else it achieves. Full text and reasons are in `req-doc/RULES.md`.
+Breaking any of these makes the work unacceptable, whatever else it achieves. Full text and reasons are in `docs/requirements/RULES.md`.
 
 1. **One task at a time, in plan order.** Take the first unchecked task in PLAN.md. Do not skip, reorder, merge or add tasks.
 2. **Stay in scope.** Build only what the current task and v1 scope require. Nothing marked v2. No extra features, options, abstractions or "while I'm here" changes.
@@ -95,4 +95,4 @@ dotnet publish src/Tenet.Cli -c Release -r <rid> /p:PublishAot=true   # zero war
 - Add telemetry, update checks, or any network call other than to the configured LLM provider.
 - Commit secrets, real unredacted transcripts, `.tenet/tenet.db`, `HANDOFF.md` or build output.
 - Leave commented-out code, dead code, or a `TODO` without a task id.
-- Change `req-doc/RULES.md`, this file, or the scope table in REQUIREMENTS.md without the owner's explicit approval.
+- Change `docs/requirements/RULES.md`, this file, or the scope table in REQUIREMENTS.md without the owner's explicit approval.

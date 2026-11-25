@@ -5,9 +5,9 @@ description: Use when adding or changing a hook adapter or hook event in Tenet.H
 
 # S-4 Add a hook adapter or hook event
 
-Run inside `tenet-implement-task`. Rule ids refer to `req-doc/RULES.md`.
+Run inside `tenet-implement-task`. Rule ids refer to `docs/requirements/RULES.md`.
 
-1. Confirm the tool's payload fields and exit-code meaning from its **official documentation**, not from memory. Write what you found in `docs/spikes/`. If it differs from `req-doc/SPEC.md` §3–§4, use `tenet-blocked`.
+1. Confirm the tool's payload fields and exit-code meaning from its **official documentation**, not from memory. Write what you found in `docs/spikes/`. If it differs from `docs/requirements/SPEC.md` §3–§4, use `tenet-blocked`.
 2. Save a real payload as a fixture.
 3. Create or extend `<Tool>HookAdapter : IHookAdapter` in `Tenet.Hooks` (R-PAT-2). Only the adapter knows the tool's payload shape and exit codes.
 4. Pass `IHookAdapterContractTests`:

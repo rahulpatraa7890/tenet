@@ -5,7 +5,7 @@ description: Use when fixing a bug, a failing test or unexpected behaviour in th
 
 # S-8 Fix a bug
 
-Rule ids refer to `req-doc/RULES.md`.
+Rule ids refer to `docs/requirements/RULES.md`.
 
 1. Reproduce the bug with a failing test (R-TEST-7). No test, no fix.
 2. Find the root cause and state it in one sentence.

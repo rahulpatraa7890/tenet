@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Xml.Linq;
-using Tenet.Core.Tests.Architecture;
 
 namespace Tenet.Cli.Tests;
 

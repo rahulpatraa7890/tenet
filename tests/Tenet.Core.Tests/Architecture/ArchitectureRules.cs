@@ -2,7 +2,7 @@ using System.Collections.Frozen;
 
 namespace Tenet.Core.Tests.Architecture;
 
-/// <summary>The project reference rules R-ARCH-1 and R-ARCH-2 of req-doc/RULES.md.</summary>
+/// <summary>The project reference rules R-ARCH-1 and R-ARCH-2 of docs/requirements/RULES.md.</summary>
 internal static class ArchitectureRules
 {
     private const string Core = "Tenet.Core";

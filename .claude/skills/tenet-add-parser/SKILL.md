@@ -5,7 +5,7 @@ description: Use when adding or changing a transcript parser in Tenet.Capture (a
 
 # S-2 Add a transcript parser
 
-Run inside `tenet-implement-task`. Rule ids refer to `req-doc/RULES.md`.
+Run inside `tenet-implement-task`. Rule ids refer to `docs/requirements/RULES.md`.
 
 1. Put a real, **redacted** sample of the format in `tests/fixtures/transcripts/<tool>/`.
 2. Create `<Tool>TranscriptParser : ITranscriptParser` in `Tenet.Capture`. Do not edit other parsers (R-SOLID-O).
@@ -18,4 +18,4 @@ Run inside `tenet-implement-task`. Rule ids refer to `req-doc/RULES.md`.
 4. Add a Verify snapshot test of the events produced from the fixture.
 5. Register it in `ParserRegistry` in the composition root. That is the only existing file you touch.
 
-Behaviour reference: `req-doc/SPEC.md` §7.1.
+Behaviour reference: `docs/requirements/SPEC.md` §7.1.

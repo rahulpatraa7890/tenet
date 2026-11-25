@@ -185,7 +185,7 @@ Use the pattern named here for the situation named here. Do not add a pattern th
 | R-GIT-1 | One PLAN.md task per commit. Message: `<type>(<project>): <what> [T<phase>.<n>]`, type one of feat, fix, test, refactor, docs, build, chore. |
 | R-GIT-2 | Never commit with failing tests or warnings. Never use `--no-verify`. Never force-push, rewrite published history, or push without the owner asking. |
 | R-GIT-3 | Never commit secrets, real transcripts, `.tenet/tenet.db`, `HANDOFF.md` or build output. |
-| R-DOC-1 | The documents in `req-doc/` are the source of truth. Code that differs from them is wrong, unless the document is changed first, in its own commit, with the owner's approval. |
+| R-DOC-1 | The documents in `docs/requirements/` are the source of truth. Code that differs from them is wrong, unless the document is changed first, in its own commit, with the owner's approval. |
 | R-DOC-2 | When a task changes behaviour described in a document, the document is updated in the same commit. |
 | R-DOC-3 | PLAN.md is updated in the same commit as the task it tracks: tick the box, nothing else. |
 

@@ -1,4 +1,4 @@
-namespace Tenet.Core.Tests.Architecture;
+namespace Tenet.Tests.Shared;
 
 /// <summary>Finds the repository root: the nearest folder above the test binaries that holds <c>Tenet.slnx</c>.</summary>
 internal static class RepositoryRoot
