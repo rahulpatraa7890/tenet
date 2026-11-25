@@ -321,6 +321,15 @@ rules:
       invalid: ["db.query(1);"]
 ```
 
+### 5.9 Log files `.tenet/logs/` (git-ignored; R-ERR-4; owner decision 2026-11-25)
+
+- One file per day, `.tenet/logs/tenet-<yyyyMMdd>.log`, shared by the CLI and every hook process (opened in shared mode, because several hooks can run at once).
+- A file also rolls when it reaches 1 MB (the next part gets a numbered suffix). At most 7 files are kept; older ones are deleted.
+- Minimum level: Information. Line format: `<timestamp> [<LVL>] <message>`, the timestamp in UTC, ISO 8601 (the "O" format), taken from `IClock`.
+- Every message is redacted (§8) before it reaches the file: Tenet's logger hands the sink only `Redacted<string>`.
+- Logging never breaks the caller: a failure to write a log line is swallowed.
+- Implementation: Microsoft.Extensions.Logging with the Serilog file sink (TECH_STACK), wired only in `Tenet.Cli`.
+
 ---
 
 ## 6. Core abstractions (`Tenet.Core`)
