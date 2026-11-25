@@ -173,57 +173,60 @@
         "type": "Project",
         "dependencies": {
           "System.CommandLine": "[2.0.15, )",
-          "Tenet.Agent": "[1.0.0, )",
-          "Tenet.Capture": "[1.0.0, )",
-          "Tenet.Checks": "[1.0.0, )",
-          "Tenet.Core": "[1.0.0, )",
-          "Tenet.Handoff": "[1.0.0, )",
-          "Tenet.Hooks": "[1.0.0, )",
-          "Tenet.Profiles": "[1.0.0, )"
+          "Tenet.Agent": "[0.1.0, )",
+          "Tenet.Capture": "[0.1.0, )",
+          "Tenet.Checks": "[0.1.0, )",
+          "Tenet.Core": "[0.1.0, )",
+          "Tenet.Handoff": "[0.1.0, )",
+          "Tenet.Hooks": "[0.1.0, )",
+          "Tenet.Profiles": "[0.1.0, )"
         }
       },
       "tenet.agent": {
         "type": "Project",
         "dependencies": {
-          "Tenet.Checks": "[1.0.0, )",
-          "Tenet.Core": "[1.0.0, )"
+          "Tenet.Checks": "[0.1.0, )",
+          "Tenet.Core": "[0.1.0, )"
         }
       },
       "tenet.capture": {
         "type": "Project",
         "dependencies": {
-          "Tenet.Core": "[1.0.0, )"
+          "Tenet.Core": "[0.1.0, )"
         }
       },
       "tenet.checks": {
         "type": "Project",
         "dependencies": {
-          "Tenet.Core": "[1.0.0, )"
+          "Tenet.Core": "[0.1.0, )"
         }
       },
       "tenet.core": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "YamlDotNet": "[18.1.0, )"
+        }
       },
       "tenet.handoff": {
         "type": "Project",
         "dependencies": {
-          "Tenet.Core": "[1.0.0, )"
+          "Tenet.Core": "[0.1.0, )"
         }
       },
       "tenet.hooks": {
         "type": "Project",
         "dependencies": {
-          "Tenet.Capture": "[1.0.0, )",
-          "Tenet.Checks": "[1.0.0, )",
-          "Tenet.Core": "[1.0.0, )",
-          "Tenet.Handoff": "[1.0.0, )",
-          "Tenet.Profiles": "[1.0.0, )"
+          "Tenet.Capture": "[0.1.0, )",
+          "Tenet.Checks": "[0.1.0, )",
+          "Tenet.Core": "[0.1.0, )",
+          "Tenet.Handoff": "[0.1.0, )",
+          "Tenet.Profiles": "[0.1.0, )"
         }
       },
       "tenet.profiles": {
         "type": "Project",
         "dependencies": {
-          "Tenet.Core": "[1.0.0, )"
+          "Tenet.Core": "[0.1.0, )"
         }
       },
       "System.CommandLine": {
@@ -231,6 +234,12 @@
         "requested": "[2.0.15, )",
         "resolved": "2.0.15",
         "contentHash": "zsnY7Ex2dPmbS/Nrg5RUKJFCEMbHeP9TdzmTJrsNh59mgr8ulba1SHmE1SVgmVqivvr79kV1GAlInC44F4ggEg=="
+      },
+      "YamlDotNet": {
+        "type": "CentralTransitive",
+        "requested": "[18.1.0, )",
+        "resolved": "18.1.0",
+        "contentHash": "5K+9KFg2TdTl7VXv88Qzi/0lqK6JFoNP3lRuImPYGRV7K/QYklDyTrj4+A+KAki1JsQi6qKY+hDyY7d6WRqjrw=="
       }
     }
   }

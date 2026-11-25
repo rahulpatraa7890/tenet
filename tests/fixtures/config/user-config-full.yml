@@ -1,0 +1,8 @@
+version: 1
+llm:
+  provider: openai-compatible
+  small_model: small-test-model
+  strong_model: strong-test-model
+  base_url: https://gateway.example.invalid/v1
+  api_key_env: TENET_TEST_LLM_KEY
+  call_budget: 20

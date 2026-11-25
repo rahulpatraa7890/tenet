@@ -1,0 +1,27 @@
+version: 1
+learning:
+  auto: false
+  cluster_threshold: 4
+  backtest_commits: 150
+  max_generation_attempts: 2
+  max_correction_lines: 30
+rules:
+  initial_mode: shadow
+  health_window_days: 14
+  health_min_sample: 5
+  max_false_alarm_rate: 0.25
+checks:
+  timeout_ms: 1500
+  changed_lines_only: false
+hooks:
+  claude_code: false
+  cursor: false
+  pre_commit: false
+  post_commit: false
+  bypass_guard: false
+handoff:
+  commit: true
+redaction:
+  extra_patterns:
+    - "internal-[0-9]{6}"
+    - "acme_[a-z]+"

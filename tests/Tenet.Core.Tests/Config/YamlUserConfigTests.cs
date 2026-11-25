@@ -1,0 +1,155 @@
+using Tenet.Core.Config;
+using Tenet.Core.Results;
+
+namespace Tenet.Core.Tests.Config;
+
+// SPEC.md §5.1: the user config, outside the repository. It alone holds the LLM settings (FR-19).
+public sealed class YamlUserConfigTests : IDisposable
+{
+    private const string FakeSecret = "sk-ant-not-a-real-key-123";
+    private const string Models = "  small_model: small-test-model\n  strong_model: strong-test-model\n";
+
+    private readonly TempFolder home = new();
+
+    public void Dispose() => home.Dispose();
+
+    [Fact]
+    public void MissingFile_IsFileNotFound()
+    {
+        var result = Load();
+
+        Assert.Equal(ErrorCode.FileNotFound, result.Error.Code);
+    }
+
+    [Fact]
+    public void FR19_EveryLlmSetting_IsReadFromTheUserConfig()
+    {
+        var llm = Load(ConfigFixtures.Read("user-config-full.yml")).Value.Llm;
+
+        Assert.Equal(LlmProvider.OpenAiCompatible, llm.Provider);
+        Assert.Equal("small-test-model", llm.SmallModel);
+        Assert.Equal("strong-test-model", llm.StrongModel);
+        Assert.Equal(new Uri("https://gateway.example.invalid/v1"), llm.BaseUrl);
+        Assert.Equal("TENET_TEST_LLM_KEY", llm.ApiKeyEnv);
+        Assert.Equal(20, llm.CallBudget);
+    }
+
+    [Fact]
+    public void Defaults_AreThoseOfSpec51()
+    {
+        var llm = Load("version: 1\nllm:\n" + Models).Value.Llm;
+
+        Assert.Equal(LlmProvider.Anthropic, llm.Provider);
+        Assert.Null(llm.BaseUrl);
+        Assert.Equal("", llm.ApiKeyEnv);
+        Assert.Equal(50, llm.CallBudget);
+    }
+
+    [Theory]
+    [InlineData("anthropic", LlmProvider.Anthropic)]
+    [InlineData("openai", LlmProvider.OpenAi)]
+    [InlineData("azure-openai", LlmProvider.AzureOpenAi)]
+    [InlineData("google", LlmProvider.Google)]
+    [InlineData("ollama", LlmProvider.Ollama)]
+    public void Provider_AcceptsEveryListedName(string name, LlmProvider expected)
+    {
+        var llm = Load("version: 1\nllm:\n  provider: " + name + "\n" + Models).Value.Llm;
+
+        Assert.Equal(expected, llm.Provider);
+    }
+
+    [Fact]
+    public void ProviderNone_NeedsNoModels()
+    {
+        var llm = Load("version: 1\nllm:\n  provider: none\n").Value.Llm;
+
+        Assert.Equal(LlmProvider.None, llm.Provider);
+    }
+
+    // With no llm section the default provider (anthropic) applies, and it needs models.
+    [Fact]
+    public void NoLlmSection_IsAConfigError_BecauseTheDefaultProviderNeedsModels()
+    {
+        AssertConfigError(Load("version: 1\n"));
+    }
+
+    [Theory]
+    [InlineData("llm:\n  provider: anthropic\n  strong_model: strong-test-model\n")]
+    [InlineData("llm:\n  provider: openai\n  small_model: small-test-model\n")]
+    [InlineData("llm:\n  provider: ollama\n  small_model: \"\"\n  strong_model: strong-test-model\n")]
+    public void MissingModel_IsAConfigError_UnlessProviderIsNone(string yaml)
+    {
+        AssertConfigError(Load("version: 1\n" + yaml));
+    }
+
+    [Fact]
+    public void OpenAiCompatible_WithoutBaseUrl_IsAConfigError()
+    {
+        AssertConfigError(Load("version: 1\nllm:\n  provider: openai-compatible\n" + Models));
+    }
+
+    [Theory]
+    [InlineData("  base_url: not a url\n")]
+    [InlineData("  base_url: ftp://gateway.example.invalid\n")]
+    [InlineData("  base_url: /relative/path\n")]
+    [InlineData("  api_key_env: \"MY KEY\"\n")]
+    [InlineData("  api_key_env: 1KEY\n")]
+    [InlineData("  call_budget: 0\n")]
+    [InlineData("  provider: Anthropic\n")]
+    [InlineData("  provider: claude\n")]
+    public void WrongValue_IsAConfigError(string line)
+    {
+        AssertConfigError(Load("version: 1\nllm:\n" + Models + line));
+    }
+
+    [Theory]
+    [InlineData("llm:\n  modle: x\n")]
+    [InlineData("learning:\n  auto: true\n")]
+    public void UnknownKey_IsAConfigError(string yaml)
+    {
+        AssertConfigError(Load("version: 1\n" + yaml));
+    }
+
+    // R-SEC-2: keys come from environment variables only. A key pasted into the file is refused, and not echoed.
+    [Fact]
+    public void ApiKeyValue_IsRefused_WithoutEchoingIt()
+    {
+        var result = Load("version: 1\nllm:\n" + Models + "  api_key: " + FakeSecret + "\n");
+
+        AssertConfigError(result);
+        Assert.DoesNotContain(FakeSecret, result.Error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("llm:\n  provider: none\n")]
+    [InlineData("version: 3\nllm:\n  provider: none\n")]
+    public void MissingOrUnknownVersion_IsAConfigError(string yaml)
+    {
+        AssertConfigError(Load(yaml));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("version: 1\nllm: {provider: none\n")]
+    public void MalformedYaml_IsAConfigError(string yaml)
+    {
+        AssertConfigError(Load(yaml));
+    }
+
+    private Result<UserConfig> Load(string? yaml = null)
+    {
+        var path = Path.Combine(home.Path, "tenet", "config.yml");
+        if (yaml is not null)
+        {
+            home.Write(Path.Combine("tenet", "config.yml"), yaml);
+        }
+
+        return new YamlUserConfig(path).Load();
+    }
+
+    private static void AssertConfigError(Result<UserConfig> result)
+    {
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCode.ConfigInvalid, result.Error.Code);
+    }
+}
