@@ -12,7 +12,7 @@ public sealed class VersionTests
     // Runs the real tenet program built next to the tests. In-process, --version would print the version of the
     // test assembly (the entry assembly under xUnit v3), not tenet's.
     [Fact]
-    public void RVer1_TenetVersion_PrintsTheBuildVersion_Exactly()
+    public async Task RVer1_TenetVersion_PrintsTheBuildVersion_Exactly()
     {
         var startInfo = new ProcessStartInfo(TenetExecutable())
         {
@@ -23,11 +23,15 @@ public sealed class VersionTests
         startInfo.ArgumentList.Add("--version");
 
         using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("tenet did not start.");
-        var output = process.StandardOutput.ReadToEnd();
-        Assert.True(process.WaitForExit(ProcessTimeout), "tenet --version did not exit in time.");
+        // Read both streams while waiting, so a full pipe cannot hang the test, and the timeout always applies.
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(ProcessTimeout);
+        var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
+        var error = process.StandardError.ReadToEndAsync(timeout.Token);
+        await process.WaitForExitAsync(timeout.Token);
 
-        Assert.Equal(0, process.ExitCode);
-        Assert.Equal(BuildVersion(), output.Trim());
+        Assert.True(process.ExitCode == 0, $"tenet --version exited with {process.ExitCode}: {await error}");
+        Assert.Equal(BuildVersion(), (await output).Trim());
     }
 
     [Fact]
