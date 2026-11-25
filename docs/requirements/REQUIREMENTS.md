@@ -8,7 +8,7 @@
 | Native AOT prerequisites | Windows: Visual Studio 2026 "Desktop development with C++" workload; macOS: Xcode command line tools; Linux: clang + zlib dev packages |
 | IDE | Visual Studio 2026, Rider, or VS Code with C# Dev Kit |
 | ast-grep | One pinned CLI version, recorded in `tools/ast-grep/VERSION` and bundled in releases. Upgraded deliberately, never "latest" |
-| Git | 2.40 or newer |
+| Git | 2.45 or newer |
 | An LLM | API key for Anthropic, OpenAI or Google, **or** Ollama installed locally |
 | Claude Code | To generate real transcripts for testing |
 | Cursor | To test enforcement on a second tool |
