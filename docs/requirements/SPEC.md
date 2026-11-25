@@ -107,7 +107,7 @@ Each tool has one `IHookAdapter` (R-PAT-2). It turns the tool's payload into a `
 
 ### 3.3 Budget
 
-A hook must start in under 100 ms and finish in under 2 s (`checks.timeout_ms`). Tenet enforces this budget itself, in addition to the timeout in the hook entry. On timeout it stops its work and applies §4.
+A hook must start in under 100 ms and finish in under 2 s (`checks.timeout_ms`). Tenet enforces this budget itself, in addition to the timeout in the hook entry. The clock starts at the first statement of the program, and Tenet stops its work about 200 ms before the budget ends, so it writes its output and exits under 2 s on its own and is not killed by the AI tool's timeout. On timeout it stops its work and applies §4. A hook payload read from stdin is capped at 64 MiB; a larger one is treated as invalid and the hook fails open (owner decisions 2026-11-25, T1.11).
 
 ---
 
@@ -138,9 +138,12 @@ A newly approved rule starts in `rules.initial_mode` (default `warn`). A rule is
 | Enforcement point | Warn or block violations found | Tenet internal failure or timeout |
 |---|---|---|
 | Claude Code PostToolUse | Exit 2, failure message on stderr (goes to the model) | Fail open: exit 1, one-line warning on stderr (non-blocking) |
+| Claude Code, every other event (SessionStart, model switch, Stop) | No violations are reported to the model from these events | Fail open: exit 1, one-line warning on stderr (exit 1 never blocks in Claude Code) |
 | Cursor hook | Per adapter (documented; live capture in T4.8) | Fail open with a warning |
 | git pre-commit | Message on stderr; exit 1 only if a block-mode violation is present | Fail open: exit 0, one-line warning on stderr |
 | CI (`check --ci`) | Message; exit 1 only if a block-mode violation is present | Fail closed: exit 3 |
+
+- The event is taken from the command word that `tenet init` writes (`tenet hook <tool> <event>`), not from the payload. An unknown `<tool>` word, an empty call or `--help` exits 0 with a clear one-line message, never the usage exit 2, because exit 2 would block or deny in an AI tool (for example when a newer `init` configured a tool this binary does not know). A known tool with an unknown or missing event uses that tool's fail-open.
 
 ### 4.3 Failure message (FR-11)
 
