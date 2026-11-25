@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Tenet.Core/Tenet.Core.csproj" />
+    <ProjectReference Include="../../src/Tenet.Capture/Tenet.Capture.csproj" />
+    <ProjectReference Include="../../src/Tenet.Checks/Tenet.Checks.csproj" />
+    <ProjectReference Include="../../src/Tenet.Profiles/Tenet.Profiles.csproj" />
+    <ProjectReference Include="../../src/Tenet.Handoff/Tenet.Handoff.csproj" />
+    <ProjectReference Include="../../src/Tenet.Agent/Tenet.Agent.csproj" />
+    <ProjectReference Include="../../src/Tenet.Hooks/Tenet.Hooks.csproj" />
+  </ItemGroup>
+
+</Project>

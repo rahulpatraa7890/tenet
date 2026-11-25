@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Tenet.Core/Tenet.Core.csproj" />
+    <ProjectReference Include="../../src/Tenet.Checks/Tenet.Checks.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,2 +1,18 @@
 <Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Tenet.Core/Tenet.Core.csproj" />
+    <Project Path="src/Tenet.Capture/Tenet.Capture.csproj" />
+    <Project Path="src/Tenet.Checks/Tenet.Checks.csproj" />
+    <Project Path="src/Tenet.Profiles/Tenet.Profiles.csproj" />
+    <Project Path="src/Tenet.Handoff/Tenet.Handoff.csproj" />
+    <Project Path="src/Tenet.Agent/Tenet.Agent.csproj" />
+    <Project Path="src/Tenet.Hooks/Tenet.Hooks.csproj" />
+    <Project Path="src/Tenet.Cli/Tenet.Cli.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Tenet.Core.Tests/Tenet.Core.Tests.csproj" />
+    <Project Path="tests/Tenet.Capture.Tests/Tenet.Capture.Tests.csproj" />
+    <Project Path="tests/Tenet.Agent.Tests/Tenet.Agent.Tests.csproj" />
+    <Project Path="tests/Tenet.Checks.Tests/Tenet.Checks.Tests.csproj" />
+  </Folder>
 </Solution>
