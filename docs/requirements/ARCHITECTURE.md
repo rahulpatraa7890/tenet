@@ -269,6 +269,19 @@ tenet/
 
 `Tenet.Cli` references the other projects and is the only one published. All projects are AOT-compatible (`<IsAotCompatible>true</IsAotCompatible>`).
 
+**Folders for security-sensitive code** (owner decision, 2026-11-25). The code that RULES.md R-REV-4 lists must live in these folders, so `.github/CODEOWNERS` can require the owner's review for every change to it. Code for these areas is never placed elsewhere.
+
+| R-REV-4 area | Folder |
+|---|---|
+| `GitClient` | `src/Tenet.Core/Git/` |
+| Config loading (user and repo config) | `src/Tenet.Core/Config/` |
+| Redaction (`IRedactor`, `Redacted<T>`) | `src/Tenet.Core/Redaction/` |
+| Rule file loader (`IRuleFileStore`) | `src/Tenet.Checks/RuleFiles/` |
+| Hook adapters | `src/Tenet.Hooks/` (the whole project) |
+| What `tenet init` writes | `src/Tenet.Cli/Init/`, and the AGENTS.md block writer in `src/Tenet.Handoff/AgentsBlock/` |
+| LLM request building and prompt files | `src/Tenet.Agent/Llm/`, `src/Tenet.Agent/Prompts/` |
+| Release and CI workflows | `.github/` |
+
 ---
 
 ## 8. Example generated rule (`.tenet/rules/db-via-repository.yml`)

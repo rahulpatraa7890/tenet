@@ -5,7 +5,7 @@
 # lets a pull request's author approve it, so with that setting on, a pull request the owner opens personally needs
 # another approver or an admin bypass.
 #
-# Intended folders for the R-REV-4 code (pending the owner's approval and a matching note in ARCHITECTURE.md §7):
+# Folders for the R-REV-4 code (approved by the owner on 2026-11-25; binding list in ARCHITECTURE.md §7):
 #   GitClient -> src/Tenet.Core/Git/              config loading -> src/Tenet.Core/Config/
 #   redaction -> src/Tenet.Core/Redaction/        rule file loader -> src/Tenet.Checks/RuleFiles/
 #   hook adapters -> src/Tenet.Hooks/             what `tenet init` writes -> src/Tenet.Cli/Init/ and
