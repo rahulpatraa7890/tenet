@@ -11,7 +11,7 @@ internal static class SqliteStatements
     private const int SqliteLocked = 6;
 
     private static readonly Error Busy = new(
-        ErrorCode.DatabaseBusy, "The Tenet database is locked by another process; nothing was written.");
+        ErrorCode.DatabaseBusy, "The Tenet database is locked by another process; nothing was read or written.");
 
     /// <summary>
     /// Runs one <c>INSERT … ON CONFLICT DO NOTHING RETURNING 1</c> in its own short transaction, started with
@@ -19,19 +19,23 @@ internal static class SqliteStatements
     /// row was stored, false when a row with the same key was already there. A database still locked by another
     /// process after the busy timeout is the expected failure <see cref="ErrorCode.DatabaseBusy"/> (SPEC.md §6).
     /// </summary>
-    public static async Task<Result<bool>> InsertAsync(
+    public static Task<Result<bool>> InsertAsync(
         ISqliteConnectionFactory connections,
         string sql,
         IReadOnlyList<(string Name, object? Value)> parameters,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        BusyAsFailureAsync(() => InsertInTransactionAsync(connections, sql, parameters, cancellationToken));
+
+    // Covers the whole call, including opening the connection: its journal_mode pragma can find the database locked.
+    private static async Task<Result<T>> BusyAsFailureAsync<T>(Func<Task<Result<T>>> run)
     {
         try
         {
-            return await InsertInTransactionAsync(connections, sql, parameters, cancellationToken).ConfigureAwait(false);
+            return await run().ConfigureAwait(false);
         }
         catch (SqliteException exception) when (exception.SqliteErrorCode is SqliteBusy or SqliteLocked)
         {
-            return Result<bool>.Failure(Busy);
+            return Result<T>.Failure(Busy);
         }
     }
 
@@ -51,8 +55,29 @@ internal static class SqliteStatements
         return Result<bool>.Success(stored);
     }
 
-    /// <summary>Runs one query outside any transaction and maps every row.</summary>
-    public static async Task<IReadOnlyList<T>> ReadAsync<T>(
+    /// <summary>Runs a query that finds at most one row; null when it finds none.</summary>
+    public static async Task<Result<T?>> ReadSingleAsync<T>(
+        ISqliteConnectionFactory connections,
+        string sql,
+        IReadOnlyList<(string Name, object? Value)> parameters,
+        Func<SqliteDataReader, T> map,
+        CancellationToken cancellationToken)
+        where T : class
+    {
+        var rows = await ReadAsync(connections, sql, parameters, map, cancellationToken).ConfigureAwait(false);
+        return rows.IsSuccess ? Result<T?>.Success(rows.Value.SingleOrDefault()) : Result<T?>.Failure(rows.Error);
+    }
+
+    /// <summary>Runs one query outside any transaction and maps every row; a locked database is DatabaseBusy.</summary>
+    public static Task<Result<IReadOnlyList<T>>> ReadAsync<T>(
+        ISqliteConnectionFactory connections,
+        string sql,
+        IReadOnlyList<(string Name, object? Value)> parameters,
+        Func<SqliteDataReader, T> map,
+        CancellationToken cancellationToken) =>
+        BusyAsFailureAsync(() => ReadAllAsync(connections, sql, parameters, map, cancellationToken));
+
+    private static async Task<Result<IReadOnlyList<T>>> ReadAllAsync<T>(
         ISqliteConnectionFactory connections,
         string sql,
         IReadOnlyList<(string Name, object? Value)> parameters,
@@ -69,7 +94,7 @@ internal static class SqliteStatements
             rows.Add(map(reader));
         }
 
-        return rows;
+        return Result<IReadOnlyList<T>>.Success(rows);
     }
 
     /// <summary>The string in column <paramref name="ordinal"/>, or null when it is NULL.</summary>

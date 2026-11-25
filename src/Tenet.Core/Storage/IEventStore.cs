@@ -12,6 +12,6 @@ public interface IEventStore
     /// </summary>
     Task<Result<bool>> AddAsync(NewEvent newEvent, CancellationToken cancellationToken);
 
-    /// <summary>Returns the events of a session in the order they were stored; empty when it has none.</summary>
-    Task<IReadOnlyList<Event>> ListBySessionAsync(string sessionId, CancellationToken cancellationToken);
+    /// <summary>Returns the events of a session in the order they were stored; empty when it has none; fails with DatabaseBusy.</summary>
+    Task<Result<IReadOnlyList<Event>>> ListBySessionAsync(string sessionId, CancellationToken cancellationToken);
 }

@@ -58,7 +58,7 @@ public sealed class SqliteAiEditStore : IAiEditStore
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<AiEdit>> ListBySessionAsync(string sessionId, CancellationToken cancellationToken)
+    public Task<Result<IReadOnlyList<AiEdit>>> ListBySessionAsync(string sessionId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(sessionId);
 

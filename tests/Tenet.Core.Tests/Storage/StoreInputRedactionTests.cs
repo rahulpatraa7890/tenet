@@ -13,10 +13,12 @@ public sealed class StoreInputRedactionTests
 {
     private static readonly Type[] InputRecords = [typeof(NewSession), typeof(NewEvent), typeof(NewAiEdit), typeof(NewCommit)];
 
-    // SPEC.md §6 (IRedactor row): commit sha, patch id, session id and content hashes.
+    // SPEC.md §6 (IRedactor row): commit sha, patch id, session id and content hashes, plus the transcript path, which
+    // tenet sync reopens (owner decision); all checked by format.
     private static readonly string[] PlainKeys =
     [
         "NewSession.Id",
+        "NewSession.TranscriptPath",
         "NewEvent.SessionId",
         "NewAiEdit.SessionId",
         "NewAiEdit.BeforeHash",

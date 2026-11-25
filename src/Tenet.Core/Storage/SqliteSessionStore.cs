@@ -34,7 +34,7 @@ public sealed class SqliteSessionStore : ISessionStore
     public Task<Result<bool>> AddAsync(NewSession session, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(session);
-        if (KeyFormat.CheckSessionId(session.Id) is { } invalid)
+        if ((KeyFormat.CheckSessionId(session.Id) ?? KeyFormat.CheckTranscriptPath(session.TranscriptPath)) is { } invalid)
         {
             return Task.FromResult(Result<bool>.Failure(invalid));
         }
@@ -46,20 +46,18 @@ public sealed class SqliteSessionStore : ISessionStore
                 ("$id", session.Id),
                 ("$tool", ColumnValues.AiTool.ToText(session.Tool)),
                 ("$model", session.Model.Value),
-                ("$transcript_path", session.TranscriptPath?.Value),
+                ("$transcript_path", session.TranscriptPath),
                 ("$started_at", StoredTime.ToText(session.StartedAt)),
             ],
             cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task<Session?> GetAsync(string id, CancellationToken cancellationToken)
+    public Task<Result<Session?>> GetAsync(string id, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(id);
 
-        var sessions = await SqliteStatements.ReadAsync(connections, SelectById, [("$id", id)], Map, cancellationToken)
-            .ConfigureAwait(false);
-        return sessions.SingleOrDefault();
+        return SqliteStatements.ReadSingleAsync(connections, SelectById, [("$id", id)], Map, cancellationToken);
     }
 
     private static Session Map(SqliteDataReader reader) => new(

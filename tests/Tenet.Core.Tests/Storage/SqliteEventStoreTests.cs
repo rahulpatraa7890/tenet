@@ -40,7 +40,7 @@ public sealed class SqliteEventStoreTests : IAsyncLifetime
         await store.AddAsync(NewEvent(S2, 0, 0, EventKind.AiMessage, null, "{}"), Token);
         await store.AddAsync(NewEvent(S1, 120, 1, EventKind.Edit, "src/a.ts", "{\"new\":\"let x\"}"), Token);
 
-        var events = await store.ListBySessionAsync(S1, Token);
+        var events = (await store.ListBySessionAsync(S1, Token)).Value;
 
         Assert.True(first.IsSuccess);
         Assert.True(first.Value);
@@ -57,7 +57,7 @@ public sealed class SqliteEventStoreTests : IAsyncLifetime
     [Fact]
     public async Task List_ForASessionWithNoEvents_IsEmpty()
     {
-        Assert.Empty(await store.ListBySessionAsync(S2, Token));
+        Assert.Empty((await store.ListBySessionAsync(S2, Token)).Value);
     }
 
     // ARCHITECTURE.md §5: events.kind is user_msg, ai_msg, tool_call or edit.
@@ -71,7 +71,7 @@ public sealed class SqliteEventStoreTests : IAsyncLifetime
         await store.AddAsync(NewEvent(S1, 0, 0, kind, null, "{}"), Token);
 
         Assert.Equal(stored, await database.ScalarAsync("SELECT kind FROM events;"));
-        Assert.Equal(kind, Assert.Single(await store.ListBySessionAsync(S1, Token)).Kind);
+        Assert.Equal(kind, Assert.Single((await store.ListBySessionAsync(S1, Token)).Value).Kind);
     }
 
     // SPEC.md §7.1 step 4: a transcript line read again (offset restarted at 0) is skipped, not stored twice.
@@ -84,7 +84,7 @@ public sealed class SqliteEventStoreTests : IAsyncLifetime
 
         Assert.True(again.IsSuccess);
         Assert.False(again.Value);
-        Assert.Equal("{\"first\":1}", Assert.Single(await store.ListBySessionAsync(S1, Token)).PayloadJson);
+        Assert.Equal("{\"first\":1}", Assert.Single((await store.ListBySessionAsync(S1, Token)).Value).PayloadJson);
     }
 
     [Fact]
@@ -94,7 +94,7 @@ public sealed class SqliteEventStoreTests : IAsyncLifetime
 
         Assert.True((await store.AddAsync(NewEvent(S1, 64, 1, EventKind.ToolCall, null, "{}"), Token)).Value);
         Assert.True((await store.AddAsync(NewEvent(S2, 64, 0, EventKind.AiMessage, null, "{}"), Token)).Value);
-        Assert.Equal(2, (await store.ListBySessionAsync(S1, Token)).Count);
+        Assert.Equal(2, ((await store.ListBySessionAsync(S1, Token)).Value).Count);
     }
 
     [Fact]

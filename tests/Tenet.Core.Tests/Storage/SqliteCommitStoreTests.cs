@@ -30,7 +30,7 @@ public sealed class SqliteCommitStoreTests : IAsyncLifetime
     {
         var added = await store.AddAsync(NewCommit(Sha, "src/a.ts", "src/routes/orders.ts"), Token);
 
-        var commit = await store.GetAsync(Sha, Token);
+        var commit = (await store.GetAsync(Sha, Token)).Value;
 
         Assert.True(added.IsSuccess);
         Assert.True(added.Value);
@@ -47,7 +47,7 @@ public sealed class SqliteCommitStoreTests : IAsyncLifetime
         await store.AddAsync(NewCommit(Sha) with { PatchId = null }, Token);
 
         Assert.Equal(DBNull.Value, await database.ScalarAsync("SELECT patch_id FROM commits;"));
-        Assert.Null((await store.GetAsync(Sha, Token))!.PatchId);
+        Assert.Null(((await store.GetAsync(Sha, Token)).Value)!.PatchId);
     }
 
     // ARCHITECTURE.md §5: files_json is a JSON array of file names.
@@ -59,7 +59,7 @@ public sealed class SqliteCommitStoreTests : IAsyncLifetime
         Assert.Equal(
             "[\"src/a.ts\",\"docs/\\u0022quoted\\u0022 \\u00E9.md\"]",
             await database.ScalarAsync("SELECT files_json FROM commits;"));
-        Assert.Equal(["src/a.ts", "docs/\"quoted\" é.md"], (await store.GetAsync(Sha, Token))!.Files);
+        Assert.Equal(["src/a.ts", "docs/\"quoted\" é.md"], ((await store.GetAsync(Sha, Token)).Value)!.Files);
     }
 
     [Fact]
@@ -68,7 +68,7 @@ public sealed class SqliteCommitStoreTests : IAsyncLifetime
         await store.AddAsync(NewCommit(Sha), Token);
 
         Assert.Equal("[]", await database.ScalarAsync("SELECT files_json FROM commits;"));
-        Assert.Empty((await store.GetAsync(Sha, Token))!.Files);
+        Assert.Empty(((await store.GetAsync(Sha, Token)).Value)!.Files);
     }
 
     [Fact]
@@ -80,7 +80,7 @@ public sealed class SqliteCommitStoreTests : IAsyncLifetime
 
         Assert.True(added.IsSuccess);
         Assert.False(added.Value);
-        Assert.Equal(["src/a.ts"], (await store.GetAsync(Sha, Token))!.Files);
+        Assert.Equal(["src/a.ts"], ((await store.GetAsync(Sha, Token)).Value)!.Files);
     }
 
     // SPEC.md §6: sha and patch id are plain keys checked by format (lowercase hex, SHA-1 or SHA-256 length).
@@ -106,7 +106,7 @@ public sealed class SqliteCommitStoreTests : IAsyncLifetime
         var added = await store.AddAsync(NewCommit(TestKeys.ContentHash) with { PatchId = TestKeys.ContentHash }, Token);
 
         Assert.True(added.IsSuccess);
-        Assert.NotNull(await store.GetAsync(TestKeys.ContentHash, Token));
+        Assert.NotNull((await store.GetAsync(TestKeys.ContentHash, Token)).Value);
     }
 
     [Fact]
@@ -114,7 +114,7 @@ public sealed class SqliteCommitStoreTests : IAsyncLifetime
     {
         await store.AddAsync(NewCommit(Sha), Token);
 
-        Assert.Null(await store.GetAsync(TestKeys.OtherSha, Token));
+        Assert.Null((await store.GetAsync(TestKeys.OtherSha, Token)).Value);
     }
 
     [Fact]

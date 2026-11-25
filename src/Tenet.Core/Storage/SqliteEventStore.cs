@@ -56,7 +56,7 @@ public sealed class SqliteEventStore : IEventStore
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<Event>> ListBySessionAsync(string sessionId, CancellationToken cancellationToken)
+    public Task<Result<IReadOnlyList<Event>>> ListBySessionAsync(string sessionId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(sessionId);
 

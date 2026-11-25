@@ -12,6 +12,6 @@ public interface ISessionStore
     /// </summary>
     Task<Result<bool>> AddAsync(NewSession session, CancellationToken cancellationToken);
 
-    /// <summary>Returns the session with <paramref name="id"/>, or null when none is stored.</summary>
-    Task<Session?> GetAsync(string id, CancellationToken cancellationToken);
+    /// <summary>Returns the session with <paramref name="id"/>, or null when none is stored; fails with DatabaseBusy.</summary>
+    Task<Result<Session?>> GetAsync(string id, CancellationToken cancellationToken);
 }

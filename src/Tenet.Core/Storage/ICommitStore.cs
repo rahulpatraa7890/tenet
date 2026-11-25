@@ -12,6 +12,6 @@ public interface ICommitStore
     /// </summary>
     Task<Result<bool>> AddAsync(NewCommit commit, CancellationToken cancellationToken);
 
-    /// <summary>Returns the commit with <paramref name="sha"/>, or null when none is stored.</summary>
-    Task<Commit?> GetAsync(string sha, CancellationToken cancellationToken);
+    /// <summary>Returns the commit with <paramref name="sha"/>, or null when none is stored; fails with DatabaseBusy.</summary>
+    Task<Result<Commit?>> GetAsync(string sha, CancellationToken cancellationToken);
 }

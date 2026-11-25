@@ -56,13 +56,11 @@ public sealed class SqliteCommitStore : ICommitStore
     }
 
     /// <inheritdoc />
-    public async Task<Commit?> GetAsync(string sha, CancellationToken cancellationToken)
+    public Task<Result<Commit?>> GetAsync(string sha, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(sha);
 
-        var commits = await SqliteStatements.ReadAsync(connections, SelectBySha, [("$sha", sha)], Map, cancellationToken)
-            .ConfigureAwait(false);
-        return commits.SingleOrDefault();
+        return SqliteStatements.ReadSingleAsync(connections, SelectBySha, [("$sha", sha)], Map, cancellationToken);
     }
 
     private static Commit Map(SqliteDataReader reader) => new(

@@ -38,7 +38,7 @@ public sealed class SqliteAiEditStoreTests : IAsyncLifetime
         var added = await store.AddAsync(NewAiEdit(S1, 300, 1, TestKeys.ContentHash, AiEditSource.Live), Token);
         await store.AddAsync(NewAiEdit(S2, 0, 0, null, AiEditSource.Live), Token);
 
-        var edit = Assert.Single(await store.ListBySessionAsync(S1, Token));
+        var edit = Assert.Single((await store.ListBySessionAsync(S1, Token)).Value);
 
         Assert.True(added.IsSuccess);
         Assert.True(added.Value);
@@ -52,7 +52,7 @@ public sealed class SqliteAiEditStoreTests : IAsyncLifetime
     {
         await store.AddAsync(NewAiEdit(S1, 0, 0, null, AiEditSource.Live), Token);
 
-        Assert.Null(Assert.Single(await store.ListBySessionAsync(S1, Token)).BeforeHash);
+        Assert.Null(Assert.Single((await store.ListBySessionAsync(S1, Token)).Value).BeforeHash);
     }
 
     // ARCHITECTURE.md §5 and SPEC.md §7.18: AI edits read by history import are kept apart from live ones (FR-26
@@ -65,7 +65,7 @@ public sealed class SqliteAiEditStoreTests : IAsyncLifetime
         await store.AddAsync(NewAiEdit(S1, 0, 0, null, source), Token);
 
         Assert.Equal(stored, await database.ScalarAsync("SELECT source FROM ai_edits;"));
-        Assert.Equal(source, Assert.Single(await store.ListBySessionAsync(S1, Token)).Source);
+        Assert.Equal(source, Assert.Single((await store.ListBySessionAsync(S1, Token)).Value).Source);
     }
 
     // SPEC.md §7.1 step 4: a re-read line gives the same (session, line_offset, seq) and is skipped.
@@ -78,7 +78,7 @@ public sealed class SqliteAiEditStoreTests : IAsyncLifetime
 
         Assert.True(again.IsSuccess);
         Assert.False(again.Value);
-        Assert.Equal(AiEditSource.Live, Assert.Single(await store.ListBySessionAsync(S1, Token)).Source);
+        Assert.Equal(AiEditSource.Live, Assert.Single((await store.ListBySessionAsync(S1, Token)).Value).Source);
     }
 
     [Theory]
@@ -97,7 +97,7 @@ public sealed class SqliteAiEditStoreTests : IAsyncLifetime
     [Fact]
     public async Task List_ForASessionWithNoAiEdits_IsEmpty()
     {
-        Assert.Empty(await store.ListBySessionAsync(S2, Token));
+        Assert.Empty((await store.ListBySessionAsync(S2, Token)).Value);
     }
 
     private static CancellationToken Token => StoreDatabase.Token;

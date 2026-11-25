@@ -12,6 +12,6 @@ public interface IAiEditStore
     /// </summary>
     Task<Result<bool>> AddAsync(NewAiEdit aiEdit, CancellationToken cancellationToken);
 
-    /// <summary>Returns the AI edits of a session in the order they were stored; empty when it has none.</summary>
-    Task<IReadOnlyList<AiEdit>> ListBySessionAsync(string sessionId, CancellationToken cancellationToken);
+    /// <summary>Returns the AI edits of a session in the order they were stored; empty when it has none; fails with DatabaseBusy.</summary>
+    Task<Result<IReadOnlyList<AiEdit>>> ListBySessionAsync(string sessionId, CancellationToken cancellationToken);
 }
