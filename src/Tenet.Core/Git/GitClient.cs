@@ -133,7 +133,7 @@ public sealed class GitClient : IGitClient
         }
 
         return run.Value.ExitCode is 0 or ConfigNoMatchExitCode
-            ? GitSafetyParser.Parse(run.Value.ExitCode == 0 ? run.Value.StandardOutput : string.Empty, repositoryRoot, emptyAttributesFile)
+            ? GitSafetyParser.Parse(run.Value.ExitCode == 0 ? run.Value.StandardOutputBytes : [], repositoryRoot, emptyAttributesFile)
             : Result<GitSafety>.Failure(Failed(query, run.Value));
     }
 
