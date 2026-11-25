@@ -8,4 +8,5 @@ public sealed record AiEdit(
     string File,
     string? BeforeHash,
     string AfterText,
-    DateTimeOffset Timestamp);
+    DateTimeOffset Timestamp,
+    AiEditSource Source);

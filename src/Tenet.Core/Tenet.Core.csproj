@@ -7,6 +7,11 @@
     <PackageReference Include="Vecc.YamlDotNet.Analyzers.StaticGenerator" PrivateAssets="all" />
   </ItemGroup>
 
+  <!-- Tenet's migrations (SPEC.md §5.7), embedded under the fixed prefix TenetMigrations.ResourcePrefix. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Storage/Migrations/*.sql" LogicalName="Tenet.Core.Storage.Migrations.%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- The bounded file reader is tested with streams that lie about their length (FR-19). -->
     <InternalsVisibleTo Include="Tenet.Core.Tests" />
