@@ -48,6 +48,19 @@ public sealed class LogLinkTests : IDisposable
     }
 
     [Fact]
+    public void AnyLinkInsideTheLogsFolder_EvenOneNotNamedLikeALog_NothingIsWritten()
+    {
+        var logs = Directory.CreateDirectory(Path.Combine(repoRoot, ".tenet", "logs")).FullName;
+        var link = Path.Combine(logs, "Elsewhere");
+        CreateDirectoryLink(link, outside);
+
+        LogSomeLines();
+
+        Assert.Equal([link], Directory.GetFileSystemEntries(logs));
+        AssertOutsideUntouched();
+    }
+
+    [Fact]
     public void ALogFileIsASymlinkOutsideTheRepo_NothingIsWrittenOrDeleted()
     {
         var logs = Directory.CreateDirectory(Path.Combine(repoRoot, ".tenet", "logs")).FullName;
@@ -70,7 +83,7 @@ public sealed class LogLinkTests : IDisposable
     public void Dispose()
     {
         // Links are removed on their own first (never recursively), so cleaning up cannot reach what they point to.
-        foreach (var link in new[] { Path.Combine(repoRoot, ".tenet", "logs"), Path.Combine(repoRoot, ".tenet") })
+        foreach (var link in new[] { Path.Combine(repoRoot, ".tenet", "logs", "Elsewhere"), Path.Combine(repoRoot, ".tenet", "logs"), Path.Combine(repoRoot, ".tenet") })
         {
             if (new DirectoryInfo(link).LinkTarget is not null)
             {

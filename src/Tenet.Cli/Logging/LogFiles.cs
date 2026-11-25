@@ -12,9 +12,6 @@ internal static class LogFiles
     /// <summary>The base file name; the rolling sink inserts the date (and a part number) before the extension.</summary>
     public const string BaseFileName = "tenet-.log";
 
-    /// <summary>Matches every log file the rolling sink writes or deletes.</summary>
-    public const string SearchPattern = "tenet-*.log";
-
     /// <summary>The full path of the log folder below <paramref name="repoRoot"/>.</summary>
     public static string LogsPath(string repoRoot) => Path.Combine(repoRoot, TenetFolder, LogsFolder);
 }

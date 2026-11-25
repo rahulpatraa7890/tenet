@@ -87,6 +87,14 @@ public sealed class RedactingLoggerTests
     }
 
     [Fact]
+    public void UnicodeLineSeparatorsInTheMessage_AreEscapedToo()
+    {
+        CreateLogger().LogInformation("text {Value}", "a\u0085b\u2028c\u2029d");
+
+        Assert.Equal(@"2026-11-25T09:30:15.0000000+00:00 [INF] text a\u0085b\u2028c\u2029d", Assert.Single(sink.Lines));
+    }
+
+    [Fact]
     public void ExceptionBlock_KeepsItsLineBreaks()
     {
         CreateLogger().LogError(new InvalidOperationException("boom"), "call failed");
