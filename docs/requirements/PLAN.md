@@ -53,7 +53,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [ ] **T1.8** Ingest pipeline: parse → redact → store, offset advanced in the same transaction; missing or lagging transcript handled per SPEC.md §7.1 (FR-1, FR-2).
 - [x] **T1.9** `IGitClient` (log, show, diff, staged diff, patch-id) with the safe flags of SPEC.md §7.13 on every call. *Done when:* tests on a temp repo pass, including a hostile repo whose git config sets `core.fsmonitor`, an external diff and a textconv to a marker script, and none of them runs (FR-19).
 - [ ] **T1.10** Commit capture with `patch_id` de-duplication.
-- [ ] **T1.11** `IHookAdapter` contract tests + `ClaudeCodeHookAdapter` + `GitHookAdapter`; slim composition root; top-level fail-open handler; Tenet's own 2 s budget.
+- [x] **T1.11** `IHookAdapter` contract tests + `ClaudeCodeHookAdapter` + `GitHookAdapter`; slim composition root; top-level fail-open handler; Tenet's own 2 s budget.
 - [ ] **T1.12** `IModelResolver` per SPEC.md §7.9 (model-switch, session-start, transcript, unknown).
 - [ ] **T1.13** Verbs: `tenet hook claude-code session-start|model-switch|post-tool-use|stop` (capture only), `tenet hook git post-commit`, `tenet sync`. Capture one real `PostModelSwitch` payload from an interactive `/model` switch and confirm SPEC.md §3.1 (deferred from T0.8).
 - [x] **T1.14** Logging to `.tenet/logs/` (rolling file); no secrets in logs (test).
