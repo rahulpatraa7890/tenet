@@ -518,7 +518,13 @@ Demotion is the only automatic mode change. Promotion is always a developer's ac
 A repository can come from anyone. Tenet treats everything in it as data.
 
 - **LLM settings** come only from the user config and environment (§5.1). Nothing in the repository can change the provider, endpoint, models or key source.
-- **Git calls.** Every call goes through `IGitClient`, which always adds `-c core.fsmonitor=false -c core.pager=cat`; on diff-producing commands also `--no-ext-diff --no-textconv`; on `log` and `show` also `--no-show-signature` (a repository could set `log.showSignature` and `gpg.program`); and on diffs also `--attr-source=<empty tree>` (`4b825dc642cb6eb9a060e54bf8d69288fbee4904`), so no clean filter chosen by `.gitattributes` runs (the repository's own attributes are therefore ignored in Tenet's diffs). Revisions are passed after `--end-of-options`, and the output format is pinned (`--no-color`, `a/` and `b/` prefixes). Requires git 2.40 or later. Tenet never runs a git command that triggers hooks. Hostile-repository tests prove that none of these routes runs code (fsmonitor, external diff, textconv, clean filter, signature program); T1.9 found the last two on git 2.54 (owner decision 2026-11-25).
+- **Git calls.** Every call goes through `IGitClient`, the only builder of git command lines. A repository's own config, attributes, submodules and remotes are untrusted, so every call adds:
+  - `-c core.fsmonitor=false -c core.pager=cat`, `--no-lazy-fetch` (no fetch from a promisor remote, so no `core.sshCommand` and no network), `-c core.attributesFile=<an empty file Tenet owns>`, and `-c filter.<name>.clean= -c filter.<name>.process= -c filter.<name>.smudge=` for every filter driver named in the repository's config (listed first with `git config --get-regexp`), so no filter from `.gitattributes`, `.git/info/attributes` or `core.attributesFile` runs;
+  - `--work-tree=<repository root>`, so `core.worktree` cannot point Tenet's diffs outside the repository;
+  - on diff-producing commands, `--no-ext-diff --no-textconv`, `--attr-source=<empty tree>` (the SHA-1 or SHA-256 empty tree, by the repository's object format), and pinned output: `--no-color`, `a/` and `b/` prefixes, `-U3` where patch ids are computed, `--no-renames`, `--diff-algorithm=myers`;
+  - on diffs, `--ignore-submodules=all`; on `log` and `show`, `--submodule=short`, `--no-show-signature` and `--encoding=UTF-8`.
+
+  Revisions come after `--end-of-options`. Patch ids are computed from the raw bytes of `git log -p` passed to `git patch-id --stable`, never decoded and re-encoded. Requires **git 2.45 or later** (`--no-lazy-fetch`; `--attr-source` needs 2.41). Tenet never runs a git command that triggers hooks. Hostile-repository tests prove that none of these routes runs code or opens a connection: fsmonitor, external diff (also in submodules), textconv, clean and process filters (from `.gitattributes`, `.git/info/attributes` and `core.attributesFile`), signature program, submodule filters, and lazy fetch with `core.sshCommand` (owner decisions 2026-11-25, from T1.9 and its security review).
 - **Rule files** are data only (§5.3). Tenet never loads repository-supplied ast-grep project config, custom language libraries or utility rules. Tenet always runs ast-grep with `--config` pointing at a config file Tenet writes itself (no rule, utility or language directories), because ast-grep otherwise reads `sgconfig.yml` from the working directory (spike T0.7).
 - **Rule messages** reach the model, so they are plain text, at most 500 characters, and always inside the fixed template of §4.3.
 - **Hook commands.** Tenet writes only the fixed strings `tenet hook <tool> <event>`. `doctor` reports any entry carrying the Tenet marker that differs.
@@ -529,7 +535,7 @@ A repository can come from anyone. Tenet treats everything in it as data.
 
 Runs every `IDiagnostic` and prints `ok`, `warn` or `fail` with a one-line fix hint. Exit 0 when nothing fails, 1 otherwise. v1 checks:
 
-- git found and version ≥ 2.40; inside a repository; `.tenet/` present;
+- git found and version ≥ 2.45; inside a repository; `.tenet/` present;
 - bundled ast-grep found, runs, and matches `tools/ast-grep/VERSION`;
 - user config and repo config load; no forbidden key in repo config;
 - LLM: provider set, key variable present (never printed), or learning reported as off;

@@ -41,7 +41,7 @@ pinned [ast-grep](https://ast-grep.github.io/) binary beside it.
 
 ## Build and test
 
-Prerequisites: the .NET SDK pinned in [`global.json`](global.json), Git 2.40 or newer, and for Native AOT
+Prerequisites: the .NET SDK pinned in [`global.json`](global.json), Git 2.45 or newer, and for Native AOT
 publishing the platform toolchain (Windows: Visual Studio "Desktop development with C++"; macOS: Xcode command line
 tools; Linux: clang and zlib development files).
 

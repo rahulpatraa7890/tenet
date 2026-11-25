@@ -52,6 +52,7 @@ These were proposed on branch `docs/v1-features` and approved by the owner when 
 
 | Date | Decision | By | Recorded in |
 |---|---|---|---|
+| 2026-11-25 | T1.9 security review (REQUEST CHANGES) found 3 more code-execution routes: filters via `.git/info/attributes` / `core.attributesFile`, submodule filters and external diffs, lazy fetch running `core.sshCommand` + network; plus SHA-256 repos failing, non-UTF-8 patch-id collisions, diff config changing patch ids, `i18n.logOutputEncoding`, `core.worktree`. Fix all; minimum git raised to **2.45** (was 2.40, which was also wrong for `--attr-source`) | Owner | SPEC §7.13, §7.14; RULES R-SEC-10; REQUIREMENTS §2; README |
 | 2026-11-25 | T1.5 re-review: `sessions.transcript_path` stored as a plain fully qualified path (sync must reopen it); exact key formats written into SPEC §6; reads also return DatabaseBusy | Owner | SPEC §6 |
 | 2026-11-25 | Hook rules from T1.11 and its review: every Claude Code event fails open with exit 1; event taken from the command word; unknown tool word, empty call or `--help` exit 0 with a clear message (never exit 2); the 2 s budget counts from program start and stops ~200 ms early; hook stdin capped at 64 MiB | Owner | SPEC §3.3, §4.2 |
 | 2026-11-25 | Git hardening gap found by T1.9 on git 2.54: a repo clean filter (diffs) and a signature program (log/show) still ran code. Block both: `--no-show-signature` on log/show, `--attr-source=<empty tree>` on diffs (git ≥ 2.40); `IProcessRunner` gains optional standard input for `git patch-id` | Owner | SPEC §6, §7.13; RULES R-SEC-10 |
