@@ -57,7 +57,7 @@ public sealed class GitClientCommandLineTests
         var first = runner.Requests[0];
         Assert.Equal("config", Subcommand(first));
         Assert.Equal(
-            ["-z", "--get-regexp", @"^(filter\..+\.(clean|process|smudge)|extensions\.objectformat)$"],
+            ["-z", "--get-regexp", @"^(filter\..*\.(clean|process|smudge)|extensions\.objectformat)$"],
             After(first, "config"));
     }
 

@@ -8,6 +8,7 @@ public sealed class HostileFilterNameTests : IAsyncLifetime
 {
     private const string NotUtf8Filter = "not-utf8-filter";
     private const string RequiredFilter = "required-filter";
+    private const string EmptyNameFilter = "empty-name-filter";
 
     private TempGitRepository repository = null!;
     private MarkerScripts scripts = null!;
@@ -53,6 +54,29 @@ public sealed class HostileFilterNameTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task FR19_EmptyFilterName_FixtureIsLive_PlainGitRunsIt()
+    {
+        await ConfigureEmptyNameFilterAsync();
+
+        await repository.TryGitAsync(null, "diff", "HEAD");
+
+        Assert.Equal([EmptyNameFilter], scripts.Written());
+    }
+
+    // [filter ""] with "filter=" in the attributes: an empty name cannot be blanked, so the call is refused.
+    [Fact]
+    public async Task FR19_EmptyFilterName_DiffIsRefusedAndTheFilterNeverRuns()
+    {
+        await ConfigureEmptyNameFilterAsync();
+
+        var result = await repository.Client().DiffAsync(Token);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCode.GitFailed, result.Error.Code);
+        Assert.Empty(scripts.Written());
+    }
+
+    [Fact]
     public async Task FR19_RequiredFilter_FixtureIsLive_PlainGitRunsIt()
     {
         await ConfigureRequiredFilterAsync();
@@ -88,6 +112,14 @@ public sealed class HostileFilterNameTests : IAsyncLifetime
 
         await File.WriteAllBytesAsync(
             Path.Combine(gitFolder, "info", "attributes"), [.. "*.txt filter="u8, .. name, (byte)'\n'], Token);
+    }
+
+    private async Task ConfigureEmptyNameFilterAsync()
+    {
+        var gitFolder = Path.Combine(repository.Root, ".git");
+        await File.AppendAllTextAsync(
+            Path.Combine(gitFolder, "config"), $"[filter \"\"]\n\tclean = {scripts.Create(EmptyNameFilter)}\n", Token);
+        await File.WriteAllTextAsync(Path.Combine(gitFolder, "info", "attributes"), "*.txt filter=\n", Token);
     }
 
     private async Task ConfigureRequiredFilterAsync()

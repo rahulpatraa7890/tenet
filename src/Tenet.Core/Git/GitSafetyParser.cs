@@ -43,13 +43,14 @@ internal static class GitSafetyParser
             }
 
             var lastDot = key.LastIndexOf((byte)'.');
-            if (!key.StartsWith(FilterPrefix) || lastDot <= FilterPrefix.Length)
+            if (!key.StartsWith(FilterPrefix) || lastDot < FilterPrefix.Length)
             {
                 return Failure("git config returned output Tenet cannot read.");
             }
 
+            // "filter..clean" is [filter ""]: an empty name cannot be blanked either, so it is refused too.
             var name = key[FilterPrefix.Length..lastDot];
-            if (name.Length > MaxDriverNameLength || !IsSafeName(name))
+            if (name.IsEmpty || name.Length > MaxDriverNameLength || !IsSafeName(name))
             {
                 return Failure("The repository names a git filter driver that Tenet cannot turn off safely.");
             }

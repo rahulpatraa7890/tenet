@@ -49,6 +49,12 @@ public sealed class FilterDriverLimitTests
     }
 
     [Fact]
+    public async Task FR19_EmptyName_IsRefused()
+    {
+        await AssertRefusedAsync(AnsweringConfig(Entry(string.Empty)));
+    }
+
+    [Fact]
     public async Task FR19_NameLongerThan128Characters_IsRefused()
     {
         await AssertRefusedAsync(AnsweringConfig(Entry(new string('x', 129))));

@@ -9,7 +9,7 @@ namespace Tenet.Core.Git;
 internal static class GitCommandLine
 {
     /// <summary>The config keys <see cref="SafetyQuery"/> lists: every filter command, and the object format.</summary>
-    public const string SafetyKeys = @"^(filter\..+\.(clean|process|smudge)|extensions\.objectformat)$";
+    public const string SafetyKeys = @"^(filter\..*\.(clean|process|smudge)|extensions\.objectformat)$";
 
     private const string Executable = "git";
     private static readonly string[] FilterCommands = ["clean", "process", "smudge"];
