@@ -1,0 +1,307 @@
+# Tenet — Architecture
+
+Built on .NET 10 (C# 14), shipped as one Native AOT executable with a bundled ast-grep binary beside it. See TECH_STACK.md.
+
+Tenet learns your project's rules from AI coding sessions and git history, turns them into executable checks, and enforces them on every AI model's edits.
+
+**One line:** an agent that learns the rules (the teacher) + a tool that enforces them (the referee).
+
+> Diagrams are in Mermaid. They render on GitHub, in VS Code (Markdown Preview Mermaid Support extension) and in most markdown viewers.
+
+> Scope: items marked **(v2)** are not in the first version. REQUIREMENTS.md §3 is the single source of truth for scope.
+
+---
+
+## 1. System overview
+
+```mermaid
+flowchart LR
+    subgraph SOURCES["Sources (read-only)"]
+        CC["Claude Code<br/>~/.claude/projects/*.jsonl"]
+        GIT["Git repo<br/>commits, diffs, notes"]
+        CU["Cursor chat history (v2)<br/>workspaceStorage SQLite"]
+        CX["Codex / others (v2)<br/>~/.codex/sessions"]
+        GH["GitHub PRs (v2)<br/>review comments"]
+    end
+
+    subgraph TOOL["Tenet tool — plain code, deterministic"]
+        CAP["1. Capture<br/>hook-driven ingest + parsers"]
+        RED["Secret redactor"]
+        STORE[("Local store<br/>.tenet/tenet.db (SQLite)")]
+        RUN["4. Check runner<br/>ast-grep + import patterns"]
+        PROF["5. Model profiles<br/>break counts per model"]
+        HAND["6. Handoff writer<br/>HANDOFF.md + AGENTS.md block"]
+    end
+
+    subgraph AGENT["Tenet agent — LLM, runs on demand"]
+        FIND["2. Correction finder<br/>chat + silent git corrections"]
+        GEN["3. Check generator<br/>rule → ast-grep YAML"]
+        BT["Backtester<br/>replays rule on git history"]
+        BUG["Bug-fix → rule (v2)"]
+    end
+
+    subgraph RULES["In the repo (committed)"]
+        RULEF[".tenet/rules/*.yml<br/>approved checks"]
+        AGM["AGENTS.md<br/>managed rules block"]
+    end
+
+    subgraph HOOKS["Enforcement points"]
+        HCC["Claude Code hooks<br/>SessionStart / PreToolUse /<br/>PostToolUse / Stop"]
+        HCU["Cursor hooks"]
+        PRE["git pre-commit / post-commit"]
+        CI["CI / GitHub Action"]
+        MCP["MCP server (v2)<br/>any agent can query"]
+    end
+
+    DEV(["Developer<br/>approves rules,<br/>marks false alarms"])
+
+    CC --> CAP
+    GIT --> CAP
+    CU -.-> CAP
+    CX -.-> CAP
+    GH -.-> CAP
+    HCC -- "transcript path" --> CAP
+    PRE -- "new commit" --> CAP
+    CAP --> RED --> STORE
+    STORE --> FIND --> GEN --> BT
+    BUG -.-> GEN
+    BT -- "proposal + evidence" --> DEV
+    DEV -- "approve" --> RULEF
+    RULEF --> AGM
+    RULEF --> RUN
+    HCC --> RUN
+    HCU --> RUN
+    PRE --> RUN
+    CI --> RUN
+    RUN -- "fail: rule + reason<br/>back to the model" --> HCC
+    RUN --> PROF --> STORE
+    DEV -- "tenet wrong" --> PROF
+    STORE --> HAND
+    PROF --> HAND
+    MCP -.-> STORE
+```
+
+**Key design rule:** the LLM only *proposes and builds* rules. Plain code *enforces* them. Checks never call an LLM, so they are fast, free and give the same answer every time.
+
+**No daemon in v1.** Capture is driven by hooks: each Claude Code hook call passes the transcript path, and `tenet hook` reads only the lines added since its last read (it stores the byte offset). A git post-commit hook records commits. `tenet sync` catches up anything missed. A background watcher daemon is v2, needed only for tools that have no hooks.
+
+---
+
+## 2. The learning loop (correction → enforced check)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Dev as Developer
+    participant AI as AI model (any)
+    participant Cap as Capture
+    participant Ag as Tenet agent
+    participant Rules as .tenet/rules
+    participant Run as Check runner
+
+    AI->>Dev: Writes db.query() inside routes/orders.ts
+    Dev->>Dev: Moves it to orderRepository before committing (silent correction)
+    Cap->>Cap: Diff: AI's final lines vs committed lines (formatting-only changes ignored)
+    Cap->>Ag: Cluster reaches 3 corrections
+    Ag->>Ag: Infer rule: "routes/ must not import the DB client"
+    Ag->>Ag: Generate ast-grep rule, check that it parses and runs
+    Ag->>Ag: Backtest on git history: would catch 7 past cases, 0 hits in today's code
+    Ag->>Dev: Proposal + evidence (commit links)
+    Dev->>Rules: Approve
+    Note over AI,Run: Later, in any tool, any model
+    AI->>Run: Edits routes/payments.ts (hook fires)
+    Run-->>AI: FAIL: rule "db-via-repository" — use the repository layer
+    AI->>AI: Fixes the code
+    Run->>Run: Records: model X broke this rule once
+```
+
+---
+
+## 3. The handoff loop (session dies → next model continues)
+
+```mermaid
+flowchart TD
+    A["Session running in Claude Code"] -->|every tool call| B["PostToolUse hook updates progress:<br/>task, files touched, todo steps done"]
+    B --> C[".tenet/HANDOFF.md always current"]
+    A -->|subscription ends / rate limit| D["Session stops suddenly"]
+    D --> E["Nothing lost: handoff was written continuously"]
+    E --> F["Open Cursor / Codex"]
+    F --> G["Agent reads AGENTS.md → points to HANDOFF.md"]
+    G --> H["Handoff includes:<br/>• where work stopped, half-done files<br/>• next step<br/>• rejected approaches<br/>• warnings for THIS model from its profile"]
+    H --> I["First edits run through the check runner"]
+    I -->|rule broken| J["Caught immediately, model fixes it"]
+    I -->|all pass| K["Work continues safely"]
+```
+
+The handoff is written by plain code, with no LLM call. Each field has a concrete source:
+
+| Field | Source |
+|---|---|
+| Task | The user's latest request in the session |
+| Done steps, next step | The agent's own todo / plan list from its tool calls |
+| Half-done files | Files the AI edited that are not yet committed |
+| Rejected approaches | Chat corrections already found for this session |
+| Model warnings | The model's profile |
+
+`HANDOFF.md` is git-ignored by default and has one section per active session, newest first, so two parallel sessions do not overwrite each other. The `AGENTS.md` managed block is rewritten only when a rule is approved, edited or changes mode, so normal work never leaves the tree dirty.
+
+---
+
+## 4. Components
+
+| # | Component | Type | Version | Responsibility | Runs when |
+|---|---|---|---|---|---|
+| 1 | Capture | Tool | v1 | Reads new transcript lines and new commits; parses sessions into a common event format; records AI edits (from tool calls). Parsers skip unknown fields and event kinds with a warning | On every Claude Code hook call, on post-commit, on `tenet sync` |
+| 2 | Correction finder | Agent | v1 | Finds chat corrections ("no, do it this way") and silent corrections (AI's final lines vs committed code, noise filtered); assigns each to a cluster | After a session ends or a commit lands |
+| 3 | Check generator | Agent | v1 | Turns a rule into an ast-grep YAML rule (including import patterns) and a one-line note; a test is v2 | When a cluster reaches the threshold (default 3) |
+| — | Backtester | Agent + tool | v1 | Runs the candidate check on past commits and today's code; reports catches, false alarms and existing hits | Before every proposal |
+| 4 | Check runner | Tool | v1 | Runs approved checks on changed files; in hooks and pre-commit keeps only hits on changed lines; honours `tenet-ignore` comments (reason required); applies each rule's mode (off / shadow / warn / block); records the same content only once; returns rule id, file, line and how to fix | After every AI edit, pre-commit, CI |
+| 5 | Model profiles | Tool | v1 | Counts rule breaks per model per rule; resolves the session's current model; records `tenet wrong` feedback | After every check run |
+| — | Rule health | Tool | v1 | Tracks each rule's false-alarm rate; demotes a rule one step locally when it is above the limit; lists it in `tenet review`. Never promotes | After every check run |
+| — | Rule tests + conflict check | Tool | v1 | Writes a test file per rule at approval and runs it; refuses a candidate whose required code breaks another rule | At approval, on `tenet rule test`, in CI |
+| — | Bypass guard | Tool | v1 | Denies an AI agent's `git commit` / `git push` that skips hooks; records developer bypasses with their reason | Before the agent runs a shell command |
+| — | Doctor / uninstall | Tool | v1 | Checks the installation with a fix hint per problem; removes everything `init` added | By the developer |
+| 6 | Handoff writer | Tool | v1 | Keeps HANDOFF.md current; rewrites the AGENTS.md managed block when rules change; adds model-specific warnings | HANDOFF.md after every tool call; AGENTS.md on rule change |
+| 7 | Rule review | Agent + tool | v2 | Flags rules that conflict with today's code; suggests retiring unused ones (never deletes silently) | Weekly / on demand |
+| — | Watcher daemon | Tool | v2 | Watches transcript folders of tools that have no hooks | Always (background) |
+| — | MCP server | Tool | v2 | Lets any agent ask: rules for this file, check this file, get handoff | On request |
+| — | CLI | Tool | v1 | `tenet init`, `doctor`, `uninstall`, `sync`, `learn`, `review`, `backtest`, `check`, `wrong`, `rule mode`, `rule test`, `profiles`, `handoff`, `hook` (full list in SPEC.md §2) | By the developer; `learn` also starts detached after a session ends or a commit lands |
+
+**Attribution of violations.** In a hook the model is the session's current model. Claude Code does not send the model with each edit, so it is taken from the model-switch hook, else the session-start hook, else the transcript, else `unknown` (SPEC.md §7.9). At pre-commit and in CI, a violation is attributed to a model only when the violating lines match a recorded AI edit (or a Git AI note); otherwise it is stored as `unknown` and left out of profiles.
+
+**When Tenet itself fails.** Hooks and pre-commit fail open with a warning; CI fails closed. See REQUIREMENTS.md §5.
+
+---
+
+## 5. Data model (SQLite: `.tenet/tenet.db`)
+
+| Table | Key fields | Purpose |
+|---|---|---|
+| `schema_version` | version, applied_at | Drives migrations when Tenet is upgraded |
+| `sessions` | id, tool (claude-code / cursor / codex), model, transcript_path, read_offset, started_at, ended_at, status | One AI session, and how far its transcript has been read |
+| `events` | id, session_id, ts, kind (user_msg / ai_msg / tool_call / edit), file, payload_json | Normalised transcript events (redacted) |
+| `ai_edits` | id, session_id, model, file, before_hash, after_text, ts | What the AI wrote |
+| `commits` | sha, patch_id, ts, author, message, files_json | Git commits; `patch_id` lets an amended or rebased commit be counted once |
+| `clusters` | id, rule_statement, language, status (open / proposed / closed), close_reason, independent_size | A group of similar corrections; `independent_size` counts distinct commits or sessions |
+| `corrections` | id, source (chat / silent_git / review / bugfix), session_id, model, commit_sha, file, before, after, rule_statement, cluster_id, evidence_ref | A single observed correction |
+| `rule_candidates` | id, cluster_id, summary, check_kind, check_body, backtest_json, status (proposed / approved / rejected) | Proposed rule with evidence |
+| `rules` | id (slug), summary, check_path, created_from, approved_by, approved_at, mode | Index of `.tenet/rules/*.yml`, rebuilt from the files |
+| `violations` | id, rule_id, mode (shadow / warn / block), model (or `unknown`), tool, source (hook / pre-commit / ci), session_id, file, line, content_hash, ts, status (open / fixed / wrong / not_wanted / suppressed / bypassed), reason | Every check failure. Unique per rule, file, line, session and content hash |
+| `rule_local_demotions` | rule_id, demoted_to, false_alarm_rate, sample, at | A demotion applied on this machine only; the rule file is not changed |
+| `rule_health` (view) | rule_id, reported, false_alarms (by kind), false_alarm_rate, window | Computed from `violations` on read |
+| `handoffs` | id, session_id, task, done_json, next_step, half_done_json, rejected_json, updated_at | Latest handoff state per session |
+| `model_profiles` (view) | model, rule_id, breaks, fixes, last_seen | Aggregated from `violations` on read; not a stored table |
+
+Notes:
+
+- **Rule files are the source of truth.** Rules live in the repo (`.tenet/rules/*.yml`) so they are reviewed in pull requests like code. The `rules` table is only an index and is rebuilt from the files whenever they change.
+- **Violation status.** A violation becomes `fixed` when the next check of the same file in the same session no longer reports that rule on that line. `wrong` (pattern matched wrongly) and `not_wanted` (rule not wanted here) are set by `tenet wrong`; `suppressed` by a `tenet-ignore` comment; `bypassed` by a developer bypass with a reason.
+- **Concurrency.** Hooks, the CLI and parallel sessions all write this file. It runs in WAL mode with a busy timeout, and every write is a short transaction.
+- The database is local and git-ignored, so corrections and profiles are per developer. Approved rules are shared through the repo.
+
+---
+
+## 6. Folder layout of a project using Tenet
+
+```
+your-project/
+├── AGENTS.md                 # managed block: "<!-- tenet:begin --> ... <!-- tenet:end -->"
+├── CLAUDE.md                 # one line: @AGENTS.md
+└── .tenet/
+    ├── config.yml            # learning, rule and hook settings (committed; never holds keys or LLM settings)
+    ├── rules/                # approved checks (committed)
+    │   ├── db-via-repository.yml
+    │   ├── no-console-log.yml
+    │   └── tests/            # one test file per rule (committed)
+    │       └── db-via-repository.test.yml
+    ├── HANDOFF.md            # current progress (git-ignored by default)
+    └── tenet.db              # local store (git-ignored)
+```
+
+LLM settings (provider, endpoint, models) are **not** in the project. They live in the user config outside the repo: `%APPDATA%\tenet\config.yml` on Windows, `~/.config/tenet/config.yml` elsewhere. A repository can therefore never redirect LLM traffic or pick the key.
+
+## 7. Source code layout (the Tenet repo itself, .NET 10)
+
+```
+tenet/
+├── Tenet.slnx
+├── Directory.Build.props        # net10.0, C# 14, nullable, warnings as errors
+├── Directory.Packages.props     # central NuGet versions
+├── src/
+│   ├── Tenet.Core/              # event model, SQLite store (Microsoft.Data.Sqlite), redaction, config, GitClient
+│   ├── Tenet.Capture/           # incremental ingest + parsers: ClaudeCode, Git; (v2) watcher daemon, Cursor, Codex
+│   ├── Tenet.Agent/             # correction finder, clustering, check generator, backtester (Microsoft.Extensions.AI)
+│   ├── Tenet.Checks/            # check runner: ast-grep engine (CLI + JSON), changed-line filter, suppression; Roslyn (v2)
+│   ├── Tenet.Handoff/           # HANDOFF.md + AGENTS.md writer, model warnings
+│   ├── Tenet.Profiles/          # violation counting, attribution, feedback, model profiles
+│   ├── Tenet.Mcp/               # (v2) MCP server (ModelContextProtocol SDK)
+│   ├── Tenet.Hooks/             # hook entry points: Claude Code, Cursor, git pre-commit and post-commit
+│   └── Tenet.Cli/               # `tenet` executable (System.CommandLine + Spectre.Console), Native AOT
+├── tests/
+│   ├── Tenet.Core.Tests/
+│   ├── Tenet.Capture.Tests/
+│   ├── Tenet.Agent.Tests/
+│   ├── Tenet.Checks.Tests/
+│   └── fixtures/                # sample transcripts + sample repos
+├── tools/ast-grep/              # pinned ast-grep binaries per OS + VERSION file
+├── .github/workflows/           # build, test, AOT publish per OS, sign and package
+└── docs/
+```
+
+`Tenet.Cli` references the other projects and is the only one published. All projects are AOT-compatible (`<IsAotCompatible>true</IsAotCompatible>`).
+
+---
+
+## 8. Example generated rule (`.tenet/rules/db-via-repository.yml`)
+
+```yaml
+id: db-via-repository
+summary: Route files must not call the database directly; use the repository layer.
+rationale: Keeps queries in one place so they can be tested and changed without touching routes.
+mode: warn
+learned_from:
+  - kind: silent_git
+    commits: [a1b2c3d, e4f5a6b, 9c8d7e6]
+  - kind: chat
+    session: claude-code/2026-11-20T10:12
+backtest:
+  past_catches: 7
+  current_hits: 0
+approved_by: you
+approved_at: 2026-11-25
+check:
+  engine: ast-grep
+  language: typescript
+  files: ["src/routes/**/*.ts"]
+  rule:
+    any:
+      - kind: import_statement
+        has:
+          field: source
+          regex: "(/|[\"'])db(/|[\"'])|prisma"
+      - pattern: db.$METHOD($$$)
+message: >
+  Database access belongs in src/repositories/. Move this call into a repository
+  function and call that from the route.
+```
+
+A newly approved rule starts in `warn` mode; a developer promotes it to `block` with `tenet rule mode`. The rule file is data only: a file with an unknown key, or one that names a library, command or other file, is not loaded.
+
+Everything under `check.rule` is passed to ast-grep unchanged, so it must be a valid ast-grep rule object. The import branch matches on the import's `source` node rather than a pattern with a metavariable inside a string, because ast-grep does not treat `"$PATH"` inside a string literal as a metavariable.
+
+---
+
+## 9. Security and privacy
+
+- **Local first.** Transcripts, the database and backtests stay on the developer's machine.
+- **Redaction before storage.** API keys, tokens, passwords and `.env` values are removed before anything is saved (gitleaks-style regex rules in `Tenet.Core`).
+- **LLM calls send only what is needed**, already redacted, and never whole transcripts or whole files:
+  - to detect a chat correction: the user message and the AI edit it refers to;
+  - to cluster and write a rule: the correction diffs;
+  - to judge a borderline backtest hit: the rule and the matched code snippet.
+- **Local models (Ollama)** are supported for teams that cannot send code out; then nothing leaves the machine.
+- **API keys come from environment variables only.** `.tenet/config.yml` is committed and never holds a key.
+- **A repository is untrusted data.** Repo config cannot set the LLM endpoint, key source or any command. Tenet's own git calls disable the git config options that run code (`core.fsmonitor`, external diff, textconv). Rule files cannot load code or libraries, and Tenet never loads ast-grep project config from the repository. Rule messages shown to the model are short plain text inside a fixed template. LLM calls offer the model no tools.
+- **Network.** Only `tenet learn` opens a network connection, and only to the LLM endpoint in the user config. No telemetry, no update check.
+- **Nothing is enforced without approval.** Every rule needs a developer's yes. Tenet may demote a rule; it never promotes one.
+- **Read-only on AI tools.** Tenet reads transcript files; it never edits another tool's data.

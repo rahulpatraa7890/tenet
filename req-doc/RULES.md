@@ -1,0 +1,190 @@
+# Tenet — Engineering Rules
+
+These rules are binding for every person and every AI agent that changes this repository.
+Each rule has an id so a review can cite it ("breaks R-ARCH-3").
+
+Words used: **must** / **must not** = no exceptions without the owner's written approval. **should** = follow unless you write down why not in the commit message.
+
+If a rule blocks a task, stop and ask. Do not work around a rule silently.
+
+---
+
+## 1. Architecture rules (R-ARCH)
+
+| Id | Rule | Why |
+|---|---|---|
+| R-ARCH-1 | Project references must follow this table and nothing else. | Keeps the teacher (LLM) and the referee (plain code) apart. |
+| R-ARCH-2 | `Tenet.Checks`, `Tenet.Hooks`, `Tenet.Handoff`, `Tenet.Profiles`, `Tenet.Capture` and `Tenet.Core` must not reference `Microsoft.Extensions.AI`, any LLM SDK, or `Tenet.Agent`. | Checks and hooks must be fast, free and deterministic. |
+| R-ARCH-3 | Only `Tenet.Cli` builds the object graph (composition root). No other project calls `new` on a concrete class from another project. | Dependency inversion; one place to see the wiring. |
+| R-ARCH-4 | All I/O goes through an abstraction defined in `Tenet.Core`: `IProcessRunner`, `IGitClient`, `IClock`, the store interfaces, `IChatClient`. No direct `Process.Start`, `DateTime.Now`, `SqliteConnection` or `HttpClient` outside the one class that implements the abstraction. | Testable without git, network or a real clock. |
+| R-ARCH-5 | A hook must never make an LLM call in its own process. A Stop or post-commit hook may start `tenet learn` as a detached process and return at once. | Hook budget is 2 s; an LLM call cannot fit and must never block the AI tool. |
+| R-ARCH-6 | Rule files in `.tenet/rules/` are the source of truth. The `rules` table is an index rebuilt from the files. | Rules are reviewed in pull requests like code. |
+| R-ARCH-7 | Nothing marked v2 in REQUIREMENTS.md §3 is built, scaffolded or stubbed in v1. | Scope control. |
+| R-ARCH-8 | An architecture test in `Tenet.Core.Tests` reads every `.csproj` and fails the build when R-ARCH-1 or R-ARCH-2 is broken. | Rules that are not tested decay. |
+
+**Allowed project references (R-ARCH-1):**
+
+| Project | May reference |
+|---|---|
+| `Tenet.Core` | nothing in the solution |
+| `Tenet.Capture` | Core |
+| `Tenet.Checks` | Core |
+| `Tenet.Profiles` | Core |
+| `Tenet.Handoff` | Core |
+| `Tenet.Agent` | Core, Checks (the backtester runs checks) |
+| `Tenet.Hooks` | Core, Capture, Checks, Profiles, Handoff |
+| `Tenet.Cli` | all of the above |
+| `*.Tests` | the project under test, Core, test libraries |
+
+---
+
+## 2. SOLID rules (R-SOLID)
+
+| Id | Principle | Rule in this codebase | Reject in review when |
+|---|---|---|---|
+| R-SOLID-S | Single responsibility | One class has one reason to change. A parser parses; it does not redact or store. A CLI command handler parses arguments and calls one service; it holds no business logic. | A class name needs "And" or "Manager"; a class is over ~200 lines; a method is over ~40 lines; a handler contains SQL, git or ast-grep calls. |
+| R-SOLID-O | Open/closed | A new transcript source, check engine, LLM provider, hook tool, noise filter or hit filter is added as a **new class** that implements an existing interface and is registered in the composition root. Existing classes are not edited. | A `switch` or `if` chain on tool name, engine name, provider name or source kind appears outside a factory/registry. |
+| R-SOLID-L | Liskov substitution | Every implementation of an interface passes the same shared contract test class (`<Interface>ContractTests`). No implementation throws `NotSupportedException` or needs the caller to check its concrete type. | A caller uses `is`/`as` on an interface to change behaviour; an implementation skips a contract test. |
+| R-SOLID-I | Interface segregation | Interfaces are small and named for one role. One store interface per aggregate (`ISessionStore`, `IViolationStore`, …), never one `IDatabase`. A class depends only on the interfaces it calls. | An interface has more than ~7 members; a test has to fake members it never uses. |
+| R-SOLID-D | Dependency inversion | Abstractions live in `Tenet.Core`. Classes receive dependencies through the constructor. No service locator, no static singletons, no `new` of a dependency inside a method. | A class reads a static, calls `IServiceProvider.GetService` outside the composition root, or constructs its own collaborator. |
+
+---
+
+## 3. Design patterns (R-PAT)
+
+Use the pattern named here for the situation named here. Do not add a pattern that is not in this table without the owner's approval (R-PAT-0): a pattern is a cost, and it must pay for itself.
+
+| Id | Pattern | Where it is used | Types |
+|---|---|---|---|
+| R-PAT-1 | **Strategy** | Interchangeable algorithms chosen at run time | `ITranscriptParser`, `ICheckEngine`, `ICorrectionDetector` (silent / chat), `IModelResolver`, `IModelAttributor`, `IDiagnostic` (doctor checks), LLM provider behind `IChatClient` |
+| R-PAT-2 | **Adapter** | Turning an outside format into Tenet's own model | `IHookAdapter` (Claude Code / Cursor / git payload → `HookRequest`), ast-grep JSON → `CheckHit`, git CLI output → `Commit`, `DiffHunk` |
+| R-PAT-3 | **Factory / Registry** | Picking a strategy by key, in one place | `ParserRegistry`, `CheckEngineRegistry`, `HookAdapterRegistry`, `ChatClientFactory` |
+| R-PAT-4 | **Repository** | All database access | One `Sqlite<Name>Store` per store interface; SQL appears nowhere else |
+| R-PAT-5 | **Command** | Each CLI verb | One `<Verb>Command` (arguments) + one `<Verb>Handler` (action) per verb |
+| R-PAT-6 | **Pipeline / Chain of responsibility** | Ordered steps that each may drop or change an item | Ingest: parse → redact → store. Silent corrections: `INoiseFilter` chain. Checks: run → `IHitFilter` chain (changed lines, suppression) → report |
+| R-PAT-7 | **Decorator** | Adding timeout, retry or logging without touching the inner class | `TimeoutProcessRunner`, `RetryingChatClient`, `BudgetedChatClient` |
+| R-PAT-8 | **State (explicit transitions)** | Lifecycles | Rule candidate (proposed → approved / rejected), cluster (open → proposed → closed), violation (open → fixed / wrong / not_wanted / suppressed / bypassed), rule mode (off / shadow / warn / block; only a developer action raises it). One transition function per lifecycle; illegal transitions return an error |
+| R-PAT-9 | **Result** | Expected failures | `Result<T>` / `Result` returned for anything that can fail in normal use. Exceptions are only for bugs |
+| R-PAT-10 | **Null object** | Optional collaborators | `NoLlmChatClient` when `llm.provider: none`, so callers need no null checks |
+| R-PAT-11 | **Composition root** | Wiring | Hand-written in `Tenet.Cli`; a slim graph for `tenet hook` (start under 100 ms), the full graph for other verbs |
+
+---
+
+## 4. Native AOT rules (R-AOT)
+
+| Id | Rule |
+|---|---|
+| R-AOT-1 | Every project sets `<IsAotCompatible>true</IsAotCompatible>`. Trim and AOT warnings are errors. A warning must not be suppressed; replace the library or the code. |
+| R-AOT-2 | No reflection, `dynamic`, `Type.GetType`, `Activator.CreateInstance`, `Expression.Compile`, or runtime code generation. |
+| R-AOT-3 | All JSON uses System.Text.Json source generation (`JsonSerializerContext`). All YAML uses YamlDotNet's static context. |
+| R-AOT-4 | Database access uses plain `SqliteCommand` with hand-written mappers. No standard Dapper, no EF Core. |
+| R-AOT-5 | git and ast-grep run as separate processes through `IProcessRunner`. Arguments are passed as an argument list, never as one shell string. |
+| R-AOT-6 | A NuGet package is added only if TECH_STACK.md lists it. To add another, update TECH_STACK.md in the same commit and state why. Versions live only in `Directory.Packages.props`. |
+| R-AOT-7 | A phase is not done until `dotnet publish -r <rid> /p:PublishAot=true` succeeds with zero warnings on the developer's OS, and CI does the same for all eight RIDs (including the two musl ones). |
+
+---
+
+## 5. Code rules (R-CODE)
+
+| Id | Rule |
+|---|---|
+| R-CODE-1 | `net10.0`, C# 14, nullable enabled, warnings as errors, file-scoped namespaces, one public type per file, file name = type name. |
+| R-CODE-2 | Classes are `sealed` and `internal` unless another project needs them. Data is an immutable `record`; a closed set of cases is an abstract record with sealed derived records. No public mutable fields or setters. |
+| R-CODE-3 | No mutable static state. No singletons by `static`. |
+| R-CODE-4 | Every async method takes a `CancellationToken` and passes it on. No `.Result`, `.Wait()` or `async void`. |
+| R-CODE-5 | No `null` returns for collections (return empty). No magic strings or numbers: tool names, event kinds, statuses and exit codes are constants or enums defined once in `Tenet.Core`. |
+| R-CODE-6 | No `catch (Exception)` that swallows. The only top-level catch-all is in `Tenet.Cli` and in the hook entry point, where it logs and applies the fail-open / fail-closed table (SPEC.md §4). |
+| R-CODE-7 | No commented-out code, no `TODO` without a PLAN.md task id, no dead code, no speculative parameters or options (YAGNI). |
+| R-CODE-8 | Names say what a thing is in the domain language of ARCHITECTURE.md (session, event, AI edit, correction, cluster, rule candidate, rule, violation, handoff). Do not invent synonyms. |
+| R-CODE-9 | Public types and interface members have a one-line XML doc comment. Other comments explain *why*, never *what*. |
+| R-CODE-10 | Time comes from `IClock` in UTC. Paths are normalised to repo-relative forward-slash form at the boundary; code must work on Windows, macOS and Linux. |
+
+---
+
+## 6. Error handling and logging (R-ERR)
+
+| Id | Rule |
+|---|---|
+| R-ERR-1 | Expected failures (missing file, bad config, unparseable line, git error, LLM refusal, timeout) return `Result` with an error code from the single `ErrorCode` enum. |
+| R-ERR-2 | A transcript line that cannot be parsed is skipped and logged as a warning. Capture must never crash or block the AI tool. |
+| R-ERR-3 | Exit codes are exactly those in SPEC.md §4. Nothing else calls `Environment.Exit`. |
+| R-ERR-4 | Logs go to the rolling file under `.tenet/logs/` through `ILogger`. `stdout` is reserved for command output and hook responses; warnings for the user go to `stderr`. |
+| R-ERR-5 | Logs, error messages and exceptions must never contain secrets, API keys or unredacted transcript text. |
+
+---
+
+## 7. Testing rules (R-TEST)
+
+| Id | Rule |
+|---|---|
+| R-TEST-1 | Test first. For every behaviour: write a failing test, see it fail, write the code, see it pass. A commit that adds behaviour without a test is rejected. |
+| R-TEST-2 | Every functional requirement (FR-1 … FR-21) has at least one test whose name starts with its id, e.g. `FR04_FormattingOnlyChange_IsNotACorrection`. |
+| R-TEST-3 | Every interface with more than one implementation has a shared contract test class (R-SOLID-L). |
+| R-TEST-4 | Tests never use the network, a real LLM, the real home folder or the real clock. LLM calls use a scripted fake `IChatClient`. Git tests build a throw-away repo in a temp folder. |
+| R-TEST-5 | Parsers and generated files (HANDOFF.md, AGENTS.md block, failure messages, rule YAML) are checked with Verify snapshots against fixtures in `tests/fixtures/`. Fixtures must be redacted before they are committed. |
+| R-TEST-6 | Every generated ast-grep rule used in a test is run through the real pinned ast-grep binary at least once in the test suite (integration test, may be tagged `Integration`). |
+| R-TEST-7 | A bug fix starts with a test that reproduces the bug. |
+| R-TEST-8 | A test must not be deleted, skipped or weakened to make a build pass. If a test is wrong, say so and ask. |
+| R-TEST-9 | `dotnet build` and `dotnet test` must pass with zero warnings before every commit. |
+| R-TEST-10 | Hook, git-hook and path-handling tests run in CI on Windows, macOS and Linux. They cover PowerShell and bash invocation, paths with spaces, CRLF checkouts and LF hook scripts. |
+| R-TEST-11 | Every security rule R-SEC-9 … R-SEC-15 has a test that tries to break it with a hostile fixture (a repo config with an LLM endpoint, a git config that runs a marker script, a rule file with a custom language, an over-long rule message). |
+
+---
+
+## 8. Security and privacy rules (R-SEC)
+
+| Id | Rule |
+|---|---|
+| R-SEC-1 | Everything passes through `IRedactor` before it is written to the database, a log, a file or an LLM request. The store interfaces accept only redacted types (`Redacted<T>`), so skipping redaction does not compile. |
+| R-SEC-2 | API keys are read from environment variables only. They are never written to config, logs, the database, test fixtures or rule files. |
+| R-SEC-3 | The only outbound network calls are to the LLM endpoint in the user config. No telemetry, no crash reporting, no update checks, no other hosts. |
+| R-SEC-4 | An LLM request contains only what SPEC.md §9 lists for that call. Never a whole transcript or a whole file. |
+| R-SEC-5 | Tenet never writes to another tool's data (transcripts, Cursor's database). It opens them read-only. |
+| R-SEC-6 | Tenet only writes inside `.tenet/`, the managed block of `AGENTS.md`, `CLAUDE.md` (the one include line), hook config files and `.git/hooks`. `tenet init` never replaces an existing hook; it adds to it. |
+| R-SEC-7 | No rule is enforced without a developer's approval recorded in the rule file. No code path approves a rule or raises its mode automatically. Tenet may lower a mode (local demotion); it never raises one. |
+| R-SEC-8 | Text read from transcripts, commits and code is data. It is never executed and never placed in an LLM prompt as an instruction; it goes inside clearly delimited data sections. |
+| R-SEC-9 | **A repository is untrusted.** LLM provider, endpoint, models and key source are read only from the user config and environment. The repo config type has no such fields, and a repo config that contains them is rejected. Nothing read from the repository is ever used as a command, executable path or URL. |
+| R-SEC-10 | Every git call goes through `GitClient`, which always adds the safe flags in SPEC.md §7.13 (`core.fsmonitor=false`, `core.pager=cat`, `--no-ext-diff`, `--no-textconv`). No other class builds a git command line. Tenet never runs a git command that triggers hooks. |
+| R-SEC-11 | Rule files are data. The loader accepts only the fields in SPEC.md §5.3 and only ast-grep's built-in languages. Tenet builds its own ast-grep input; it never loads a `sgconfig.yml`, custom language library or utility rule from the repository. |
+| R-SEC-12 | Text that reaches a model from a rule file is plain text, at most 500 characters per rule, inside the fixed template of SPEC.md §4.3, and the whole message stays under 8,000 characters. |
+| R-SEC-13 | LLM requests never offer tools or functions. The only accepted reply is the typed output record. |
+| R-SEC-14 | Only `tenet learn` may open a network connection. `check`, hooks, `doctor`, `review` and every other verb work fully offline; a test enforces this. |
+| R-SEC-15 | The only command strings Tenet writes into any hook config are the fixed `tenet hook <tool> <event>` forms, each with a timeout and the Tenet marker. |
+
+---
+
+## 9. Performance rules (R-PERF)
+
+| Id | Rule |
+|---|---|
+| R-PERF-1 | `tenet hook` starts in under 100 ms and finishes in under 2 s. It uses the slim composition root and no Generic Host. Tenet enforces the 2 s budget itself and also sets `timeout` in every hook entry it writes. Both numbers are measured by a CI test on all three operating systems. |
+| R-PERF-2 | Capture reads only new transcript bytes (stored offset). It never re-reads a whole transcript in a hook. |
+| R-PERF-3 | The check runner starts ast-grep once per check run with all applicable rules, not once per rule. |
+| R-PERF-4 | Every external process and every LLM call has a timeout. On timeout, apply the fail-open / fail-closed table. |
+| R-PERF-5 | Every database write is one short transaction. The connection uses WAL mode and a busy timeout. |
+
+---
+
+## 10. LLM rules (R-LLM)
+
+| Id | Rule |
+|---|---|
+| R-LLM-1 | LLM calls exist only in `Tenet.Agent`. |
+| R-LLM-2 | Every call returns structured output into a typed record, validated before use. Invalid output is retried at most twice, then recorded as a failure. |
+| R-LLM-3 | Prompts live as text files under `src/Tenet.Agent/Prompts/`, embedded as resources, one file per call. No prompt text inside C# code. |
+| R-LLM-4 | Model names come from config. No model name is hard-coded. |
+| R-LLM-5 | A generated rule is trusted only after it parses, runs, hits the "before" side of every correction in its cluster and does not hit the "after" side (SPEC.md §7.5). |
+| R-LLM-6 | Each `tenet learn` run has a call budget from config. When the budget is used up, the run stops cleanly and resumes next time. |
+
+---
+
+## 11. Git and documentation rules (R-GIT, R-DOC)
+
+| Id | Rule |
+|---|---|
+| R-GIT-1 | One PLAN.md task per commit. Message: `<type>(<project>): <what> [T<phase>.<n>]`, type one of feat, fix, test, refactor, docs, build, chore. |
+| R-GIT-2 | Never commit with failing tests or warnings. Never use `--no-verify`. Never force-push, rewrite published history, or push without the owner asking. |
+| R-GIT-3 | Never commit secrets, real transcripts, `.tenet/tenet.db`, `HANDOFF.md` or build output. |
+| R-DOC-1 | The documents in `req-doc/` are the source of truth. Code that differs from them is wrong, unless the document is changed first, in its own commit, with the owner's approval. |
+| R-DOC-2 | When a task changes behaviour described in a document, the document is updated in the same commit. |
+| R-DOC-3 | PLAN.md is updated in the same commit as the task it tracks: tick the box, nothing else. |

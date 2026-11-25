@@ -1,0 +1,146 @@
+# Tenet — Build Plan (v1)
+
+The ordered task list for building Tenet v1. Phases match REQUIREMENTS.md §6.
+
+## How to use this plan
+
+1. Work on **one task at a time**: the first unchecked task, top to bottom. Do not skip ahead or batch tasks.
+2. Follow the skill for the kind of task (start with S-1, `tenet-implement-task`; SKILLS.md lists them all).
+3. A task is done only when its "Done when" holds **and** the Definition of Done in AGENTS.md holds. Where a task has no "Done when", it is done when the SPEC.md sections it names are implemented and their tests pass.
+4. Tick the box (`- [x]`) in the same commit as the task. Change nothing else in this file.
+5. A phase is closed only when its **Gate** passes. Do not start the next phase before that; stop and report to the owner.
+6. If a task turns out to be wrong, too big, or blocked: stop and ask. Do not rewrite the plan yourself.
+
+Task ids (`T2.4`) are used in commit messages and in `TODO` comments.
+
+---
+
+## Phase 0 — Spike (1 week)
+
+Goal: scaffold the solution and remove the biggest technical risks before real code is written. Spike code lives in `spikes/` and is thrown away; findings are written to `docs/spikes/<topic>.md`.
+
+- [ ] **T0.1** Create the git repo, `.gitignore`, `.editorconfig`, `Tenet.slnx`, `Directory.Build.props` (net10.0, C# 14, nullable, warnings as errors, `IsAotCompatible`), `Directory.Packages.props`. *Done when:* `dotnet build` passes with zero warnings on an empty solution.
+- [ ] **T0.2** Create the eight v1 `src/` projects (all in ARCHITECTURE.md §7 except `Tenet.Mcp`, which is v2) and the four test projects, with only the references allowed by R-ARCH-1. *Done when:* the solution builds with zero warnings and contains no sample or placeholder classes.
+- [ ] **T0.3** Write the architecture test (R-ARCH-8) that reads every `.csproj` and enforces R-ARCH-1 and R-ARCH-2. *Done when:* the test passes, and fails when a forbidden reference is added by hand.
+- [ ] **T0.4** CI workflow: build and test on Windows, macOS and Linux; AOT publish for all eight RIDs (including the two musl ones) on matching runners. *Done when:* the workflow is green on an empty `tenet --version`.
+- [ ] **T0.5** Spike: Native AOT with Microsoft.Data.Sqlite (WAL, static linking or side-by-side library), YamlDotNet static context, System.Text.Json source generation, the Anthropic SDK and Microsoft.Extensions.AI, including an OpenAI-compatible base URL and a proxy. *Done when:* a published AOT binary does all of them with zero warnings; findings written.
+- [ ] **T0.6** Spike: start time of an AOT `tenet hook` that opens the database and exits. *Done when:* measured under 100 ms on the dev machine; number written.
+- [ ] **T0.7** Spike: call the pinned ast-grep binary as a process with several rules and files, read its JSON; run it on a text snippet; run the example rule from ARCHITECTURE.md §8 against a small TypeScript fixture; confirm Tenet can run it without any repository `sgconfig.yml`. *Done when:* the rule matches the bad file and not the good one; if it does not, the example and SPEC are corrected.
+- [ ] **T0.8** Spike: confirm every **[verify]** item in SPEC.md against the official Claude Code and Cursor hook documentation **and real captured payloads**. Must cover: payload field names; the `timeout` field of a hook entry; where the model name is available (SessionStart, PostModelSwitch, transcript); the PreToolUse deny response; PostToolUse feedback; whether Cursor loads `.claude/settings.json` hooks; whether Cursor after-edit feedback and `stop` follow-up reach the model. *Done when:* findings and sample payloads (redacted) are saved, and SPEC.md §3–§4 and §7.9 are corrected where needed.
+- [ ] **T0.9** Spike: parse one real (redacted) Claude Code transcript; list its edits and the user's corrections by hand-check; note whether each AI message records its model. Save it as the first fixture. *Done when:* the fixture and a short format note are committed.
+
+**Gate 0:** all spikes have a findings file; every [verify] mark in SPEC.md is resolved; the owner has decided the open items in REQUIREMENTS.md §7 that block Phase 1 (first check language; Cursor fallback; licence).
+
+---
+
+## Phase 1 — Capture + store (3 weeks) — FR-1, FR-2, FR-3, FR-15, FR-16, FR-19, FR-20
+
+- [ ] **T1.1** Core primitives: `Result`, `ErrorCode`, `IClock`, `Redacted<T>`, domain records and status enums from SPEC.md §1.
+- [ ] **T1.2** `IProcessRunner` + `TimeoutProcessRunner` (argument list, timeout, cancellation).
+- [ ] **T1.3** `IRedactor` with every built-in kind in SPEC.md §8, one positive and one negative test per kind (FR-15).
+- [ ] **T1.4** SQLite connection factory (WAL, busy timeout, foreign keys) and the migration runner with `schema_version`.
+- [ ] **T1.5** Migration 001: tables for sessions, events, ai_edits, commits. Stores: `ISessionStore`, `IEventStore`, `IAiEditStore`, `ICommitStore` (accept only `Redacted<T>`).
+- [ ] **T1.6** Config: `IUserConfig` (SPEC.md §5.1) and `IRepoConfig` (§5.2), loaded separately. Unknown key = error; an `llm` section, endpoint, key or command in repo config = error with an explanation (FR-19).
+- [ ] **T1.7** `ITranscriptParser` contract tests + `ClaudeCodeTranscriptParser` (offset-based, tolerant; FR-3).
+- [ ] **T1.8** Ingest pipeline: parse → redact → store, offset advanced in the same transaction; missing or lagging transcript handled per SPEC.md §7.1 (FR-1, FR-2).
+- [ ] **T1.9** `IGitClient` (log, show, diff, staged diff, patch-id) with the safe flags of SPEC.md §7.13 on every call. *Done when:* tests on a temp repo pass, including a hostile repo whose git config sets `core.fsmonitor`, an external diff and a textconv to a marker script, and none of them runs (FR-19).
+- [ ] **T1.10** Commit capture with `patch_id` de-duplication.
+- [ ] **T1.11** `IHookAdapter` contract tests + `ClaudeCodeHookAdapter` + `GitHookAdapter`; slim composition root; top-level fail-open handler; Tenet's own 2 s budget.
+- [ ] **T1.12** `IModelResolver` per SPEC.md §7.9 (model-switch, session-start, transcript, unknown).
+- [ ] **T1.13** Verbs: `tenet hook claude-code session-start|model-switch|post-tool-use|stop` (capture only), `tenet hook git post-commit`, `tenet sync`.
+- [ ] **T1.14** Logging to `.tenet/logs/` (rolling file); no secrets in logs (test).
+- [ ] **T1.15** `tenet init` per SPEC.md §7.11: husky, lefthook, pre-commit framework, `core.hooksPath` and existing-script cases; every hook entry has a timeout; LF hook scripts; trust notice (FR-16).
+- [ ] **T1.16** `IDiagnostic` set and `tenet doctor` per SPEC.md §7.14 (checks for parts not built yet are added in their own phases) (FR-20).
+- [ ] **T1.17** `tenet uninstall` per SPEC.md §7.15. *Done when:* hook configs and git hooks are byte-for-byte as before `init` (FR-20).
+
+**Gate 1:** acceptance rows FR-1, FR-2, FR-3, FR-15, FR-16, FR-20 pass, and the config and git parts of FR-19; AOT publish is warning-free; a real Claude Code session on this repo is captured end to end with no visible delay; the session's model is recorded.
+
+---
+
+## Phase 2 — Corrections (3 weeks) — FR-4, FR-5, FR-6
+
+- [ ] **T2.1** Migration 002: corrections, clusters. Stores: `ICorrectionStore`, `IClusterStore`.
+- [ ] **T2.2** Final-AI-text builder: the AI's last version of each edited region in a session.
+- [ ] **T2.3** `INoiseFilter` chain with `IdenticalFilter`, `FormattingOnlyFilter`, `AiAuthoredFilter`, `SizeFilter`, `DuplicatePatchFilter`, each with its own fixture test.
+- [ ] **T2.4** `SilentGitCorrectionDetector` per SPEC.md §7.2 (FR-4).
+- [ ] **T2.5** LLM plumbing in `Tenet.Agent`: `ChatClientFactory` (all providers in SPEC.md §5.1, including `openai-compatible`, proxy and custom CA), `NoLlmChatClient`, `RetryingChatClient`, `BudgetedChatClient`, prompt-file loader, structured-output validation, scripted fake for tests. *Done when:* a test proves no request offers tools (FR-19).
+- [ ] **T2.6** Call C1 and `ChatCorrectionDetector` per SPEC.md §7.3 (FR-5).
+- [ ] **T2.7** Call C2 and `IClusterer`; cluster lifecycle transitions; independent size per SPEC.md §7.4 (FR-6).
+- [ ] **T2.8** `tenet learn` (find + cluster only) and `--detach`; Stop and post-commit hooks start it when `learning.auto` is on.
+
+**Gate 2:** acceptance rows FR-4, FR-5, FR-6 pass. **Dogfood starts here:** install the build on the two test projects and leave it running.
+
+---
+
+## Phase 3 — Rules (3 weeks) — FR-7, FR-8, FR-9, FR-18
+
+- [ ] **T3.1** `IRuleFileStore`: load, validate and save rule files per SPEC.md §5.3, including the data-only checks and the `mode` and `rationale` fields; `IRuleIndex` rebuilt from files (FR-19).
+- [ ] **T3.2** `ICheckEngine` contract tests + `AstGrepCheckEngine` (validate; run once with many rules; run on a snippet; JSON → hits; never loads repository ast-grep config).
+- [ ] **T3.3** Rule test files per SPEC.md §5.4, `IRuleTester`, `tenet rule test` (FR-18).
+- [ ] **T3.4** Migration 003: rule_candidates. Store and lifecycle transitions.
+- [ ] **T3.5** Calls C3 and C4; `IRuleGenerator` with the validation ladder, bounded retries and the `not_expressible` outcome per SPEC.md §7.5 (FR-7).
+- [ ] **T3.6** `IBacktester` per SPEC.md §7.6, call C5, evidence JSON (FR-8); `tenet backtest`.
+- [ ] **T3.7** `tenet learn` runs the full chain to stored candidates.
+- [ ] **T3.8** `IRuleConflictChecker` per SPEC.md §7.7.
+- [ ] **T3.9** `tenet review`: approve / edit / reject per SPEC.md §7.7; approval writes the rule in the initial mode and its test file (FR-9, FR-18).
+- [ ] **T3.10** `IAgentsBlockWriter` per SPEC.md §5.5, rewritten only on rule change.
+
+**Gate 3:** acceptance rows FR-7, FR-8, FR-9, FR-18 pass; at least one real rule from the dogfood projects has been proposed and reviewed by the owner.
+
+---
+
+## Phase 4 — Enforcement (3 weeks) — FR-10, FR-11, FR-12, FR-17, FR-21
+
+- [ ] **T4.1** Migration 004: violations (with mode, content hash, reason and the statuses in ARCHITECTURE.md §5), rule_local_demotions. `IViolationStore`, `IRuleHealthStore` and status transitions.
+- [ ] **T4.2** `IHitFilter` chain: `ChangedLinesFilter`, `SuppressionFilter` (reason required).
+- [ ] **T4.3** `ICheckRunner` per SPEC.md §7.8: modes, idempotency, fixed detection, unused suppressions.
+- [ ] **T4.4** Failure message renderer per SPEC.md §4.3: model-facing and human-facing variants, size cap (FR-11).
+- [ ] **T4.5** `tenet check` with `--changed`, `--staged`, `--all`, `--files`, `--format text|json|github`, `--ci`; exit codes per SPEC.md §4; `--ci` also runs rule tests.
+- [ ] **T4.6** Checks in `tenet hook claude-code post-tool-use`; `tenet hook git pre-commit` with `TENET_BYPASS`.
+- [ ] **T4.7** Bypass guard: `tenet hook claude-code pre-tool-use` per SPEC.md §7.16 (FR-21).
+- [ ] **T4.8** `CursorHookAdapter`, `tenet hook cursor after-edit` and `stop`, as decided at Gate 0; double-fire test.
+- [ ] **T4.9** `tenet wrong --reason`, `tenet rule mode` (FR-12, FR-17).
+- [ ] **T4.10** `IRuleHealthService`: health numbers, local demotion, listing in `tenet review` per SPEC.md §7.12 (FR-17).
+- [ ] **T4.11** GitHub Action that runs `tenet check --changed --ci --format github`.
+- [ ] **T4.12** Benchmark fixture (5,000 files, 50 rules, 20 changed files); tests that the 2 s check target and the 100 ms hook start hold, run in CI on Windows, macOS and Linux (FR-10).
+- [ ] **T4.13** Cross-platform hook tests: PowerShell and bash invocation, paths with spaces, CRLF checkouts, LF hook scripts.
+- [ ] **T4.14** Network test: `check`, hooks, `doctor` and `review` open no network connection (FR-19).
+
+**Gate 4:** acceptance rows FR-10, FR-11, FR-12, FR-17, FR-19, FR-21 pass; fail-open and fail-closed behaviour proven by tests that kill ast-grep and corrupt the database.
+
+---
+
+## Phase 5 — Profiles + handoff (1 week) — FR-13, FR-14
+
+- [ ] **T5.1** `IModelAttributor` strategies (session; AI-edit line match; unknown) per SPEC.md §7.9.
+- [ ] **T5.2** `model_profiles` view and `tenet profiles` (FR-13).
+- [ ] **T5.3** Migration 005: handoffs. Handoff state builder from stored events (task, todo list, half-done files, rejected approaches).
+- [ ] **T5.4** `IHandoffWriter` per SPEC.md §5.6 and §7.10; atomic write; multi-session sections; `tenet handoff` (FR-14).
+- [ ] **T5.5** Model warnings in the handoff from the profile.
+
+**Gate 5:** acceptance rows FR-13, FR-14 pass; a session stopped in Claude Code is continued in a second tool from the handoff alone.
+
+---
+
+## Phase 6 — Packaging + release (2 weeks)
+
+- [ ] **T6.1** Release archives per RID (glibc and musl Linux) with the pinned ast-grep binary beside `tenet`; `tools/ast-grep/VERSION` checked at start-up.
+- [ ] **T6.2** Windows code signing and macOS signing and notarization, for `tenet` **and** the bundled ast-grep binary.
+- [ ] **T6.3** SHA-256 checksum file published with every release; `THIRD-PARTY-NOTICES` (ast-grep and all NuGet packages); `LICENSE`; `SECURITY.md` with how to report a vulnerability.
+- [ ] **T6.4** winget manifest, Homebrew tap, npm wrapper with one package per platform in `optionalDependencies`.
+- [ ] **T6.5** User documentation: install, `tenet init`, daily use, rule modes, `doctor`, uninstall, exit codes, versioning policy.
+- [ ] **T6.6** `docs/PRIVACY.md`: one page on what leaves the machine (nothing, except the listed LLM inputs during `learn`), no telemetry, where data is stored.
+- [ ] **T6.7** CI recipes: GitHub Action, plus a generic recipe for GitLab, Azure DevOps and others using `tenet check --changed --ci`.
+- [ ] **T6.8** Clean-machine install test on Windows, macOS, glibc Linux and Alpine.
+
+**Gate 6:** a fresh machine with only Git installs Tenet from each channel, verifies the checksum, and passes `tenet init` + `tenet doctor` + one captured session + one check + `tenet uninstall`.
+
+---
+
+## Phase 7 — Measured dogfood (3 weeks)
+
+- [ ] **T7.1** Record weekly: approved rules per project, violations reported, false-alarm rate **per rule** (split by reason), local demotions, bypasses, check time (95th percentile), any session blocked by a Tenet failure.
+- [ ] **T7.2** Fix what the numbers show; each fix starts with a failing test (R-TEST-7).
+- [ ] **T7.3** Final report against the exit criteria in REQUIREMENTS.md §6.
+
+**Gate 7 (v1 done):** every exit criterion in REQUIREMENTS.md §6 is met, or the owner has accepted the gap in writing.
