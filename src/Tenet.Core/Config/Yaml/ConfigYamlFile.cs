@@ -14,18 +14,13 @@ namespace Tenet.Core.Config.Yaml;
 internal static class ConfigYamlFile
 {
     /// <summary>
-    /// Reads the file. A path that is a link, or anything but a regular file, is refused before it is opened: git
-    /// checks symbolic links out, so a repository could otherwise point the config at /dev/zero or /dev/stdin.
+    /// Reads the file, bounded and only when it can seek (see <see cref="ReadBounded"/>). A link is followed here;
+    /// the repo config refuses links before it calls this (<see cref="RefuseLink"/>).
     /// </summary>
     public static Result<string> ReadText(string path, string label)
     {
         try
         {
-            if (RefuseLink(new FileInfo(path), label) is { } link)
-            {
-                return Result<string>.Failure(link);
-            }
-
             if (Directory.Exists(path))
             {
                 return Result<string>.Failure(Invalid(label, "this is a folder, not a regular file."));

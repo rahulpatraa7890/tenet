@@ -4,7 +4,8 @@ using Tenet.Core.Results;
 namespace Tenet.Core.Tests.Config;
 
 // git checks symbolic links out on Linux and macOS, so a repository can make `.tenet/config.yml` (or `.tenet`)
-// point anywhere: /dev/zero, /dev/stdin, another user's file. A config path that is a link is refused (FR-19).
+// point anywhere: /dev/zero, /dev/stdin, another user's file. A repo config path that is a link is refused (FR-19);
+// the user config, which the user owns, may be a link.
 // Creating a link needs developer mode or admin rights on Windows; where the OS refuses, the test is skipped with
 // that reason, never passed silently.
 public sealed class ConfigLinkTests : IDisposable
@@ -32,14 +33,18 @@ public sealed class ConfigLinkTests : IDisposable
         AssertRefusedAsLink(new YamlRepoConfig(folder.Path).Load());
     }
 
+    // The user config is the user's own file, not repository data (SPEC.md §5.1). Dotfile managers (GNU stow,
+    // chezmoi, Nix home-manager) often make it a link, so a link is followed there; the read is still bounded.
     [Fact]
-    public void FR19_UserConfigThatIsASymlink_IsRefused()
+    public void UserConfigThatIsASymlink_IsRead()
     {
         var target = folder.Write("elsewhere.yml", "version: 1\nllm:\n  provider: none\n");
         var path = Path.Combine(folder.Path, "config.yml");
         CreateLinkOrSkip(path, target, directory: false);
 
-        AssertRefusedAsLink(new YamlUserConfig(path).Load());
+        var result = new YamlUserConfig(path).Load();
+
+        Assert.Equal(LlmProvider.None, result.Value.Llm.Provider);
     }
 
     // The attack the review found: a committed link to an endless device. Refused before a single byte is read.
