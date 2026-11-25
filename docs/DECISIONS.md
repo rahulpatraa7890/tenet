@@ -48,6 +48,22 @@ These were proposed on branch `docs/v1-features` and approved by the owner when 
 | FR-26 | Model scorecard | `tenet profiles --scorecard`: breaks per 100 live AI edits per model, with uncertainty; a comparison only when the data supports it | Phase 5, T5.6 |
 | FR-27 | Pre-edit warnings | Before an AI edit, the agent hook tells the model which rules apply to the file it is about to edit; it never grants or denies permission | Phase 4, T4.16 |
 
+## Proposed (T1.15 `tenet init`, waiting for the owner's review)
+
+The documents were silent or not yet in step on these points; branch `task/T1.15` implements them as written here.
+
+| # | Proposal | Would be recorded in |
+|---|---|---|
+| T1.15-a | JSON has no comments, so the Tenet marker of a tool hook entry is its fixed command `tenet hook <tool> <event>`; every line Tenet writes into a git hook script or a YAML hook config ends with `# tenet` | SPEC §7.11 |
+| T1.15-b | `init` writes only the hook entries this build handles: Claude Code SessionStart, PostModelSwitch, PostToolUse (`Edit\|Write`) and Stop, each `"timeout": 2`. PreToolUse (`Bash`) is added by T4.7 and Cursor's `.cursor/hooks.json` by T4.8; until then such an entry would end in an "unknown event/tool" message on every call. SPEC §2 names Cursor hook config for `init` | SPEC §2, §7.11; PLAN T4.7, T4.8 |
+| T1.15-c | Hook managers, first match wins: husky (`core.hooksPath` `.husky` or `.husky/_`, or a `.husky` folder with no hooks path), lefthook (YAML config gets a `tenet` command; a JSON or TOML config is reported, not edited), the pre-commit framework (a `repo: local` entry with `language: system` hooks), another `core.hooksPath` (only inside the repository; outside it, nothing is written and the lines to add are printed), else `.git/hooks`. Tenet prints `lefthook install` / `pre-commit install --hook-type …` when needed and never runs them | SPEC §7.11 |
+| T1.15-d | An existing hook script whose `#!` line names something other than a POSIX shell (python, node, pwsh, …) is not changed; `init` reports it and exits 1 | SPEC §7.11 |
+| T1.15-e | `init` refuses to write through a symbolic link, junction or other reparse point anywhere below the repository root (and below the git directory for `.git/hooks`, below the user config folder for the user config), and writes nothing outside the repository except `.git/hooks` and the user config (R-SEC-6). A `CLAUDE.md` that is a link (often to AGENTS.md) is left alone with a note | SPEC §7.11 |
+| T1.15-f | `init` exits 0 when done, 1 when a part was refused or the folder is not in a git repository (the other parts are still done), 2 for an invalid repo config (nothing else written) or a usage error, 3 for an internal failure | SPEC §4 |
+| T1.15-g | `init` writes the AGENTS.md block with an empty rule list until T3.10 lists approved rules; offering `tenet sync --history` and printing `tenet learn` (§7.18 step 4) come with T3.14, because `tenet sync` does not exist yet | PLAN T3.10, T3.14 |
+| T1.15-h | Edits are insertions only, so T1.17 can restore byte for byte: JSON entries go right after a container's last item (or right after its opening bracket when empty); script and YAML lines are whole marked lines; a new `.claude/settings.json` is `{` + entries + `\n}\n`, a new hook script `#!/bin/sh\n` + one line | SPEC §7.15 |
+| T1.15-i | New abstractions `IInitStep` (pipeline of init steps) and `IGitHookSetup` (Strategy per hook manager) in `Tenet.Core/Init/`; new `IGitClient.HooksLocationAsync` (hardened `git config --get core.hooksPath` and `git rev-parse --git-path hooks`) | SPEC §6 |
+
 ## Decided
 
 | Date | Decision | By | Recorded in |

@@ -1,0 +1,108 @@
+using Tenet.Core.Hooks;
+using Tenet.Core.Init;
+
+namespace Tenet.Cli.Init;
+
+/// <summary>
+/// The pre-commit framework (SPEC.md §7.11): <c>.pre-commit-config.yaml</c> lists hook repositories, and the script it
+/// installs runs them. Tenet adds one <c>repo: local</c> entry with a <c>system</c> hook per git hook, keeping every
+/// other line as it is.
+/// </summary>
+internal sealed class PreCommitFrameworkSetup(GuardedFiles files) : IGitHookSetup
+{
+    private const string FileName = ".pre-commit-config.yaml";
+    private const int DefaultIndent = 2;
+
+    /// <inheritdoc />
+    public bool Applies(GitHookSite site) => File.Exists(Path.Combine(site.RepositoryRoot, FileName));
+
+    /// <inheritdoc />
+    public IReadOnlyList<InitMessage> Install(GitHookSite site, IReadOnlyList<string> hookNames)
+    {
+        var path = Path.Combine(site.RepositoryRoot, FileName);
+        var read = files.ReadText(site.RepositoryRoot, path);
+        if (!read.IsSuccess || read.Value is not { } text)
+        {
+            return [new InitMessage(InitOutcome.Refused, read.IsSuccess ? $"{FileName} cannot be read." : read.Error.Message)];
+        }
+
+        var messages = new List<InitMessage>();
+        var missing = new List<string>();
+        foreach (var hook in hookNames)
+        {
+            if (MarkedLines.HasMarkedLine(text, HookCommand.For(HookToolName.Git, hook)))
+            {
+                messages.Add(new InitMessage(InitOutcome.Unchanged, $"{FileName} already runs `{HookCommand.For(HookToolName.Git, hook)}`."));
+            }
+            else
+            {
+                missing.Add(hook);
+            }
+        }
+
+        if (missing.Count == 0)
+        {
+            return messages;
+        }
+
+        var outline = YamlOutline.Parse(text, FileName);
+        if (!outline.IsSuccess)
+        {
+            return [.. messages, Refused(outline.Error.Message, missing)];
+        }
+
+        var insertions = new YamlInsertions();
+        switch (outline.Value)
+        {
+            case null:
+            case YamlOutlineMapping { IsBlock: true } root when root.Find("repos") is null:
+                insertions.Add(text.Length, ["repos:", .. LocalRepository(0, DefaultIndent, missing)]);
+                break;
+            case YamlOutlineMapping { IsBlock: true } root
+                when root.Find("repos")!.Value is YamlOutlineSequence { IsBlock: true, Items.Count: > 0 } repos
+                     && TextLines.LinePrefix(text, repos.Items[0].Start) is var prefix && prefix.Trim() == "-":
+                insertions.Add(
+                    TextLines.NextLineStart(text, repos.ContentEnd),
+                    LocalRepository(prefix.IndexOf('-', StringComparison.Ordinal), prefix.Length, missing));
+                break;
+            default:
+                return [.. messages, Refused($"{FileName} has no 'repos' list Tenet can add to, so Tenet did not change it", missing)];
+        }
+
+        var written = files.WriteText(site.RepositoryRoot, path, insertions.ApplyTo(text), executable: false);
+        if (!written.IsSuccess)
+        {
+            return [.. messages, new InitMessage(InitOutcome.Refused, written.Error.Message)];
+        }
+
+        messages.AddRange(missing.Select(hook =>
+            new InitMessage(InitOutcome.Changed, $"Added a local hook that runs `{HookCommand.For(HookToolName.Git, hook)}` to {FileName}.")));
+        messages.Add(new InitMessage(
+            InitOutcome.Note,
+            "Run `pre-commit install " + string.Join(' ', missing.Select(hook => "--hook-type " + hook)) + "` so git runs them."));
+        return messages;
+    }
+
+    // One `repo: local` entry; its dash at column `dash`, its keys at column `keys`.
+    private static IEnumerable<string> LocalRepository(int dash, int keys, IEnumerable<string> hooks)
+    {
+        yield return TextLines.Spaces(dash) + "-" + TextLines.Spaces(keys - dash - 1) + "repo: local";
+        yield return TextLines.Spaces(keys) + "hooks:";
+        var item = TextLines.Spaces(keys + DefaultIndent);
+        foreach (var hook in hooks)
+        {
+            yield return TextLines.Spaces(keys) + "- id: tenet-" + hook;
+            yield return item + "name: tenet " + hook;
+            yield return item + "entry: " + HookCommand.For(HookToolName.Git, hook);
+            yield return item + "language: system";
+            yield return item + "pass_filenames: false";
+            yield return item + "always_run: true";
+            yield return item + "stages: [" + hook + "]";
+        }
+    }
+
+    private static InitMessage Refused(string reason, IEnumerable<string> hooks) =>
+        new(InitOutcome.Refused,
+            $"{reason.TrimEnd('.')}. Add a local hook that runs "
+            + string.Join(" and ", hooks.Select(hook => $"`{HookCommand.For(HookToolName.Git, hook)}` at stage {hook}")) + " yourself.");
+}
