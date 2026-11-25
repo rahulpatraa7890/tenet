@@ -63,7 +63,8 @@ Items marked **(v2)** are not in the first version. REQUIREMENTS.md §3 is the s
 | Detect "is this a correction?" | Yes | Small/fast model (cheap, runs often) | The user message and the AI edit it refers to |
 | Assign a correction to a cluster | Yes | Small model | The correction diff and the open clusters' one-line rule statements |
 | Infer the rule from a cluster of corrections | Yes | Strong model | The cluster's correction diffs |
-| Write the ast-grep rule | Yes | Strong model, then validated by running it | The rule and the correction diffs |
+| Write the ast-grep rule and its optional fix | Yes | Strong model, then validated by running it | The rule and the correction diffs (or the confirmed examples) |
+| Write examples for a rule stated in words (`tenet learn --rule`) | Yes | Strong model; the developer confirms the examples | The statement and the developer's example snippets |
 | Backtest the rule | No (runs the check) + small model to judge borderline hits | Small model | The rule and the matched code snippet |
 | Run checks on edits | **Never** | — | — |
 | Write handoff | **Never** (plain code from stored state: latest request, the agent's todo list, uncommitted AI-edited files, chat corrections already found) | — | — |

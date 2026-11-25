@@ -47,7 +47,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [ ] **T1.2** `IProcessRunner` + `TimeoutProcessRunner` (argument list, timeout, cancellation).
 - [ ] **T1.3** `IRedactor` with every built-in kind in SPEC.md §8, one positive and one negative test per kind (FR-15).
 - [ ] **T1.4** SQLite connection factory (WAL, busy timeout, foreign keys) and the migration runner with `schema_version`.
-- [ ] **T1.5** Migration 001: tables for sessions, events, ai_edits, commits. Stores: `ISessionStore`, `IEventStore`, `IAiEditStore`, `ICommitStore` (accept only `Redacted<T>`).
+- [ ] **T1.5** Migration 001: tables for sessions, events, ai_edits (with `source`, `live` by default; ARCHITECTURE.md §5), commits. Stores: `ISessionStore`, `IEventStore`, `IAiEditStore`, `ICommitStore` (accept only `Redacted<T>`).
 - [ ] **T1.6** Config: `IUserConfig` (SPEC.md §5.1) and `IRepoConfig` (§5.2), loaded separately. Unknown key = error; an `llm` section, endpoint, key or command in repo config = error with an explanation (FR-19).
 - [ ] **T1.7** `ITranscriptParser` contract tests + `ClaudeCodeTranscriptParser` (offset-based, tolerant; FR-3).
 - [ ] **T1.8** Ingest pipeline: parse → redact → store, offset advanced in the same transaction; missing or lagging transcript handled per SPEC.md §7.1 (FR-1, FR-2).
@@ -75,7 +75,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [ ] **T2.6** Call C1 and `ChatCorrectionDetector` per SPEC.md §7.3, with the C1 pre-filter of §9.1 (FR-5).
 - [ ] **T2.7** Call C2 and `IClusterer`; cluster lifecycle transitions; independent size per SPEC.md §7.4 (FR-6).
 - [ ] **T2.8** `tenet learn` (find + cluster only) and `--detach`, ending with the cost line of SPEC.md §9.1; Stop and post-commit hooks start it when `learning.auto` is on.
-- [ ] **T2.9** `IHistoryImporter` and `tenet sync --history` per SPEC.md §7.18: the existing Claude Code transcripts of the repository (fixture home folder in tests) and the commits of the last `learning.history_days` days; a second run stores nothing new. Adds `IClaudeHome` (fixture folder in tests), the repo config key `learning.history_days`, and `ai_edits.source` (FR-23).
+- [ ] **T2.9** `IHistoryImporter` and `tenet sync --history` per SPEC.md §7.18: the existing Claude Code transcripts of the repository (fixture home folder in tests) and the commits of the last `learning.history_days` days; a second run stores nothing new. Adds `IClaudeHome` (fixture folder in tests), the repo config key `learning.history_days`; history edits are stored with `ai_edits.source = history` (FR-23).
 
 **Gate 2:** acceptance rows FR-4, FR-5, FR-6 pass, and the history-import part of FR-23. **Dogfood starts here:** install the build on the two test projects and leave it running.
 
