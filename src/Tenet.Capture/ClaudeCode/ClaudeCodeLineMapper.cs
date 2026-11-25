@@ -62,6 +62,7 @@ internal static class ClaudeCodeLineMapper
 
             return type switch
             {
+                UserLine when IsNotTypedByTheUser(root) => MappedLine.Nothing,
                 UserLine => MapMessageLine(root, ClaudeCodeUserMessage.Map),
                 AssistantLine => MapMessageLine(root, ClaudeCodeAssistantMessage.Map),
                 _ when KnownUnusedLineTypes.Contains(type) => MappedLine.Nothing,
@@ -69,6 +70,16 @@ internal static class ClaudeCodeLineMapper
             };
         }
     }
+
+    /// <summary>
+    /// A user line the human did not type (SPEC.md §3.2, decision P10): a slash-command expansion or injected note
+    /// (<c>isMeta</c>), or a sub-agent's prompt from its parent agent (<c>isSidechain</c>). Only a JSON <c>true</c>
+    /// counts. Sub-agent assistant lines are read as usual, so their edits are AI edits.
+    /// </summary>
+    private static bool IsNotTypedByTheUser(JsonElement root) => IsTrue(root, "isMeta") || IsTrue(root, "isSidechain");
+
+    private static bool IsTrue(JsonElement element, string name) =>
+        JsonText.TryGetProperty(element, name, out var value) && value.ValueKind == JsonValueKind.True;
 
     private static MappedLine MapMessageLine(
         JsonElement root,
