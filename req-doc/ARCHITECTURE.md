@@ -153,7 +153,7 @@ The handoff is written by plain code, with no LLM call. Each field has a concret
 |---|---|---|---|---|---|
 | 1 | Capture | Tool | v1 | Reads new transcript lines and new commits; parses sessions into a common event format; records AI edits (from tool calls). Parsers skip unknown fields and event kinds with a warning | On every Claude Code hook call, on post-commit, on `tenet sync` |
 | 2 | Correction finder | Agent | v1 | Finds chat corrections ("no, do it this way") and silent corrections (AI's final lines vs committed code, noise filtered); assigns each to a cluster | After a session ends or a commit lands |
-| 3 | Check generator | Agent | v1 | Turns a rule into an ast-grep YAML rule (including import patterns) and a one-line note; a test is v2 | When a cluster reaches the threshold (default 3) |
+| 3 | Check generator | Agent | v1 | Turns a rule into an ast-grep YAML rule (including import patterns) and a one-line note; the rule's test file is written at approval (FR-18) | When a cluster reaches the threshold (default 3) |
 | — | Backtester | Agent + tool | v1 | Runs the candidate check on past commits and today's code; reports catches, false alarms and existing hits | Before every proposal |
 | 4 | Check runner | Tool | v1 | Runs approved checks on changed files; in hooks and pre-commit keeps only hits on changed lines; honours `tenet-ignore` comments (reason required); applies each rule's mode (off / shadow / warn / block); records the same content only once; returns rule id, file, line and how to fix | After every AI edit, pre-commit, CI |
 | 5 | Model profiles | Tool | v1 | Counts rule breaks per model per rule; resolves the session's current model; records `tenet wrong` feedback | After every check run |
@@ -242,6 +242,10 @@ tenet/
 │   ├── Tenet.Capture.Tests/
 │   ├── Tenet.Agent.Tests/
 │   ├── Tenet.Checks.Tests/
+│   ├── Tenet.Profiles.Tests/
+│   ├── Tenet.Handoff.Tests/
+│   ├── Tenet.Hooks.Tests/
+│   ├── Tenet.Cli.Tests/
 │   └── fixtures/                # sample transcripts + sample repos
 ├── tools/ast-grep/              # pinned ast-grep binaries per OS + VERSION file
 ├── .github/workflows/           # build, test, AOT publish per OS, sign and package
