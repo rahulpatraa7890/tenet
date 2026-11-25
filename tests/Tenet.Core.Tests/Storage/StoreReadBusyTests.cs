@@ -1,0 +1,65 @@
+using Microsoft.Data.Sqlite;
+using Tenet.Core.Results;
+using Tenet.Core.Storage;
+
+namespace Tenet.Core.Tests.Storage;
+
+// SPEC.md §6 (IRedactor row): read methods, like writes, return DatabaseBusy for a locked database rather than
+// throwing. In WAL mode a writer never blocks a reader, so the lock that matters is at connection open: another
+// process has the database in rollback-journal mode with an exclusive lock, and the store's switch to WAL (the
+// journal_mode pragma of every connection) cannot get the lock.
+public sealed class StoreReadBusyTests : IAsyncLifetime
+{
+    private static readonly TimeSpan HookBusyTimeout = TimeSpan.FromMilliseconds(250);
+
+    private StoreDatabase database = null!;
+    private SqliteConnection holder = null!;
+    private ISqliteConnectionFactory shortWait = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        database = await StoreDatabase.CreateAsync();
+        holder = await database.Connections.OpenWithoutJournalChangeAsync(Token);
+        await ExecuteAsync(holder, "PRAGMA journal_mode=DELETE;");
+        await ExecuteAsync(holder, "BEGIN EXCLUSIVE;");
+        shortWait = new SqliteConnectionFactory(database.DatabasePath, HookBusyTimeout);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await ExecuteAsync(holder, "ROLLBACK;");
+        await holder.DisposeAsync();
+        database.Dispose();
+    }
+
+    [Fact]
+    public async Task SessionStore_Get_WhileLocked_ReturnsDatabaseBusy() =>
+        AssertBusy(await new SqliteSessionStore(shortWait).GetAsync(TestKeys.Session1, Token));
+
+    [Fact]
+    public async Task EventStore_List_WhileLocked_ReturnsDatabaseBusy() =>
+        AssertBusy(await new SqliteEventStore(shortWait).ListBySessionAsync(TestKeys.Session1, Token));
+
+    [Fact]
+    public async Task AiEditStore_List_WhileLocked_ReturnsDatabaseBusy() =>
+        AssertBusy(await new SqliteAiEditStore(shortWait).ListBySessionAsync(TestKeys.Session1, Token));
+
+    [Fact]
+    public async Task CommitStore_Get_WhileLocked_ReturnsDatabaseBusy() =>
+        AssertBusy(await new SqliteCommitStore(shortWait).GetAsync(TestKeys.Sha, Token));
+
+    private static CancellationToken Token => StoreDatabase.Token;
+
+    private static void AssertBusy<T>(Result<T> result)
+    {
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCode.DatabaseBusy, result.Error.Code);
+    }
+
+    private static async Task ExecuteAsync(SqliteConnection connection, string sql)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync(Token);
+    }
+}

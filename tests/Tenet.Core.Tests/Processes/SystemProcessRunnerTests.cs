@@ -1,3 +1,4 @@
+using System.Text;
 using System.Diagnostics;
 using Tenet.Core.Processes;
 using Tenet.Core.Results;
@@ -64,6 +65,44 @@ public sealed class SystemProcessRunnerTests
 
         Assert.True(result.IsSuccess);
         Assert.Equal(HashOfEmptyContent, result.Value.StandardOutput.Trim());
+    }
+
+    // git patch-id reads the patch on stdin; the request's bytes reach the child exactly.
+    [Fact]
+    public async Task StandardInput_IsWrittenToTheChildThenClosed()
+    {
+        const string HashOfHelloLine = "ce013625030ba8dba906f756967f9e9ca394464a";
+        var request = new ProcessRequest(Git, ["hash-object", "--stdin"], StandardInput: "hello\n"u8.ToArray());
+
+        var result = await runner.RunAsync(request, LimitedToken());
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(HashOfHelloLine, result.Value.StandardOutput.Trim());
+    }
+
+    // Input larger than the pipe buffers, echoed back: writing stdin must not wait for the child to stop writing stdout.
+    [Fact]
+    public async Task LargeStandardInput_EchoedBack_IsReadFullyWithoutDeadlock()
+    {
+        var input = string.Concat(Enumerable.Repeat("café line\n", 300_000));
+
+        var result = await runner.RunAsync(
+            new ProcessRequest(Git, ["-c", "alias.tenet-test-cat=!cat", "tenet-test-cat"], StandardInput: Encoding.UTF8.GetBytes(input)),
+            LimitedToken());
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(input, result.Value.StandardOutput);
+    }
+
+    // Patch ids need git's exact bytes: output that is not valid UTF-8 is also kept byte for byte.
+    [Fact]
+    public async Task StandardOutputBytes_AreTheRawBytesEvenWhenNotUtf8()
+    {
+        var result = await runner.RunAsync(Alias("tenet-test-latin1", "!printf 'caf\\351\\n'"), LimitedToken());
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(new byte[] { (byte)'c', (byte)'a', (byte)'f', 0xE9, (byte)'\n' }, result.Value.StandardOutputBytes.ToArray());
+        Assert.Equal("caf�\n", result.Value.StandardOutput);
     }
 
     // The classic pipe deadlock: a child that fills both pipes blocks forever unless both are read at the same time.

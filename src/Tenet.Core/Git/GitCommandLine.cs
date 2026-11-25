@@ -1,0 +1,60 @@
+using Tenet.Core.Processes;
+
+namespace Tenet.Core.Git;
+
+/// <summary>
+/// The only place a git command line is built (R-SEC-10). It adds every flag of SPEC.md §7.13: a repository's own
+/// config, attributes, submodules and remotes are untrusted, so no call may run a program they name or fetch.
+/// </summary>
+internal static class GitCommandLine
+{
+    /// <summary>The config keys <see cref="SafetyQuery"/> lists: every filter command, and the object format.</summary>
+    public const string SafetyKeys = @"^(filter\..*\.(clean|process|smudge)|extensions\.objectformat)$";
+
+    private const string Executable = "git";
+    private static readonly string[] FilterCommands = ["clean", "process", "smudge"];
+
+    // Pinned output: the user's or repository's diff settings must not change what Tenet parses or the patch ids.
+    private static readonly string[] DiffOptions =
+    [
+        "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--no-renames",
+        "--diff-algorithm=myers",
+    ];
+
+    /// <summary>
+    /// <c>git config -z --get-regexp</c> for <see cref="SafetyKeys"/>. It runs before the filter drivers are known, with
+    /// every other safe option; listing config runs no filter.
+    /// </summary>
+    public static GitInvocation SafetyQuery(string repositoryRoot, string emptyAttributesFile) =>
+        new("config", new ProcessRequest(
+            Executable, [.. Global(repositoryRoot, emptyAttributesFile), "config", "-z", "--get-regexp", SafetyKeys]));
+
+    /// <summary>A command whose output is not a diff (patch-id).</summary>
+    public static GitInvocation Plain(GitSafety safety, string subcommand, IEnumerable<string> arguments, byte[]? standardInput = null) =>
+        new(subcommand, new ProcessRequest(Executable, [.. Safe(safety), subcommand, .. arguments], standardInput));
+
+    /// <summary><c>git diff</c>: also never looks inside a submodule.</summary>
+    public static GitInvocation Diff(GitSafety safety, IEnumerable<string> arguments) =>
+        DiffProducing(safety, "diff", ["--ignore-submodules=all", .. arguments]);
+
+    /// <summary><c>git log</c> or <c>git show</c>: submodules as short commit lines, no signature check, UTF-8 text.</summary>
+    public static GitInvocation History(GitSafety safety, string subcommand, IEnumerable<string> arguments) =>
+        DiffProducing(safety, subcommand, ["--submodule=short", "--no-show-signature", "--encoding=UTF-8", .. arguments]);
+
+    private static GitInvocation DiffProducing(GitSafety safety, string subcommand, IEnumerable<string> arguments) =>
+        new(subcommand, new ProcessRequest(
+            Executable,
+            [.. Safe(safety), "--attr-source=" + safety.EmptyTree, subcommand, .. DiffOptions, .. arguments]));
+
+    private static IEnumerable<string> Safe(GitSafety safety) =>
+        Global(safety.RepositoryRoot, safety.EmptyAttributesFile).Concat(BlankFilters(safety.FilterDrivers));
+
+    private static string[] Global(string repositoryRoot, string emptyAttributesFile) =>
+    [
+        "-C", repositoryRoot, "--no-lazy-fetch", "--work-tree=" + repositoryRoot,
+        "-c", "core.fsmonitor=false", "-c", "core.pager=cat", "-c", "core.attributesFile=" + emptyAttributesFile,
+    ];
+
+    private static IEnumerable<string> BlankFilters(IEnumerable<string> drivers) =>
+        drivers.SelectMany(driver => FilterCommands.SelectMany(command => new[] { "-c", $"filter.{driver}.{command}=" }));
+}
