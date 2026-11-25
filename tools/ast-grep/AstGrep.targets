@@ -46,7 +46,12 @@
       <_AstGrepArchivePath>$(_AstGrepDownloadDir)/$(_AstGrepArchiveName)</_AstGrepArchivePath>
     </PropertyGroup>
 
-    <!-- 1. Fetch from the official release when the binary is missing; the archive is checked before it is unpacked. -->
+    <!-- 1. Fetch from the official release when the binary is missing; the archive is checked before it is unpacked.
+         This needs the network on the first build. To build offline, place the official binary at
+         tools/ast-grep/<rid>/ yourself (and make it executable on macOS/Linux); it is still checked in step 2. -->
+    <PropertyGroup>
+      <_AstGrepFetched Condition="!Exists('$(AstGrepBinaryPath)')">true</_AstGrepFetched>
+    </PropertyGroup>
     <DownloadFile Condition="!Exists('$(AstGrepBinaryPath)')"
                   SourceUrl="$(_AstGrepReleaseBase)/$(_AstGrepVersion)/$(_AstGrepArchiveName)"
                   DestinationFolder="$(_AstGrepDownloadDir)" Retries="2" />
@@ -59,8 +64,9 @@
            Text="ast-grep archive $(_AstGrepArchiveName) has SHA-256 $(_AstGrepActualArchiveHash), expected $(_AstGrepArchiveHash) (tools/ast-grep/CHECKSUMS). It was deleted; nothing was unpacked." />
     <Unzip Condition="!Exists('$(AstGrepBinaryPath)')" SourceFiles="$(_AstGrepArchivePath)"
            DestinationFolder="$(_AstGrepRidDir)" Include="$(_AstGrepBinaryName)" />
-    <!-- Unzip does not keep the Unix execute bit. -->
-    <Exec Condition="'$(OS)' != 'Windows_NT'" Command="chmod +x &quot;$(AstGrepBinaryPath)&quot;" />
+    <!-- Unzip does not keep the Unix execute bit. Runs only right after unpacking; single quotes stop the shell from
+         expanding anything in the clone path. -->
+    <Exec Condition="'$(OS)' != 'Windows_NT' and '$(_AstGrepFetched)' == 'true'" Command="chmod +x '$(AstGrepBinaryPath)'" />
 
     <!-- 2. Always: the binary's bytes must equal the committed checksum. -->
     <GetFileHash Files="$(AstGrepBinaryPath)" Algorithm="SHA256">
