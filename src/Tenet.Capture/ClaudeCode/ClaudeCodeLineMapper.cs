@@ -15,6 +15,9 @@ internal static class ClaudeCodeLineMapper
     private const string UserLine = "user";
     private const string AssistantLine = "assistant";
 
+    // The model Claude Code writes on notices it makes itself (API errors, login and limit messages), not a real model.
+    private const string SyntheticModel = "<synthetic>";
+
     // Line types Claude Code 2.1.332 writes that carry nothing Tenet uses (fixture README, SPEC.md §3.2). They are
     // skipped quietly; any type not listed here or above is new and is skipped with a warning (FR-3).
     private static readonly FrozenSet<string> KnownUnusedLineTypes = FrozenSet.Create(
@@ -63,7 +66,7 @@ internal static class ClaudeCodeLineMapper
             return type switch
             {
                 UserLine => MapUserLine(root),
-                AssistantLine => MapMessageLine(root, ClaudeCodeAssistantMessage.Map),
+                AssistantLine => MapAssistantLine(root),
                 _ when KnownUnusedLineTypes.Contains(type) => MappedLine.Nothing,
                 _ => MappedLine.UnknownKind,
             };
@@ -78,6 +81,26 @@ internal static class ClaudeCodeLineMapper
     {
         var mapped = MapMessageLine(root, ClaudeCodeUserMessage.Map);
         return mapped.SkipReason is null && IsNotTypedByTheUser(root) ? MappedLine.Nothing : mapped;
+    }
+
+    /// <summary>
+    /// An assistant line's events, and the model it names (SPEC.md §7.9 step 3) unless it is a sub-agent
+    /// (<c>isSidechain</c>) line, it names no model or <c>&lt;synthetic&gt;</c>, or it is malformed.
+    /// </summary>
+    private static MappedLine MapAssistantLine(JsonElement root)
+    {
+        var mapped = MapMessageLine(root, ClaudeCodeAssistantMessage.Map);
+        if (mapped.SkipReason is not null
+            || IsTrue(root, "isSidechain")
+            || !JsonText.TryGetProperty(root, "message", out var message)
+            || StringProperty(message, "model") is not { } model
+            || string.IsNullOrWhiteSpace(model)
+            || model == SyntheticModel)
+        {
+            return mapped;
+        }
+
+        return mapped with { MainThreadModel = model };
     }
 
     /// <summary>

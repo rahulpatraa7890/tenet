@@ -33,6 +33,7 @@ public sealed class ClaudeCodeTranscriptParser : ITranscriptParser
         var lines = new List<TranscriptLineEvents>();
         var warnings = new List<TranscriptWarning>();
         var nextOffset = offset;
+        string? newestMainThreadModel = null;
 
         await foreach (var line in CompleteLineReader.ReadAsync(transcript, offset, maxLineBytes, cancellationToken).ConfigureAwait(false))
         {
@@ -54,13 +55,14 @@ public sealed class ClaudeCodeTranscriptParser : ITranscriptParser
                 lines.Add(new TranscriptLineEvents(line.Offset, mapped.Events));
             }
 
+            newestMainThreadModel = mapped.MainThreadModel ?? newestMainThreadModel;
             if (mapped.SkipReason is { } reason)
             {
                 warnings.Add(new TranscriptWarning(line.Offset, reason));
             }
         }
 
-        return new TranscriptParseResult(lines, warnings, nextOffset);
+        return new TranscriptParseResult(lines, warnings, nextOffset, newestMainThreadModel);
     }
 
     private static bool IsBlank(ReadOnlySpan<byte> line) => line.Trim(" \t\r"u8).IsEmpty;
