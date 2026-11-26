@@ -375,6 +375,7 @@ All defined in Core; implemented elsewhere; wired only in `Tenet.Cli` (R-ARCH-3)
 | `IRulePackStore` | Write and read rule packs (§5.8, §7.20) | Repository |
 | `IModelScorecard` | Compute the model scorecard (§7.21) | — |
 | `ICaptureBatchStore` | Save one ingest batch in a single short `BEGIN IMMEDIATE` transaction: the new events and AI edits of a session and its new `read_offset` (§7.1 steps 6–7), so a line is never stored twice; accepts only redacted records (owner decision 2026-11-25, T1.8) | Repository |
+| `RedactedJson` | Builds a JSON object only from `Redacted<string>` fields and returns it as `Redacted<string>` without a second redaction pass (owner decision 2026-11-26, T1.8) | Builder |
 | `IClaudeHome` | The Claude Code data folder: `CLAUDE_CONFIG_DIR`, else `~/.claude`; injected so tests use a fixture folder (R-TEST-4) | — |
 
 Expected failures return `Result<T>` with an `ErrorCode` (R-PAT-9). All async members take a `CancellationToken`.
@@ -387,10 +388,10 @@ Expected failures return `Result<T>` with an `ErrorCode` (R-PAT-9). All async me
 
 1. The hook adapter yields `session_id`, `transcript_path`, `cwd`.
 2. Find the repo root from `cwd`. If it has no `.tenet/`, exit 0 and do nothing.
-3. If the transcript file is missing, record that once in the log and continue with the rest of the hook (checks still run). If it is present but has no new complete lines yet, do nothing; the next hook call or `tenet sync` reads them.
+3. If the transcript file is missing, record that once per session in the log (the session remembers that it was noted; migration 002) and continue with the rest of the hook (checks still run). If it is present but has no new complete lines yet, do nothing; the next hook call or `tenet sync` reads them.
 4. Read the transcript from `sessions.read_offset` to the end. Only complete lines are consumed; a half-written last line waits for the next call. A stored offset beyond the end of the file means the transcript was replaced: reading restarts at 0 with a warning, and events already stored are not stored twice: the database keys each event and AI edit by (session, line_offset, seq) and skips a duplicate (ingest, T1.8).
 5. The parser maps each line to zero or more events. Unknown fields are ignored; an unknown event kind or a malformed line is skipped with a warning (R-ERR-2).
-6. Each event is redacted, then stored. Edit tool calls also produce an `ai_edits` row (file, model, before hash, after text).
+6. Each event is redacted field by field, then stored; the event payload JSON is assembled from the redacted fields by `RedactedJson` (Tenet.Core/Redaction) and is never redacted a second time, because a pattern could match across field borders and corrupt the JSON. An AI edit to a file outside the repository root is not stored as an AI edit; only a tool-call event without the file path is kept. `before_hash` is the SHA-256 of the redacted replaced text, so silent-correction matching (§7.2) hashes redacted text too. Edit tool calls also produce an `ai_edits` row (file, model, before hash, after text).
 7. `read_offset` is advanced in the same transaction as the inserts, so a line is never stored twice.
 
 Capture never depends on old transcript files: the AI tool may delete them (Claude Code deletes after 30 days by default).
@@ -478,7 +479,7 @@ Claude Code does not send the model with each edit. Every hook is its own proces
 
 1. in a `model-switch` hook call, the model named in its payload;
 2. in a `session-start` hook call, the payload's `model` field when present (it was absent in the T0.8 capture, and a resume with a new model sends no model at all);
-3. in any call, the newest model named on a main-thread AI line ingested in this call: `message.model` on `type: "assistant"` lines (confirmed in T0.8). Sub-agent (`isSidechain: true`) lines and lines without a model are skipped. This overrides the stored model, so a resume or a `/model` switch shows up at the next assistant line;
+3. in any call, the newest model named on a main-thread AI line ingested in this call: `message.model` on `type: "assistant"` lines (confirmed in T0.8). Sub-agent (`isSidechain: true`) lines, lines without a model, and lines whose model is `<synthetic>` (notices Claude Code writes itself: API errors, login and limit messages) are skipped. This overrides the stored model, so a resume or a `/model` switch shows up at the next assistant line;
 4. otherwise the model already stored on the session;
 5. otherwise `unknown`.
 
@@ -498,7 +499,7 @@ Rewritten at the end of every `post-tool-use` hook from stored state only, using
 
 ### 7.11 `tenet init` (FR-16)
 
-- Git hooks: if `core.hooksPath`, husky, lefthook or the pre-commit framework is in use, add Tenet's call to that setup; otherwise write `.git/hooks/pre-commit` and `post-commit`. An existing hook script is kept and Tenet's call is appended. Every Tenet line carries a `# tenet` marker so a second run, `doctor` and `uninstall` find it. Hook scripts are written with LF line endings.
+- Git hooks: if `core.hooksPath`, husky, lefthook or the pre-commit framework is in use, add Tenet's call to that setup; otherwise write `.git/hooks/pre-commit` and `post-commit`. An existing hook script is kept and Tenet's call is inserted right after its `#!` line (at the top when it has none), never appended: a shell script exits with its last command's status, so an appended line could switch an existing failing hook off, and a script ending in `exit` or `exec` would never reach it. In `pre-commit` the line is `tenet hook git pre-commit || exit $? # tenet`, so a block from Tenet stops the commit and otherwise the original script runs and keeps its own status (owner decision 2026-11-26, T1.15 security review). Every Tenet line carries a `# tenet` marker so a second run, `doctor` and `uninstall` find it. Hook scripts are written with LF line endings.
 - Tool hooks: merged into the tool's existing hook config; existing entries are kept. Each entry is exactly `tenet hook <tool> <event>` with `timeout` set; nothing else is ever written as a command.
 - The AI tool may ask the developer to trust or review the new hooks (Claude Code workspace trust, Codex hook review). `init` ends by telling the developer this, and that a company policy such as managed-hooks-only can prevent the hooks from running.
 - `.gitignore` gains `.tenet/tenet.db*`, `.tenet/logs/` and (unless `handoff.commit`) `.tenet/HANDOFF.md`.
