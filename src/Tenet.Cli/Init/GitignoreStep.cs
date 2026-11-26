@@ -16,7 +16,7 @@ internal sealed class GitignoreStep(GuardedFiles files) : IInitStep
 
     private InitMessage Write(InitContext context)
     {
-        string[] entries = [".tenet/tenet.db*", ".tenet/logs/", .. context.Config.Handoff.Commit ? Array.Empty<string>() : [".tenet/HANDOFF.md"]];
+        string[] entries = [".tenet/tenet.db*", ".tenet/logs/", ".tenet/installed.yml", .. context.Config.Handoff.Commit ? Array.Empty<string>() : [".tenet/HANDOFF.md"]];
         var path = Path.Combine(context.RepositoryRoot, FileName);
         var read = files.ReadText(context.RepositoryRoot, path);
         if (!read.IsSuccess)

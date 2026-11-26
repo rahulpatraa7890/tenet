@@ -9,6 +9,9 @@ internal static class MarkedLines
 {
     private static readonly string[] PosixShells = ["sh", "bash", "dash", "zsh", "ksh", "ash"];
 
+    // A UTF-8 byte order mark that an editor may put before the #! line; it is not part of that line.
+    private const char ByteOrderMark = (char)0xFEFF;
+
     /// <summary>
     /// Inserts <paramref name="line"/> into a hook script right after its <c>#!</c> line, or at the top when it has none
     /// (SPEC.md §7.11): a shell script exits with its last command's status, so an appended line could switch a failing
@@ -16,13 +19,38 @@ internal static class MarkedLines
     /// </summary>
     public static string InsertAfterInterpreterLine(string script, string line)
     {
-        if (!script.StartsWith("#!", StringComparison.Ordinal))
+        var start = ContentStart(script);
+        if (!script.AsSpan(start).StartsWith("#!", StringComparison.Ordinal))
         {
-            return Insert(script, 0, [line], "\n");
+            return Insert(script, start, [line], "\n");
         }
 
-        var lineBreak = script.IndexOf('\n', StringComparison.Ordinal);
+        var lineBreak = script.IndexOf('\n', start);
         return Insert(script, lineBreak < 0 ? script.Length : lineBreak + 1, [line], "\n");
+    }
+
+    /// <summary>
+    /// Inserts <paramref name="line"/> into a husky hook script right after husky 8's loader line
+    /// (<c>. "$(dirname -- "$0")/_/husky.sh"</c>), which runs the script again from that point and exits, or ends it at
+    /// once when <c>HUSKY=0</c>; before the loader Tenet would run twice. Without a loader line, as
+    /// <see cref="InsertAfterInterpreterLine"/>.
+    /// </summary>
+    public static string InsertAfterHuskyLoaderLine(string script, string line)
+    {
+        var index = 0;
+        foreach (var current in script.Split('\n'))
+        {
+            var next = index + current.Length + 1;
+            var trimmed = current.Trim();
+            if (trimmed.StartsWith(". ", StringComparison.Ordinal) && trimmed.Contains("husky.sh", StringComparison.Ordinal))
+            {
+                return Insert(script, Math.Min(next, script.Length), [line], "\n");
+            }
+
+            index = next;
+        }
+
+        return InsertAfterInterpreterLine(script, line);
     }
 
     /// <summary>
@@ -52,10 +80,11 @@ internal static class MarkedLines
 
     /// <summary>
     /// True when a shell line can be inserted safely: the script names a POSIX shell on its <c>#!</c> line, or has no such
-    /// line (git and husky then run it with sh).
+    /// line (git and husky then run it with sh). A byte order mark before <c>#!</c> is skipped.
     /// </summary>
     public static bool IsShellScript(string text)
     {
+        text = text[ContentStart(text)..];
         if (!text.StartsWith("#!", StringComparison.Ordinal))
         {
             return true;
@@ -76,4 +105,6 @@ internal static class MarkedLines
 
         return PosixShells.Contains(program, StringComparer.Ordinal);
     }
+
+    private static int ContentStart(string text) => text.Length > 0 && text[0] == ByteOrderMark ? 1 : 0;
 }

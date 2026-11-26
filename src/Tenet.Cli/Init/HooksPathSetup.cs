@@ -31,6 +31,7 @@ internal sealed class HooksPathSetup(HookScripts scripts) : IGitHookSetup
         }
 
         return [.. hookNames.Select(hook => scripts.Add(
-            site.RepositoryRoot, Path.Combine(folder, hook), Path.Combine(relative, hook).Replace('\\', '/'), hook))];
+            site.RepositoryRoot, Path.Combine(folder, hook), Path.Combine(relative, hook).Replace(Path.DirectorySeparatorChar, '/'), hook,
+            afterHuskyLoader: false, createdItem: null))];
     }
 }

@@ -33,6 +33,7 @@ internal sealed class ClaudeCodeHooksStep(GuardedFiles files, IReadOnlyList<Clau
     {
         var path = Path.Combine(repositoryRoot, ".claude", "settings.json");
         var read = files.ReadText(repositoryRoot, path);
+        var folderExisted = Directory.Exists(Path.GetDirectoryName(path));
         if (!read.IsSuccess)
         {
             return [new InitMessage(InitOutcome.Refused, read.Error.Message)];
@@ -123,12 +124,16 @@ internal sealed class ClaudeCodeHooksStep(GuardedFiles files, IReadOnlyList<Clau
         var written = files.WriteText(repositoryRoot, path, Encoding.UTF8.GetString(insertions.ApplyTo()), executable: false);
         messages.Add(written.IsSuccess
             ? new InitMessage(InitOutcome.Changed, $"Added Claude Code hooks to {Label}: " + string.Join(", ", missing.Select(entry => entry.Command)) + ".")
+            {
+                Created = [.. read.Value is null ? [InstalledItem.ClaudeSettingsFile] : Array.Empty<InstalledItem>(), .. folderExisted ? Array.Empty<InstalledItem>() : [InstalledItem.ClaudeFolder]],
+            }
             : new InitMessage(InitOutcome.Refused, written.Error.Message));
         return messages;
     }
 
-    // Exact: a group with exactly the entry's matcher holds a handler that is exactly what Tenet writes. Different: a
-    // handler runs Tenet's command (ignoring surrounding spaces) but differs in type, timeout, matcher or spacing.
+    // Exact: a group with exactly the entry's matcher holds a handler that is exactly what Tenet writes. Different: some
+    // handler runs Tenet's command (ignoring surrounding spaces) but differs in type, timeout, matcher or spacing, even
+    // when an exact one is there too.
     private static EntryState Find(JsonOutlineObject? hooks, ClaudeCodeHookEntry entry)
     {
         if (hooks?.Find(entry.Event)?.Value is not JsonOutlineArray groups)
@@ -136,7 +141,8 @@ internal sealed class ClaudeCodeHooksStep(GuardedFiles files, IReadOnlyList<Clau
             return EntryState.Missing;
         }
 
-        var state = EntryState.Missing;
+        var sawExact = false;
+        var sawDifferent = false;
         foreach (var group in groups.Items.OfType<JsonOutlineObject>())
         {
             if (group.Find("hooks")?.Value is not JsonOutlineArray handlers)
@@ -156,16 +162,13 @@ internal sealed class ClaudeCodeHooksStep(GuardedFiles files, IReadOnlyList<Clau
                     && handler.Find("timeout")?.Value is JsonOutlineValue { Literal: { } timeout }
                     && timeout == HookCommand.TimeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture)
                     && (group.Find("matcher")?.Value is JsonOutlineValue { Text: var matcher } ? matcher == entry.Matcher : entry.Matcher is null);
-                if (exact)
-                {
-                    return EntryState.Exact;
-                }
-
-                state = EntryState.Different;
+                sawExact |= exact;
+                sawDifferent |= !exact;
             }
         }
 
-        return state;
+        // A loose copy beside an exact entry is still reported: Claude Code would run both.
+        return sawDifferent ? EntryState.Different : sawExact ? EntryState.Exact : EntryState.Missing;
     }
 
     private static InitMessage Refused(string reason) => new(InitOutcome.Refused, $"{Label} was not changed: {reason}.");

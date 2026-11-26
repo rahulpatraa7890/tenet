@@ -36,6 +36,18 @@ public sealed class YamlOutlineTests
         Assert.Contains("key that is not plain text", result.Error.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("pre-commit: 1\npre-commit: 2\n")]
+    [InlineData("a:\n  b: 1\n  b: 2\n")]
+    [InlineData("- {x: 1, x: 2}\n")]
+    public void Parse_DuplicateKeyInAMapping_IsRefused(string text)
+    {
+        var result = YamlOutline.Parse(text, "lefthook.yml");
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("appears more than once", result.Error.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Parse_RecordsAnchorsAliasesAndMergeKeys()
     {

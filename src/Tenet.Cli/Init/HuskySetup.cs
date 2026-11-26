@@ -32,7 +32,9 @@ internal sealed class HuskySetup(HookScripts scripts) : IGitHookSetup
     public IReadOnlyList<InitMessage> Install(GitHookSite site, IReadOnlyList<string> hookNames)
     {
         var messages = hookNames
-            .Select(hook => scripts.Add(site.RepositoryRoot, Path.Combine(site.RepositoryRoot, Folder, hook), $"{Folder}/{hook}", hook))
+            .Select(hook => scripts.Add(
+                site.RepositoryRoot, Path.Combine(site.RepositoryRoot, Folder, hook), $"{Folder}/{hook}", hook, afterHuskyLoader: true,
+                hook == GitHooksStep.PreCommit ? InstalledItem.HuskyPreCommit : InstalledItem.HuskyPostCommit))
             .ToList();
         if (site.Location.ConfiguredPath is null)
         {

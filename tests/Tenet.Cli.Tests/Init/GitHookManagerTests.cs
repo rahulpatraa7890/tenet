@@ -36,6 +36,24 @@ public sealed class GitHookManagerTests : IAsyncLifetime
         await AssertSecondRunChangesNothingAsync();
     }
 
+    // husky 8 re-runs the script from its loader line, so Tenet's line goes after the loader, not after #!.
+    [Theory]
+    [InlineData("#!/usr/bin/env sh\n. \"$(dirname -- \"$0\")/_/husky.sh\"\n\nnpx lint-staged\n",
+                "#!/usr/bin/env sh\n. \"$(dirname -- \"$0\")/_/husky.sh\"\ntenet hook git pre-commit || exit $? # tenet\n\nnpx lint-staged\n")]
+    [InlineData("#!/bin/sh\n. \"$(dirname \"$0\")/_/husky.sh\"",
+                "#!/bin/sh\n. \"$(dirname \"$0\")/_/husky.sh\"\ntenet hook git pre-commit || exit $? # tenet")]
+    [InlineData("npx lint-staged\n", "tenet hook git pre-commit || exit $? # tenet\nnpx lint-staged\n")]
+    public async Task FR16_Husky8LoaderLine_TenetGoesRightAfterIt(string existing, string expected)
+    {
+        await repository.GitAsync("config", "core.hooksPath", ".husky");
+        repository.Write(".husky/pre-commit", existing);
+
+        await InitRun.RunAsync(repository);
+
+        Assert.Equal(expected, repository.Read(".husky/pre-commit"));
+        Assert.Equal(existing, TextAssert.RemoveMarkedLines(repository.Read(".husky/pre-commit")));
+    }
+
     [Fact]
     public async Task FR16_HuskyFolderWithoutHooksPathYet_IsUsed()
     {
@@ -121,6 +139,9 @@ public sealed class GitHookManagerTests : IAsyncLifetime
     [InlineData("pre-commit: &hook\n  commands:\n    lint:\n      run: x\npost-commit: *hook\n")]
     [InlineData("defaults: &defaults\n  post-commit:\n    commands:\n      log:\n        run: x\n<<: *defaults\npre-commit:\n  commands:\n    lint:\n      run: x\n")]
     [InlineData("pre-commit:\n  commands:\n    lint:\n      run: x\n...\n")]
+    [InlineData("a: &a\n  parallel: true\nb: &b\n  piped: true\npre-commit:\n  <<: [*a, *b]\n  commands:\n    lint:\n      run: x\n")]
+    [InlineData("pre-commit:\n  commands:\n    lint:\n      run: x\npre-commit:\n  commands:\n    test:\n      run: y\n")]
+    [InlineData("pre-commit:\n  commands:\n    lint:\n      run: x\n    lint:\n      run: y\n")]
     [InlineData("pre-commit: {commands: {lint: {run: x}}}\n")]
     [InlineData("pre-commit:\n  commands:\n    tenet:\n      run: something else\n")]
     [InlineData("- not a mapping\n")]
@@ -183,6 +204,7 @@ public sealed class GitHookManagerTests : IAsyncLifetime
     [InlineData("repos:\n  - *shared\n")]
     [InlineData("<<: *defaults\nrepos:\n  - repo: https://example.invalid/x\n    rev: v1\n    hooks:\n      - id: y\n")]
     [InlineData("repos:\n  - repo: https://example.invalid/x\n    rev: v1\n    hooks:\n      - id: y\n...\n")]
+    [InlineData("repos:\n  - repo: https://example.invalid/x\n    rev: v1\n    hooks:\n      - id: y\nrepos:\n  - repo: https://example.invalid/z\n    rev: v1\n    hooks:\n      - id: w\n")]
     public async Task FR16_PreCommitFrameworkConfigTenetCannotEditSafely_IsLeftAloneAndReported(string config)
     {
         repository.Write(".pre-commit-config.yaml", config);

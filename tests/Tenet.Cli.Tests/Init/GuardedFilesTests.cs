@@ -43,6 +43,23 @@ public sealed class GuardedFilesTests : IDisposable
         Assert.Equal("new", File.ReadAllText(path));
     }
 
+    // The file is replaced by a new one (written beside it, then moved over it), never truncated and rewritten in
+    // place: a half-written file is never seen, and a hard link to the old file elsewhere keeps its content.
+    [Fact]
+    public void Write_ExistingFile_IsReplacedNotRewrittenInPlace()
+    {
+        var path = Path.Combine(root, "x.txt");
+        var hardLink = Path.Combine(outside, "x-link.txt");
+        File.WriteAllText(path, "old");
+        CreateHardLink(hardLink, path);
+
+        Assert.True(files.WriteText(root, path, "new", executable: false).IsSuccess);
+
+        Assert.Equal("new", File.ReadAllText(path));
+        Assert.Equal("old", File.ReadAllText(hardLink));
+        Assert.Equal(["x.txt"], Directory.GetFiles(root).Select(Path.GetFileName));
+    }
+
     [Fact]
     public void Read_KeepsAByteOrderMarkAndCarriageReturns()
     {
@@ -158,6 +175,20 @@ public sealed class GuardedFilesTests : IDisposable
         {
             Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(path));
         }
+    }
+
+    // A hard link needs no special rights: `mklink /H` on Windows, `ln` elsewhere.
+    private static void CreateHardLink(string link, string target)
+    {
+        var startInfo = OperatingSystem.IsWindows()
+            ? new System.Diagnostics.ProcessStartInfo("cmd.exe") { ArgumentList = { "/c", "mklink", "/H", link, target } }
+            : new System.Diagnostics.ProcessStartInfo("ln") { ArgumentList = { target, link } };
+        startInfo.UseShellExecute = false;
+        startInfo.RedirectStandardOutput = true;
+        startInfo.RedirectStandardError = true;
+        using var process = System.Diagnostics.Process.Start(startInfo) ?? throw new InvalidOperationException("link tool did not start.");
+        process.WaitForExit(TimeSpan.FromSeconds(30));
+        Assert.True(process.ExitCode == 0, "hard link failed: " + process.StandardError.ReadToEnd());
     }
 
     public void Dispose()

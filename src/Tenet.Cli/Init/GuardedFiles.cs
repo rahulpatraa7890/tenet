@@ -62,10 +62,13 @@ internal sealed class GuardedFiles
         }
     }
 
+
     /// <summary>
-    /// Writes <paramref name="text"/> to <paramref name="path"/>, creating its folders. An existing file is rewritten in
-    /// place, so it keeps its permissions; a new file is created only if nothing (not even a dangling link) is there, and
-    /// is executable on Unix when <paramref name="executable"/> is true.
+    /// Writes <paramref name="text"/> to <paramref name="path"/>, creating its folders. The text goes into a new temporary
+    /// file in the same folder, which then replaces the file in one step, so nobody sees a half-written file and a hard
+    /// link to the old file elsewhere is not written through. An existing file's Unix permissions are kept; a new file is
+    /// executable on Unix when <paramref name="executable"/> is true, and is created only if nothing (not even a dangling
+    /// link) is there.
     /// </summary>
     public Result WriteText(string baseFolder, string path, string text, bool executable)
     {
@@ -74,39 +77,61 @@ internal sealed class GuardedFiles
             return Result.Failure(refused);
         }
 
+        var fullPath = Path.GetFullPath(path);
+        var folder = Path.GetDirectoryName(fullPath)!;
+        var temporary = Path.Combine(folder, $".{Path.GetFileName(fullPath)}.tenet-{Guid.NewGuid():N}.tmp");
         try
         {
-            CreateFolders(baseFolder, Path.GetDirectoryName(Path.GetFullPath(path))!);
+            CreateFolders(baseFolder, folder);
+            var exists = File.Exists(fullPath);
 
-            // A link created since the check above is refused again by the open: a new file uses CreateNew, which fails
-            // on any existing entry, and an existing file is checked once more right before it is opened.
-            var bytes = StrictUtf8.GetBytes(text);
-            if (File.Exists(path))
+            // Checked once more right before the replace: a link created since the first check is refused. The rename
+            // replaces a link itself rather than following it, and a new file is never moved over anything.
+            if (Refuse(baseFolder, fullPath) is { } link)
             {
-                if (Refuse(baseFolder, path) is { } link)
-                {
-                    return Result.Failure(link);
-                }
-
-                using var existing = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.Read);
-                existing.SetLength(0);
-                existing.Write(bytes);
-                return Result.Success();
+                return Result.Failure(link);
             }
 
-            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.Read };
-            if (executable && !OperatingSystem.IsWindows())
+            UnixFileMode? mode = OperatingSystem.IsWindows() ? null
+                : exists ? File.GetUnixFileMode(fullPath)
+                : executable ? ExecutableMode
+                : null;
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
+            using (var stream = new FileStream(temporary, options))
             {
-                options.UnixCreateMode = ExecutableMode;
+                stream.Write(StrictUtf8.GetBytes(text));
+                stream.Flush(flushToDisk: true);
             }
 
-            using var created = new FileStream(path, options);
-            created.Write(bytes);
+            if (mode is { } unixMode && !OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(temporary, unixMode);
+            }
+
+            File.Move(temporary, fullPath, overwrite: exists);
             return Result.Success();
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
+            DeleteQuietly(temporary);
             return Result.Failure(new Error(ErrorCode.FileWriteFailed, $"{path} cannot be written: {exception.Message}"));
+        }
+    }
+
+    // Removes a temporary file left by a failed write.
+    private static void DeleteQuietly(string temporary)
+    {
+        try
+        {
+            File.Delete(temporary);
+        }
+        catch (IOException)
+        {
+            // The write already failed and is reported; a leftover temporary file changes nothing the developer relies on.
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // As above.
         }
     }
 

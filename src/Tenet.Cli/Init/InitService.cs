@@ -4,11 +4,17 @@ using Tenet.Core.Init;
 namespace Tenet.Cli.Init;
 
 /// <summary>
-/// <c>tenet init</c> (SPEC.md §2, §7.11; FR-16): makes sure the repo config exists and is valid, then runs each step
-/// in order. Init never opens a network connection (R-SEC-14) and never replaces what is there; run twice, it
-/// changes nothing.
+/// <c>tenet init</c> (SPEC.md §2, §7.11; FR-16): makes sure the repo config exists and is valid, runs each step in
+/// order, records what the steps created in <c>.tenet/installed.yml</c>, and ends with the closing notice. Init never
+/// opens a network connection (R-SEC-14) and never replaces what is there; run twice, it changes nothing.
 /// </summary>
-internal sealed class InitService(string repositoryRoot, RepoConfigFile repoConfigFile, IRepoConfig repoConfig, IReadOnlyList<IInitStep> steps)
+internal sealed class InitService(
+    string repositoryRoot,
+    RepoConfigFile repoConfigFile,
+    IRepoConfig repoConfig,
+    IReadOnlyList<IInitStep> steps,
+    InstalledRecord installedRecord,
+    IInitStep closing)
 {
     /// <summary>Runs init and returns its report.</summary>
     public async Task<IReadOnlyList<InitMessage>> RunAsync(bool noHooks, CancellationToken cancellationToken)
@@ -33,6 +39,8 @@ internal sealed class InitService(string repositoryRoot, RepoConfigFile repoConf
             messages.AddRange(await step.RunAsync(context, cancellationToken).ConfigureAwait(false));
         }
 
+        messages.Add(installedRecord.Update(repositoryRoot, [.. messages.SelectMany(message => message.Created).Distinct()]));
+        messages.AddRange(await closing.RunAsync(context, cancellationToken).ConfigureAwait(false));
         return messages;
     }
 }

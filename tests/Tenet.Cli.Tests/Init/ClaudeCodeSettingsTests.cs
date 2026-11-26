@@ -151,6 +151,25 @@ public sealed class ClaudeCodeSettingsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task FR16_LooseTenetEntryBesideAnExactOne_IsStillReported()
+    {
+        const string existing =
+            "{\"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"tenet hook claude-code stop\", \"timeout\": 2}]}, "
+            + "{\"hooks\": [{\"type\": \"command\", \"command\": \"tenet hook claude-code stop\"}]}]}}";
+        repository.Write(SettingsPath, existing);
+
+        var run = await InitRun.RunAsync(repository);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Contains("Stop", run.Error, StringComparison.Ordinal);
+        using var before = JsonDocument.Parse(existing);
+        using var after = JsonDocument.Parse(repository.Read(SettingsPath));
+        Assert.Equal(
+            before.RootElement.GetProperty("hooks").GetProperty("Stop").GetRawText(),
+            after.RootElement.GetProperty("hooks").GetProperty("Stop").GetRawText());
+    }
+
+    [Fact]
     public async Task FR16_ClaudeFolderIsALink_NothingIsWrittenThroughIt()
     {
         // A repository could point .claude at the user's own Claude folder; init must not write there (R-SEC-6).

@@ -105,6 +105,77 @@ public sealed class HookScriptExecutionTests : IAsyncLifetime
         Assert.Contains("hook git post-commit", Calls(), StringComparison.Ordinal);
     }
 
+    // husky 8: core.hooksPath is .husky, and each hook script sources .husky/_/husky.sh, which re-runs the script once
+    // with `sh -e "$0"` (husky_skip_init set) and exits with its code, or exits 0 at once when HUSKY=0. This runner is
+    // written from husky 8.0.x's husky.sh as remembered (not copied from a download); the parts that matter here are
+    // the re-run and the HUSKY=0 exit.
+    private const string Husky8Runner =
+        "#!/usr/bin/env sh\n" +
+        "if [ -z \"$husky_skip_init\" ]; then\n" +
+        "  debug () {\n" +
+        "    if [ \"$HUSKY_DEBUG\" = \"1\" ]; then\n" +
+        "      echo \"husky (debug) - $1\"\n" +
+        "    fi\n" +
+        "  }\n" +
+        "\n" +
+        "  readonly hook_name=\"$(basename -- \"$0\")\"\n" +
+        "  debug \"starting $hook_name...\"\n" +
+        "\n" +
+        "  if [ \"$HUSKY\" = \"0\" ]; then\n" +
+        "    debug \"HUSKY env variable is set to 0, skipping hook\"\n" +
+        "    exit 0\n" +
+        "  fi\n" +
+        "\n" +
+        "  if [ -f ~/.huskyrc ]; then\n" +
+        "    debug \"sourcing ~/.huskyrc\"\n" +
+        "    . ~/.huskyrc\n" +
+        "  fi\n" +
+        "\n" +
+        "  readonly husky_skip_init=1\n" +
+        "  export husky_skip_init\n" +
+        "  sh -e \"$0\" \"$@\"\n" +
+        "  exitCode=\"$?\"\n" +
+        "\n" +
+        "  if [ $exitCode != 0 ]; then\n" +
+        "    echo \"husky - $hook_name hook exited with code $exitCode (error)\"\n" +
+        "  fi\n" +
+        "\n" +
+        "  if [ $exitCode = 127 ]; then\n" +
+        "    echo \"husky - command not found in PATH=$PATH\"\n" +
+        "  fi\n" +
+        "\n" +
+        "  exit $exitCode\n" +
+        "fi\n";
+
+    [Theory]
+    [InlineData(null, 1)]
+    [InlineData("0", 0)]
+    public async Task FR16_Husky8Script_RunsTenetOnceAndNotWithHuskyOff(string? husky, int expectedCalls)
+    {
+        await repository.GitAsync("config", "core.hooksPath", ".husky");
+        WriteFile(".husky/_/husky.sh", Husky8Runner);
+        WriteFile(".husky/pre-commit", "#!/usr/bin/env sh\n. \"$(dirname -- \"$0\")/_/husky.sh\"\n\necho checked\n");
+        await InitRun.RunAsync(repository);
+        FakeTenet(exitCode: 0);
+
+        var commit = await RunAsync("git", ["-C", repository.Root, "commit", "--quiet", "-m", "test"], husky);
+
+        Assert.Equal(0, commit);
+        Assert.Equal(expectedCalls, Calls().Split('\n').Count(line => line.Contains("hook git pre-commit", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task FR16_Husky8Script_ABlockFromTenetStopsTheCommit()
+    {
+        await repository.GitAsync("config", "core.hooksPath", ".husky");
+        WriteFile(".husky/_/husky.sh", Husky8Runner);
+        WriteFile(".husky/pre-commit", "#!/usr/bin/env sh\n. \"$(dirname -- \"$0\")/_/husky.sh\"\n\necho checked\n");
+        await InitRun.RunAsync(repository);
+        FakeTenet(exitCode: 1);
+
+        Assert.NotEqual(0, await CommitAsync());
+    }
+
     [Fact]
     public async Task FR16_NewPreCommit_ABlockFromTenetStopsTheCommit()
     {
@@ -112,6 +183,12 @@ public sealed class HookScriptExecutionTests : IAsyncLifetime
         FakeTenet(exitCode: 1);
 
         Assert.NotEqual(0, await CommitAsync());
+    }
+
+    private void WriteFile(string relativePath, string content)
+    {
+        repository.Write(relativePath, content);
+        MakeExecutable(repository.PathOf(relativePath));
     }
 
     private void WriteHook(string hook, string content)
@@ -154,7 +231,7 @@ public sealed class HookScriptExecutionTests : IAsyncLifetime
         return shell;
     }
 
-    private async Task<int> RunAsync(string program, string[] arguments)
+    private async Task<int> RunAsync(string program, string[] arguments, string? husky = null)
     {
         var startInfo = new ProcessStartInfo(program)
         {
@@ -168,6 +245,10 @@ public sealed class HookScriptExecutionTests : IAsyncLifetime
         }
 
         startInfo.Environment["PATH"] = fakeBin + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
+        if (husky is not null)
+        {
+            startInfo.Environment["HUSKY"] = husky;
+        }
         using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("git did not start.");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(60));

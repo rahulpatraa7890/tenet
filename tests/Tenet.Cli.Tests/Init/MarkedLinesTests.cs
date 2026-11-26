@@ -36,6 +36,38 @@ public sealed class MarkedLinesTests
         Assert.Equal(existing, TextAssert.RemoveMarkedLines(inserted));
     }
 
+    // A UTF-8 byte order mark before #! is not part of the interpreter line Tenet looks at.
+    private const char ByteOrderMark = (char)0xFEFF;
+
+    [Fact]
+    public void FR16_ByteOrderMarkBeforeInterpreterLine_IsSkipped()
+    {
+        var script = ByteOrderMark + "#!/bin/sh\nnpm test\n";
+
+        var inserted = MarkedLines.InsertAfterInterpreterLine(script, Line);
+
+        Assert.Equal(ByteOrderMark + "#!/bin/sh\n" + Line + "\nnpm test\n", inserted);
+        Assert.Equal(script, TextAssert.RemoveMarkedLines(inserted));
+        Assert.True(MarkedLines.IsShellScript(script));
+    }
+
+    [Fact]
+    public void FR16_ByteOrderMarkBeforeAPythonInterpreterLine_IsNotAShellScript()
+    {
+        Assert.False(MarkedLines.IsShellScript(ByteOrderMark + "#!/usr/bin/env python3\nimport sys\n"));
+    }
+
+    [Fact]
+    public void FR16_Husky8LoaderLine_TenetGoesAfterIt()
+    {
+        const string script = "#!/usr/bin/env sh\n. \"$(dirname -- \"$0\")/_/husky.sh\"\n\nnpx lint-staged\n";
+
+        Assert.Equal(
+            "#!/usr/bin/env sh\n. \"$(dirname -- \"$0\")/_/husky.sh\"\n" + Line + "\n\nnpx lint-staged\n",
+            MarkedLines.InsertAfterHuskyLoaderLine(script, Line));
+        Assert.Equal("#!/bin/sh\n" + Line + "\nnpm test\n", MarkedLines.InsertAfterHuskyLoaderLine("#!/bin/sh\nnpm test\n", Line));
+    }
+
     [Fact]
     public void FR20_InsertedLinesInTheMiddle_RemoveToTheExactText()
     {

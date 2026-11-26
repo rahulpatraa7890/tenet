@@ -83,6 +83,13 @@ internal static class YamlOutline
                     return (null, "it has a key that is not plain text");
                 }
 
+                // Tools disagree on which of two equal keys wins, so Tenet could add to the one that is ignored.
+                if (entries.Any(entry => entry.Key.Value == keyScalar.Value))
+                {
+                    var shown = keyScalar.Value.Length <= 64 && !keyScalar.Value.Any(char.IsControl) ? $"'{keyScalar.Value}'" : "(a long or multi-line key)";
+                    return (null, $"the key {shown} appears more than once in one mapping");
+                }
+
                 var value = ReadNode(parser, depth + 1);
                 if (value.Problem is not null)
                 {

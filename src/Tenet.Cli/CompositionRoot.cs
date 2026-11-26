@@ -92,9 +92,9 @@ internal static class CompositionRoot
             new ClaudeIncludeStep(files),
             new ClaudeCodeHooksStep(files, ClaudeCodeHookEntry.All),
             new GitHooksStep(git, gitHookSetups),
-            new TrustNoticeStep(),
         ];
-        return new InitService(repositoryRoot, new RepoConfigFile(files), new YamlRepoConfig(repositoryRoot), steps);
+        return new InitService(
+            repositoryRoot, new RepoConfigFile(files), new YamlRepoConfig(repositoryRoot), steps, new InstalledRecord(files), new TrustNoticeStep());
     }
 
     private static async Task<int> RunInitAsync(CliEnvironment environment, bool noHooks, CancellationToken cancellationToken)

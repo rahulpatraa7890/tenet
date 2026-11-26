@@ -26,7 +26,7 @@ public sealed class InitTests : IAsyncLifetime
         Assert.True(run.ExitCode == 0, run.ToString());
         Assert.Equal("", run.Error);
         Assert.True(new YamlRepoConfig(repository.Root).Load().IsSuccess);
-        Assert.Equal(".tenet/tenet.db*\n.tenet/logs/\n.tenet/HANDOFF.md\n", repository.Read(".gitignore"));
+        Assert.Equal(".tenet/tenet.db*\n.tenet/logs/\n.tenet/installed.yml\n.tenet/HANDOFF.md\n", repository.Read(".gitignore"));
         Assert.StartsWith("<!-- tenet:begin (generated; do not edit by hand) -->\n## Project rules (enforced by Tenet)\n", repository.Read("AGENTS.md"));
         Assert.EndsWith("Current progress for a new session: .tenet/HANDOFF.md\n<!-- tenet:end -->\n", repository.Read("AGENTS.md"));
         Assert.Equal("@AGENTS.md\n", repository.Read("CLAUDE.md"));
@@ -67,7 +67,7 @@ public sealed class InitTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task FR16_ExistingPreCommitScript_IsKeptAndTenetIsAppended()
+    public async Task FR16_ExistingPreCommitScript_IsKeptAndTenetGoesRightAfterTheInterpreterLine()
     {
         const string existing = "#!/bin/sh\r\nnpm test\r\n";
         repository.Write(".git/hooks/pre-commit", existing);
@@ -145,6 +145,7 @@ public sealed class InitTests : IAsyncLifetime
         Assert.False(repository.Exists(".gitignore"));
         Assert.False(repository.Exists(".git/hooks/pre-commit"));
         Assert.False(File.Exists(repository.UserConfigFile));
+        Assert.False(repository.Exists(".tenet/installed.yml"));
     }
 
     [Fact]
@@ -179,7 +180,7 @@ public sealed class InitTests : IAsyncLifetime
 
         await InitRun.RunAsync(repository);
 
-        Assert.Equal("bin/\r\nobj/\r\n.tenet/tenet.db*\r\n.tenet/logs/\r\n.tenet/HANDOFF.md", repository.Read(".gitignore"));
+        Assert.Equal("bin/\r\nobj/\r\n.tenet/tenet.db*\r\n.tenet/logs/\r\n.tenet/installed.yml\r\n.tenet/HANDOFF.md", repository.Read(".gitignore"));
         Assert.StartsWith("# Our rules\n\nBe nice.\n\n<!-- tenet:begin", repository.Read("AGENTS.md"));
         Assert.Equal("Read the docs.\n@AGENTS.md\n", repository.Read("CLAUDE.md"));
     }

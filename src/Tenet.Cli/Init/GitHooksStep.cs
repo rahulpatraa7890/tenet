@@ -10,8 +10,10 @@ namespace Tenet.Cli.Init;
 /// </summary>
 internal sealed class GitHooksStep(IGitClient git, IReadOnlyList<IGitHookSetup> setups) : IInitStep
 {
-    private const string PreCommit = "pre-commit";
-    private const string PostCommit = "post-commit";
+    /// <summary>The git hook that can stop a commit.</summary>
+    internal const string PreCommit = "pre-commit";
+    /// <summary>The git hook that runs after a commit.</summary>
+    internal const string PostCommit = "post-commit";
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<InitMessage>> RunAsync(InitContext context, CancellationToken cancellationToken)
