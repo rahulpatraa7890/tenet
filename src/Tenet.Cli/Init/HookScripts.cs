@@ -1,3 +1,4 @@
+using Tenet.Core.Doctor;
 using Tenet.Core.Hooks;
 using Tenet.Core.Init;
 
@@ -61,5 +62,38 @@ internal sealed class HookScripts(GuardedFiles files)
                 Created = createdItem is { } item ? [item] : [],
             }
             : new InitMessage(InitOutcome.Changed, $"Added `{command}` to {displayPath}, before the script's own commands.");
+    }
+
+    /// <summary>
+    /// Checks, reading only, that the script at <paramref name="scriptPath"/> has exactly the line <see cref="Add"/> writes
+    /// for <paramref name="hookName"/> and no other line carrying Tenet's marker (SPEC.md §7.13, §7.14). No line of the
+    /// script is repeated in the result: it comes from the repository.
+    /// </summary>
+    public DiagnosticResult Inspect(string baseFolder, string scriptPath, string displayPath, string hookName)
+    {
+        var command = HookCommand.For(HookToolName.Git, hookName);
+        var line = HookCommand.ScriptLine(HookToolName.Git, hookName, stopsOnFailure: hookName == StoppingHook);
+        var existing = files.ReadText(baseFolder, scriptPath);
+        if (!existing.IsSuccess)
+        {
+            return DiagnosticResult.Fail(existing.Error.Message, $"Make {displayPath} a regular UTF-8 file, then run `tenet init`.");
+        }
+
+        if (existing.Value is not { } text)
+        {
+            return DiagnosticResult.Fail($"{displayPath} does not exist, so git does not run `{command}`.", "Run `tenet init`.");
+        }
+
+        var marked = MarkedLines.MarkedLinesOf(text);
+        if (marked.Any(found => found != line))
+        {
+            return DiagnosticResult.Fail(
+                $"{displayPath} has a line marked `{HookCommand.Marker}` that is not exactly what Tenet writes (`{line}`).",
+                $"Change it back to `{line}`, or remove it and run `tenet init`.");
+        }
+
+        return marked.Count == 0
+            ? DiagnosticResult.Fail($"{displayPath} does not run `{command}`.", "Run `tenet init`.")
+            : DiagnosticResult.Ok($"{displayPath} runs `{command}`.");
     }
 }

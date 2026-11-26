@@ -12,6 +12,7 @@ public sealed class SqliteConnectionFactory : ISqliteConnectionFactory
     private const string WalPragma = "PRAGMA journal_mode=WAL;";
 
     private readonly string connectionString;
+    private readonly string existingConnectionString;
     private readonly string connectionPragmas;
 
     /// <summary>Creates a factory for the database file at <paramref name="databasePath"/> with the SPEC busy timeout.</summary>
@@ -41,6 +42,11 @@ public sealed class SqliteConnectionFactory : ISqliteConnectionFactory
             DefaultTimeout = Math.Max(1, (int)Math.Ceiling(busyTimeout.TotalSeconds)),
         }.ToString();
 
+        // Opens only a file that exists. Not read-only on purpose: a read-only connection to a WAL database leaves its
+        // -wal and -shm files behind, because it cannot remove them on close; this one removes them, as every Tenet
+        // connection does.
+        existingConnectionString = new SqliteConnectionStringBuilder(connectionString) { Mode = SqliteOpenMode.ReadWrite }.ToString();
+
         connectionPragmas = string.Create(
             CultureInfo.InvariantCulture,
             $"PRAGMA busy_timeout={(long)busyTimeout.TotalMilliseconds}; PRAGMA foreign_keys=ON;");
@@ -49,13 +55,17 @@ public sealed class SqliteConnectionFactory : ISqliteConnectionFactory
     /// <inheritdoc />
     // busy_timeout is set before the WAL switch, so the switch waits for another process's lock.
     public Task<SqliteConnection> OpenAsync(CancellationToken cancellationToken) =>
-        OpenAsync(connectionPragmas + " " + WalPragma, cancellationToken);
+        OpenAsync(connectionString, connectionPragmas + " " + WalPragma, cancellationToken);
 
     /// <inheritdoc />
     public Task<SqliteConnection> OpenWithoutJournalChangeAsync(CancellationToken cancellationToken) =>
-        OpenAsync(connectionPragmas, cancellationToken);
+        OpenAsync(connectionString, connectionPragmas, cancellationToken);
 
-    private async Task<SqliteConnection> OpenAsync(string pragmas, CancellationToken cancellationToken)
+    /// <inheritdoc />
+    public Task<SqliteConnection> OpenExistingAsync(CancellationToken cancellationToken) =>
+        OpenAsync(existingConnectionString, connectionPragmas, cancellationToken);
+
+    private static async Task<SqliteConnection> OpenAsync(string connectionString, string pragmas, CancellationToken cancellationToken)
     {
         var connection = new SqliteConnection(connectionString);
         try

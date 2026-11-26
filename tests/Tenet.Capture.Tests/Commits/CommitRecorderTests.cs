@@ -148,6 +148,9 @@ public sealed class CommitRecorderTests
 
         public Task<Result<GitHooksLocation>> HooksLocationAsync(CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Commit capture does not look for hooks.");
+
+        public Task<Result<Version>> VersionAsync(CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Commit capture does not ask for git's version.");
     }
 
     private sealed class FakeCommitStore : ICommitStore

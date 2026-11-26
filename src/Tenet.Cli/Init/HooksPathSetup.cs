@@ -1,3 +1,4 @@
+using Tenet.Core.Doctor;
 using Tenet.Core.Hooks;
 using Tenet.Core.Init;
 
@@ -14,11 +15,34 @@ internal sealed class HooksPathSetup(HookScripts scripts) : IGitHookSetup
     public bool Applies(GitHookSite site) => site.Location.ConfiguredPath is not null;
 
     /// <inheritdoc />
+    public DiagnosticResult Inspect(GitHookSite site, IReadOnlyList<string> hookNames)
+    {
+        var folder = site.Location.Directory;
+        if (RelativeInsideRepository(site) is not { } relative)
+        {
+            return DiagnosticResult.Warn(
+                $"git runs hooks from {folder} (core.hooksPath), which is outside this repository, so Tenet does not check them.",
+                "Make sure they run " + string.Join(" and ", hookNames.Select(hook => $"`{HookCommand.For(HookToolName.Git, hook)}` ({hook})")) + ".");
+        }
+
+        return DiagnosticResult.Combine([.. hookNames.Select(hook => scripts.Inspect(
+            site.RepositoryRoot, Path.Combine(folder, hook), Path.Combine(relative, hook).Replace(Path.DirectorySeparatorChar, '/'), hook))]);
+    }
+
+    // The hooks folder relative to the repository root, or null when it is not below the root.
+    private static string? RelativeInsideRepository(GitHookSite site)
+    {
+        var relative = Path.GetRelativePath(site.RepositoryRoot, site.Location.Directory);
+        return relative is "." or ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) || Path.IsPathFullyQualified(relative)
+            ? null
+            : relative;
+    }
+
+    /// <inheritdoc />
     public IReadOnlyList<InitMessage> Install(GitHookSite site, IReadOnlyList<string> hookNames)
     {
         var folder = site.Location.Directory;
-        var relative = Path.GetRelativePath(site.RepositoryRoot, folder);
-        if (relative is "." or ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) || Path.IsPathFullyQualified(relative))
+        if (RelativeInsideRepository(site) is not { } relative)
         {
             return
             [

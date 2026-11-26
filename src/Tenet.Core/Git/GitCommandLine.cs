@@ -29,6 +29,13 @@ internal static class GitCommandLine
         new("config", new ProcessRequest(
             Executable, [.. Global(repositoryRoot, emptyAttributesFile), "config", "-z", "--get-regexp", SafetyKeys]));
 
+    /// <summary>
+    /// <c>git --version</c> with every safe global option. It needs no repository and reads no filter, so no config
+    /// listing comes first. A git older than 2.45 does not know <c>--no-lazy-fetch</c> and stops; that shows it is too old.
+    /// </summary>
+    public static GitInvocation VersionQuery(string repositoryRoot, string emptyAttributesFile) =>
+        new("--version", new ProcessRequest(Executable, [.. Global(repositoryRoot, emptyAttributesFile), "--version"]));
+
     /// <summary>A command whose output is not a diff (patch-id).</summary>
     public static GitInvocation Plain(GitSafety safety, string subcommand, IEnumerable<string> arguments, byte[]? standardInput = null) =>
         new(subcommand, new ProcessRequest(Executable, [.. Safe(safety), subcommand, .. arguments], standardInput));

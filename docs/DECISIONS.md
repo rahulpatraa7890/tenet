@@ -48,6 +48,21 @@ These were proposed on branch `docs/v1-features` and approved by the owner when 
 | FR-26 | Model scorecard | `tenet profiles --scorecard`: breaks per 100 live AI edits per model, with uncertainty; a comparison only when the data supports it | Phase 5, T5.6 |
 | FR-27 | Pre-edit warnings | Before an AI edit, the agent hook tells the model which rules apply to the file it is about to edit; it never grants or denies permission | Phase 4, T4.16 |
 
+## Proposed on branch `task/T1.16` (`tenet doctor`): T1.16-a … T1.16-g
+
+SPEC §7.14 lists the checks but is silent on these points; branch `task/T1.16` implements them as written here,
+waiting for the owner's approval at review.
+
+| # | Proposal | Would be recorded in |
+|---|---|---|
+| T1.16-a | Phase 1 builds the checks whose parts exist: git found and ≥ 2.45, inside a repository, `.tenet/` present, user config and repo config load (forbidden key = fail), Claude Code hook entries, git hooks in the manager in use, database. Added in their own tasks: bundled ast-grep found/runs/matches `VERSION` (T3.2 engine, T6.1 binary beside `tenet`; no runtime location exists yet), LLM provider and key variable (T2.5, which defines key resolution), Cursor + Claude Code double-fire warning (T4.8, when init writes Cursor's config), rule files load and rule tests pass (T3.1, T3.3), local demotion and poor health (T4.10). The PreToolUse entry is checked once T4.7 adds it to the entry list init and doctor share | SPEC §7.14; PLAN |
+| T1.16-b | git's version is asked with every global option of §7.13 (`git -C … --no-lazy-fetch … --version`): a git older than 2.45 rejects `--no-lazy-fetch` and is reported as too old (`ErrorCode.GitTooOld`). New members: `IGitClient.VersionAsync`, `ISqliteConnectionFactory.OpenExistingAsync` (never creates the file; not SQLite read-only mode, which leaves a WAL database's `-wal` and `-shm` files behind), `IGitHookSetup.Inspect`; new `ErrorCode.DatabaseInvalid` | SPEC §6, §7.13 |
+| T1.16-c | Status where §7.14 is silent: no database yet = ok (created on first record); older schema = warn (upgraded on next write); not WAL = warn; newer schema, unreadable file, linked `.tenet` or database = fail; missing user config = warn (learning off); a hooks path outside the repository = warn, not checked; husky not installed in the clone, or lefthook / pre-commit scripts missing from git's hooks folder = warn with the install command; an invalid repo config = hook checks warn "not checked". Outside a repository only git, repository and user config are checked | SPEC §7.14 |
+| T1.16-d | "Differs" (§7.13): a JSON handler running Tenet's command that is not exactly what init writes, any other handler whose command contains `tenet hook` (reported by count, never echoed), any script line marked `# tenet` that is not exactly init's line for that hook, any YAML line marked `# tenet` that is not one init writes. A missing entry or line is a fail with `tenet init` as the fix | SPEC §7.13, §7.14 |
+| T1.16-e | Output: text is one line per check, `<ok\|warn\|fail> <name>: <message> Fix: <hint>`, plain text like `init` (Spectre.Console is not added yet); JSON is `{"checks": [{"name", "status", "message", "fix"}]}` (source-generated, `fix` null when ok). Exit 0 when no check fails, 1 otherwise, 2 for a usage error, 3 for an internal failure | SPEC §2, §4, §7.14 |
+| T1.16-f | doctor writes nothing in the repository, the git directory or the user config; the database is only queried (opened without create; the files beside it and its bytes stay the same, tested). Like `init`, it creates one empty temporary file outside the repository for GitClient's `core.attributesFile` (§7.13) and deletes it at the end | SPEC §7.14; RULES R-SEC-6 |
+| T1.16-g | Reading Tenet's hook entries is shared with `init`: `ClaudeCodeSettings` (parse, find, differs), `HookScripts.Inspect`, `YamlHookConfigCheck`; JSON outline errors now carry the reason only and each caller words the sentence | ARCHITECTURE §7 (code in `src/Tenet.Cli/Init/`) |
+
 ## Decided by the owner on 2026-11-26 (T1.15 `tenet init`, approved at merge): T1.15-a … T1.15-l
 
 The documents were silent or not yet in step on these points; branch `task/T1.15` implements them as written here.

@@ -13,4 +13,10 @@ public interface ISqliteConnectionFactory
     /// reading through it writes nothing. Used to check the schema version before any change (R-VER-5).
     /// </summary>
     Task<SqliteConnection> OpenWithoutJournalChangeAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Opens a database file that exists, with the busy timeout and the journal mode left as it is; it never creates
+    /// the file, and reading through it writes nothing. Used by <c>tenet doctor</c>, which writes nothing (SPEC.md §7.14).
+    /// </summary>
+    Task<SqliteConnection> OpenExistingAsync(CancellationToken cancellationToken);
 }

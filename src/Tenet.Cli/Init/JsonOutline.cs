@@ -12,23 +12,26 @@ internal static class JsonOutline
 {
     private static readonly JsonReaderOptions Options = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = false };
 
-    /// <summary>The root node of the UTF-8 JSON in <paramref name="utf8"/>, starting at <paramref name="offset"/> (after a byte order mark).</summary>
-    public static Result<JsonOutlineNode> Parse(ReadOnlySpan<byte> utf8, int offset, string label)
+    /// <summary>
+    /// The root node of the UTF-8 JSON in <paramref name="utf8"/>, starting at <paramref name="offset"/> (after a byte order
+    /// mark). A failure's message is the reason only, for the caller to place in its own sentence.
+    /// </summary>
+    public static Result<JsonOutlineNode> Parse(ReadOnlySpan<byte> utf8, int offset)
     {
         try
         {
             var reader = new Utf8JsonReader(utf8[offset..], Options);
             if (!reader.Read())
             {
-                return Invalid(label, "it is empty");
+                return Invalid("it is empty");
             }
 
             var root = ReadNode(ref reader, offset);
-            return reader.Read() ? Invalid(label, "it has text after the JSON value") : Result<JsonOutlineNode>.Success(root);
+            return reader.Read() ? Invalid("it has text after the JSON value") : Result<JsonOutlineNode>.Success(root);
         }
         catch (JsonException exception)
         {
-            return Invalid(label, $"it is not valid JSON (line {exception.LineNumber + 1})");
+            return Invalid($"it is not valid JSON (line {exception.LineNumber + 1})");
         }
     }
 
@@ -67,6 +70,6 @@ internal static class JsonOutline
         }
     }
 
-    private static Result<JsonOutlineNode> Invalid(string label, string reason) =>
-        Result<JsonOutlineNode>.Failure(new Error(ErrorCode.FileNotEditable, $"{label} was not changed: {reason}."));
+    private static Result<JsonOutlineNode> Invalid(string reason) =>
+        Result<JsonOutlineNode>.Failure(new Error(ErrorCode.FileNotEditable, reason));
 }

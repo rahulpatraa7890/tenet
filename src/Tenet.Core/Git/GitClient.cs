@@ -149,6 +149,29 @@ public sealed class GitClient : IGitClient
             Path.GetFullPath(Path.Combine(repositoryRoot, hooksDirectory))));
     }
 
+    /// <inheritdoc />
+    public async Task<Result<Version>> VersionAsync(CancellationToken cancellationToken)
+    {
+        var query = GitCommandLine.VersionQuery(repositoryRoot, emptyAttributesFile);
+        var run = await runner.RunAsync(query.Request, cancellationToken).ConfigureAwait(false);
+        if (!run.IsSuccess)
+        {
+            return Result<Version>.Failure(run.Error);
+        }
+
+        // git before 2.45 rejects the option with its usage exit code (129); any other failure is reported as it is.
+        if (run.Value.ExitCode != 0)
+        {
+            return Result<Version>.Failure(run.Value.StandardError.Contains("--no-lazy-fetch", StringComparison.Ordinal)
+                ? new Error(ErrorCode.GitTooOld, $"git does not know --no-lazy-fetch, so it is older than {GitVersion.Minimum}.")
+                : Failed(query, run.Value));
+        }
+
+        return GitVersion.Parse(run.Value.StandardOutput) is { } version
+            ? Result<Version>.Success(version)
+            : Result<Version>.Failure(new Error(ErrorCode.GitFailed, "git --version did not print a version."));
+    }
+
     // One line of output with its line break removed; null when there are more lines or a NUL, which no path has.
     private static string? SingleLine(string output)
     {

@@ -27,6 +27,16 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   Tenet entry that differs from what Tenet writes. A second run changes nothing. It ends by saying that the AI tool
   may ask you to trust the new hooks. Exit 0 when done, 1 when a part could not be written (reported on stderr), 2
   for an invalid repo config.
+- `tenet doctor [--format text|json]` checks the installation and prints one line per check, `ok`, `warn` or
+  `fail`, with a fix hint: git is found and is 2.45 or later; the folder is inside a git repository; `.tenet/` is
+  there; the user config and the repo config load (a forbidden key such as an `llm` section fails, with the reason);
+  each Claude Code hook entry `tenet init` writes is in `.claude/settings.json`, unchanged and with its timeout, and
+  no other entry runs a `tenet hook` command; the git pre-commit and post-commit hooks run Tenet in the hook manager
+  in use (plain `.git/hooks`, `core.hooksPath`, husky, lefthook or the pre-commit framework), and no line marked
+  `# tenet` differs from what Tenet writes; the database opens, its schema is current and WAL mode is on. It only
+  reads: it writes nothing in the repository or the user config, only queries the database, follows no link and
+  opens no network connection. Exit 0 when no check fails, 1 otherwise, 2 for a usage error. The checks for ast-grep,
+  LLM settings, rule files and rule health come with those parts.
 - A command-line usage error (an unknown verb or option) exits 2.
 - `tenet hook claude-code session-start|model-switch|post-tool-use|stop` and `tenet hook git pre-commit|post-commit`
   read the hook call and do no work yet. A hook never breaks the AI tool or blocks a commit by failing: an unreadable

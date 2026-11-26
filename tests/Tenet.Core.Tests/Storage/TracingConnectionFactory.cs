@@ -20,6 +20,9 @@ internal sealed class TracingConnectionFactory(ISqliteConnectionFactory inner) :
     public async Task<SqliteConnection> OpenWithoutJournalChangeAsync(CancellationToken cancellationToken) =>
         Trace(await inner.OpenWithoutJournalChangeAsync(cancellationToken));
 
+    public async Task<SqliteConnection> OpenExistingAsync(CancellationToken cancellationToken) =>
+        Trace(await inner.OpenExistingAsync(cancellationToken));
+
     private SqliteConnection Trace(SqliteConnection connection)
     {
         SQLitePCL.raw.sqlite3_trace(connection.Handle, (_, statement) => statements.Enqueue(statement.utf8_to_string()), null);

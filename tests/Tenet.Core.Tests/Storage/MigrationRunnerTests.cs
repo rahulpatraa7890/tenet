@@ -225,6 +225,9 @@ public sealed class MigrationRunnerTests : IDisposable
 
         public Task<SqliteConnection> OpenWithoutJournalChangeAsync(CancellationToken cancellationToken) =>
             inner.OpenWithoutJournalChangeAsync(cancellationToken);
+
+        public Task<SqliteConnection> OpenExistingAsync(CancellationToken cancellationToken) =>
+            inner.OpenExistingAsync(cancellationToken);
     }
 
     // Makes every runner wait until all have opened their connection, and gives migration SQL a way to hold the
@@ -236,6 +239,9 @@ public sealed class MigrationRunnerTests : IDisposable
 
         public Task<SqliteConnection> OpenWithoutJournalChangeAsync(CancellationToken cancellationToken) =>
             inner.OpenWithoutJournalChangeAsync(cancellationToken);
+
+        public Task<SqliteConnection> OpenExistingAsync(CancellationToken cancellationToken) =>
+            inner.OpenExistingAsync(cancellationToken);
 
         public async Task<SqliteConnection> OpenAsync(CancellationToken cancellationToken)
         {

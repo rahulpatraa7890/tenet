@@ -1,13 +1,16 @@
 using System.CommandLine;
 using Microsoft.Extensions.Logging;
+using Tenet.Cli.Doctor;
 using Tenet.Cli.Init;
 using Tenet.Cli.Logging;
 using Tenet.Core.Config;
+using Tenet.Core.Doctor;
 using Tenet.Core.Git;
 using Tenet.Core.Init;
 using Tenet.Core.Logging;
 using Tenet.Core.Processes;
 using Tenet.Core.Redaction;
+using Tenet.Core.Storage;
 using Tenet.Core.Time;
 
 namespace Tenet.Cli;
@@ -55,6 +58,7 @@ internal static class CompositionRoot
     {
         var root = new RootCommand(Description);
         root.Subcommands.Add(InitCommand.Create((noHooks, cancellationToken) => RunInitAsync(environment, noHooks, cancellationToken)));
+        root.Subcommands.Add(DoctorCommand.Create((format, cancellationToken) => RunDoctorAsync(environment, format, cancellationToken)));
         return root;
     }
 
@@ -72,18 +76,8 @@ internal static class CompositionRoot
     internal static InitService CreateInitService(string repositoryRoot, ConfigFolders configFolders, string emptyAttributesFile)
     {
         var files = new GuardedFiles();
-        var scripts = new HookScripts(files);
-        var git = new GitClient(new TimeoutProcessRunner(new SystemProcessRunner(), GitTimeout), repositoryRoot, emptyAttributesFile);
-
-        // The first setup that applies is used: the managers first, plain .git/hooks last (SPEC.md §7.11).
-        IGitHookSetup[] gitHookSetups =
-        [
-            new HuskySetup(scripts),
-            new LefthookSetup(files),
-            new PreCommitFrameworkSetup(files),
-            new HooksPathSetup(scripts),
-            new GitHooksFolderSetup(scripts),
-        ];
+        var git = CreateGitClient(repositoryRoot, emptyAttributesFile);
+        var gitHookSetups = CreateGitHookSetups(files);
         IInitStep[] steps =
         [
             new UserConfigStep(files, UserConfigPath.Resolve(configFolders)),
@@ -95,6 +89,72 @@ internal static class CompositionRoot
         ];
         return new InitService(
             repositoryRoot, new RepoConfigFile(files), new YamlRepoConfig(repositoryRoot), steps, new InstalledRecord(files), new TrustNoticeStep());
+    }
+
+    /// <summary>
+    /// The checks of <c>tenet doctor</c> run in <paramref name="workingDirectory"/> (SPEC.md §7.14), in the order they are
+    /// printed. Outside a repository only the checks that need none run.
+    /// </summary>
+    internal static IReadOnlyList<IDiagnostic> CreateDiagnostics(string workingDirectory, ConfigFolders configFolders, string emptyAttributesFile)
+    {
+        var repositoryRoot = RepositoryRootFinder.Find(workingDirectory);
+
+        // `git --version` needs no repository; outside one, git runs in the working folder.
+        var git = CreateGitClient(repositoryRoot ?? Path.GetFullPath(workingDirectory), emptyAttributesFile);
+        var userConfig = new UserConfigDiagnostic(UserConfigPath.Resolve(configFolders), path => new YamlUserConfig(path));
+        if (repositoryRoot is null)
+        {
+            return [new GitDiagnostic(git), new RepositoryDiagnostic(null), userConfig];
+        }
+
+        var files = new GuardedFiles();
+        var repoConfig = new YamlRepoConfig(repositoryRoot);
+        var database = new DatabaseInspector(new SqliteConnectionFactory(Path.Combine(repositoryRoot, ".tenet", "tenet.db")));
+        return
+        [
+            new GitDiagnostic(git),
+            new RepositoryDiagnostic(repositoryRoot),
+            new TenetFolderDiagnostic(repositoryRoot),
+            userConfig,
+            new RepoConfigDiagnostic(repoConfig),
+            new ClaudeCodeHooksDiagnostic(repositoryRoot, files, repoConfig, ClaudeCodeHookEntry.All),
+            new GitHooksDiagnostic(repositoryRoot, git, repoConfig, CreateGitHookSetups(files)),
+            new DatabaseDiagnostic(repositoryRoot, database, TenetMigrations.CreateReader().Read().Count),
+        ];
+    }
+
+    private static GitClient CreateGitClient(string repositoryRoot, string emptyAttributesFile) =>
+        new(new TimeoutProcessRunner(new SystemProcessRunner(), GitTimeout), repositoryRoot, emptyAttributesFile);
+
+    // The first setup that applies is used: the managers first, plain .git/hooks last (SPEC.md §7.11).
+    private static IGitHookSetup[] CreateGitHookSetups(GuardedFiles files)
+    {
+        var scripts = new HookScripts(files);
+        var yamlCheck = new YamlHookConfigCheck(files);
+        return
+        [
+            new HuskySetup(scripts),
+            new LefthookSetup(files, yamlCheck),
+            new PreCommitFrameworkSetup(files, yamlCheck),
+            new HooksPathSetup(scripts),
+            new GitHooksFolderSetup(scripts),
+        ];
+    }
+
+    private static async Task<int> RunDoctorAsync(CliEnvironment environment, DoctorFormat format, CancellationToken cancellationToken)
+    {
+        // GitClient needs an empty attributes file Tenet owns (SPEC.md §7.13): a new temp file, outside the repository,
+        // deleted afterwards.
+        var emptyAttributesFile = Path.GetTempFileName();
+        try
+        {
+            var diagnostics = CreateDiagnostics(environment.WorkingDirectory, environment.ConfigFolders, emptyAttributesFile);
+            return await new DoctorHandler(new DoctorService(diagnostics), environment.Output).RunAsync(format, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            File.Delete(emptyAttributesFile);
+        }
     }
 
     private static async Task<int> RunInitAsync(CliEnvironment environment, bool noHooks, CancellationToken cancellationToken)
