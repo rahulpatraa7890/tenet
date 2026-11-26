@@ -219,6 +219,42 @@ public sealed class DoctorTests : IAsyncLifetime
         Assert.DoesNotContain("evil", run.Output, StringComparison.Ordinal);
     }
 
+    // T1.16 review: a key used twice was named in the message, so a key holding an escape sequence and a line break
+    // could recolour the terminal and print a forged "ok" line.
+    [Fact]
+    public async Task FR20_ControlTextInADuplicateKey_IsNotPrinted()
+    {
+        await InitAsync();
+        const string Key = "\\u001b[31mX\\nok   database: forged";
+        repository.Write(Settings, $"{{\"hooks\":{{\"{Key}\":[],\"{Key}\":[]}}}}");
+
+        var run = await DoctorRun.RunAsync(repository);
+
+        Assert.Equal("fail", run.Check("claude-code-hooks").Status);
+        AssertNoForgedLine(run);
+    }
+
+    // A core.hooksPath set by the repository is printed in git-hooks messages; control characters in it are escaped.
+    [Fact]
+    public async Task FR20_ControlTextInTheHooksPath_IsEscaped()
+    {
+        await InitAsync();
+        await repository.GitAsync("config", "core.hooksPath", "hooks\u001b[2J\u009b31m");
+
+        var run = await DoctorRun.RunAsync(repository);
+
+        AssertNoForgedLine(run);
+        Assert.Contains("\\x1B[2J", run.Output, StringComparison.Ordinal);
+    }
+
+    private static void AssertNoForgedLine(DoctorRun run)
+    {
+        Assert.DoesNotContain('\u001b', run.Output);
+        Assert.DoesNotContain('\u009b', run.Output);
+        Assert.DoesNotContain("forged", run.Output.Split('\n').Select(line => line.Split(':')[0]), StringComparer.Ordinal);
+        Assert.Equal(RepositoryChecks, run.Names);
+    }
+
     [Fact]
     public async Task FR20_MissingClaudeSettings_Fails()
     {
@@ -312,6 +348,57 @@ public sealed class DoctorTests : IAsyncLifetime
         Assert.Equal("fail", status);
         Assert.Contains("not exactly what Tenet writes", text, StringComparison.Ordinal);
         Assert.DoesNotContain("evil", run.Output, StringComparison.Ordinal);
+    }
+
+    // T1.16 review: Tenet's line must sit where init puts it, right after #!; after `exit 0` it never runs.
+    [Theory]
+    [InlineData("#!/bin/sh\nexit 0\n" + PreCommitLine + "\n")]
+    [InlineData("#!/bin/sh\nnpm test\n" + PreCommitLine + "\n")]
+    [InlineData(PreCommitLine + "\n#!/bin/sh\n")]
+    [InlineData("#!/bin/sh\n" + PreCommitLine + "\n" + PreCommitLine + "\n")]
+    public async Task FR20_TenetsLineNotWhereInitPutsIt_Fails(string script)
+    {
+        await InitAsync();
+        repository.Write(PreCommitScript, script);
+
+        var run = await DoctorRun.RunAsync(repository);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Equal("fail", run.Check("git-hooks").Status);
+        Assert.Contains("right after", run.Check("git-hooks").Text, StringComparison.Ordinal);
+    }
+
+    // Where init puts the line in an existing script, with or without #!, a byte order mark or CRLF line ends.
+    [Theory]
+    [InlineData("#!/bin/sh\n" + PreCommitLine + "\nnpm test\nexit 0\n")]
+    [InlineData(PreCommitLine + "\nnpm test\n")]
+    [InlineData("﻿#!/bin/bash\r\n" + PreCommitLine + "\nnpm test\r\n")]
+    [InlineData("#!/bin/sh\n" + PreCommitLine)]
+    public async Task FR20_TenetsLineWhereInitPutsIt_IsOk(string script)
+    {
+        await InitAsync();
+        repository.Write(PreCommitScript, script);
+
+        var run = await DoctorRun.RunAsync(repository);
+
+        Assert.True(run.Check("git-hooks").Status == "ok", run.ToString());
+    }
+
+    [Fact]
+    public async Task FR20_HuskyLineBeforeTheLoader_Fails()
+    {
+        Directory.CreateDirectory(repository.PathOf(Path.Combine(".husky", "_")));
+        await repository.GitAsync("config", "core.hooksPath", ".husky/_");
+        const string Loader = ". \"$(dirname -- \"$0\")/_/husky.sh\"";
+        repository.Write(".husky/pre-commit", "#!/bin/sh\n" + Loader + "\nnpx lint-staged\n");
+        await InitAsync();
+        var ok = await DoctorRun.RunAsync(repository);
+        repository.Write(".husky/pre-commit", "#!/bin/sh\n" + PreCommitLine + "\n" + Loader + "\nnpx lint-staged\n");
+
+        var moved = await DoctorRun.RunAsync(repository);
+
+        Assert.True(ok.Check("git-hooks").Status == "ok", ok.ToString());
+        Assert.Equal("fail", moved.Check("git-hooks").Status);
     }
 
     [Fact]
@@ -492,6 +579,89 @@ public sealed class DoctorTests : IAsyncLifetime
 
         Assert.Equal("warn", run.Check("database").Status);
         Assert.Contains("WAL", run.Check("database").Text, StringComparison.Ordinal);
+    }
+
+    // T1.16 review: a planted database with a hot WAL or a hot rollback journal was checkpointed or rolled back by
+    // doctor. Now doctor does not open a database that has these files: it warns and changes no byte.
+    public static TheoryData<string> HotDatabases => ["wal", "journal"];
+
+    [Theory]
+    [MemberData(nameof(HotDatabases))]
+    public async Task FR20_HotDatabase_IsAWarning_AndNotOneByteChanges(string kind)
+    {
+        await InitAsync();
+        var database = repository.PathOf(".tenet/tenet.db");
+        if (kind == "wal")
+        {
+            HotDatabase.WithHotWal(database);
+        }
+        else
+        {
+            HotDatabase.WithHotJournal(database);
+        }
+
+        var before = Snapshot();
+
+        var run = await DoctorRun.RunAsync(repository);
+
+        Assert.Equal(before, Snapshot());
+        Assert.Equal("warn", run.Check("database").Status);
+        Assert.Contains("not closed cleanly", run.Check("database").Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(HotDatabase.VersionInWal.ToString(System.Globalization.CultureInfo.InvariantCulture), run.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task FR20_LeftoverShmFile_IsAWarning_AndIsKept()
+    {
+        await InitAsync();
+        await MigrateDatabaseAsync();
+        repository.Write(".tenet/tenet.db-shm", "left over");
+        var before = Snapshot();
+
+        var run = await DoctorRun.RunAsync(repository);
+
+        Assert.Equal("warn", run.Check("database").Status);
+        Assert.Equal(before, Snapshot());
+    }
+
+    // SPEC.md §5.7: a repository could commit its own database; a tracked tenet.db or companion file is refused.
+    [Theory]
+    [InlineData(".tenet/tenet.db")]
+    [InlineData(".tenet/tenet.db-wal")]
+    [InlineData(".tenet/tenet.db-journal")]
+    public async Task FR20_DatabaseFileTrackedByGit_Fails(string trackedFile)
+    {
+        await InitAsync();
+        await MigrateDatabaseAsync();
+        if (!repository.Exists(trackedFile))
+        {
+            repository.Write(trackedFile, "planted");
+        }
+
+        await repository.GitAsync("add", "--force", trackedFile);
+        var before = Snapshot();
+
+        var run = await DoctorRun.RunAsync(repository);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Equal("fail", run.Check("database").Status);
+        Assert.Contains("git", run.Check("database").Text, StringComparison.Ordinal);
+        Assert.Equal(before, Snapshot());
+    }
+
+    [Fact]
+    public async Task FR20_LinkedWalFile_Fails()
+    {
+        await InitAsync();
+        await MigrateDatabaseAsync();
+        var target = Path.Combine(repository.Outside, "elsewhere-wal");
+        File.WriteAllText(target, "");
+        TestLinks.File(repository.PathOf(".tenet/tenet.db-wal"), target);
+
+        var run = await DoctorRun.RunAsync(repository);
+
+        Assert.Equal("fail", run.Check("database").Status);
+        Assert.Contains("link", run.Check("database").Text, StringComparison.Ordinal);
     }
 
     [Fact]

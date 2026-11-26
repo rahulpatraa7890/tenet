@@ -42,9 +42,10 @@ internal static class ClaudeCodeSettings
         }
 
         var hooks = root.Find("hooks")?.Value;
-        if ((root.DuplicateName() ?? hooks?.FirstDuplicateName()) is { } duplicate)
+        if ((root.DuplicateName() ?? hooks?.FirstDuplicateName()) is not null)
         {
-            return Invalid($"the name '{duplicate}' appears more than once in one object");
+            // The name is not repeated: it comes from the repository and could carry terminal control text.
+            return Invalid("a name appears more than once in one object");
         }
 
         return hooks is null or JsonOutlineObject
@@ -61,7 +62,7 @@ internal static class ClaudeCodeSettings
     {
         var sawExact = false;
         var sawDifferent = false;
-        foreach (var (group, handler, command) in Handlers(hooks, entry.Event))
+        foreach (var (group, handler, command) in Handlers(hooks?.Find(entry.Event)?.Value))
         {
             if (command.Trim() != entry.Command)
             {
@@ -85,7 +86,7 @@ internal static class ClaudeCodeSettings
     /// unknown event word, extra shell text, or Tenet's command under another event. Tenet never writes such an entry.
     /// </summary>
     public static int CountForeignTenetCommands(JsonOutlineObject? hooks, IReadOnlyList<ClaudeCodeHookEntry> entries) =>
-        hooks?.Members.Sum(member => Handlers(hooks, member.Name).Count(handler =>
+        hooks?.Members.Sum(member => Handlers(member.Value).Count(handler =>
             handler.Command.Contains(TenetHookCommand, StringComparison.Ordinal)
             && !entries.Any(entry => entry.Event == member.Name && entry.Command == handler.Command.Trim()))) ?? 0;
 
@@ -95,10 +96,11 @@ internal static class ClaudeCodeSettings
         + $"(type \"command\", \"timeout\": {HookCommand.TimeoutSeconds}"
         + (entry.Matcher is { } matcher ? $", matcher \"{matcher}\"" : ", no matcher") + ")";
 
-    // Every handler object with a string command, in the groups of the event named eventName.
-    private static IEnumerable<(JsonOutlineObject Group, JsonOutlineObject Handler, string Command)> Handlers(JsonOutlineObject? hooks, string eventName)
+    // Every handler object with a string command, in the groups of one event's value. It takes the value, not the event
+    // name: looking each name up again would make a scan over every event quadratic in their number.
+    private static IEnumerable<(JsonOutlineObject Group, JsonOutlineObject Handler, string Command)> Handlers(JsonOutlineNode? eventValue)
     {
-        if (hooks?.Find(eventName)?.Value is not JsonOutlineArray groups)
+        if (eventValue is not JsonOutlineArray groups)
         {
             yield break;
         }

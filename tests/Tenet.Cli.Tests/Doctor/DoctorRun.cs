@@ -15,7 +15,7 @@ internal sealed record DoctorRun(int ExitCode, string Output, string WorkingDire
     public static async Task<DoctorRun> RunAsync(TempRepository repository, string workingDirectory, DoctorFormat format = DoctorFormat.Text)
     {
         var folders = new ConfigFolders(OperatingSystem.IsWindows(), repository.ConfigHome, repository.ConfigHome, repository.ConfigHome);
-        var diagnostics = CompositionRoot.CreateDiagnostics(workingDirectory, folders, repository.EmptyAttributesFile);
+        var diagnostics = CompositionRoot.CreateDiagnostics(workingDirectory, folders);
         using var output = new StringWriter();
         var exitCode = await new DoctorHandler(new DoctorService(diagnostics), output).RunAsync(format, TestContext.Current.CancellationToken);
         return new DoctorRun(exitCode, output.ToString(), workingDirectory);

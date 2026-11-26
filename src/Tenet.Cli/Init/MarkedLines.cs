@@ -78,6 +78,13 @@ internal static class MarkedLines
                    && trimmed.StartsWith(start + " ", StringComparison.Ordinal);
         });
 
+    /// <summary>
+    /// <paramref name="text"/> without every line that is <paramref name="line"/> (ignoring surrounding spaces): the
+    /// inverse of <see cref="Insert"/>, which takes the line's own line break, or the one before a last line without one.
+    /// </summary>
+    public static string RemoveLines(string text, string line) =>
+        string.Join('\n', text.Split('\n').Where(current => current.Trim() != line));
+
     /// <summary>Every line that ends with Tenet's marker, without its indentation and line break.</summary>
     public static IReadOnlyList<string> MarkedLinesOf(string text) =>
         [.. text.Split('\n').Select(line => line.Trim()).Where(line => line.EndsWith(" " + Core.Hooks.HookCommand.Marker, StringComparison.Ordinal))];

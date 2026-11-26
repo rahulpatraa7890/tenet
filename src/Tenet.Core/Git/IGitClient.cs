@@ -7,7 +7,7 @@ namespace Tenet.Core.Git;
 /// The only way Tenet runs git (R-SEC-10). Every call carries the flags of SPEC.md §7.13. The hostile-repository
 /// tests show that, with them, none of the routes listed there runs a program or fetches: fsmonitor, external diff
 /// (also in a submodule), textconv, clean and process filters, the signature program, submodule filters and lazy
-/// fetch. The operations used here (log, show, diff, patch-id, config, rev-parse, --version) trigger no git hook.
+/// fetch. The operations used here (log, show, diff, patch-id, config, rev-parse, ls-files, --version) trigger no git hook.
 /// </summary>
 public interface IGitClient
 {
@@ -34,4 +34,10 @@ public interface IGitClient
     /// git is too old to take the safe options of §7.13.
     /// </summary>
     Task<Result<Version>> VersionAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Which of <paramref name="paths"/> (repository-relative, forward slashes, fixed by Tenet) are in the index
+    /// (<c>git ls-files</c>): committed or staged. Used to refuse a database the repository ships (SPEC.md §5.7).
+    /// </summary>
+    Task<Result<IReadOnlyList<string>>> TrackedFilesAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken);
 }

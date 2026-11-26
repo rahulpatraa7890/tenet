@@ -26,7 +26,7 @@ internal sealed class HooksPathSetup(HookScripts scripts) : IGitHookSetup
         }
 
         return DiagnosticResult.Combine([.. hookNames.Select(hook => scripts.Inspect(
-            site.RepositoryRoot, Path.Combine(folder, hook), Path.Combine(relative, hook).Replace(Path.DirectorySeparatorChar, '/'), hook))]);
+            site.RepositoryRoot, Path.Combine(folder, hook), Path.Combine(relative, hook).Replace(Path.DirectorySeparatorChar, '/'), hook, afterHuskyLoader: false))]);
     }
 
     // The hooks folder relative to the repository root, or null when it is not below the root.

@@ -26,8 +26,8 @@ internal sealed class DoctorHandler(DoctorService service, TextWriter output)
         {
             foreach (var check in checks)
             {
-                var hint = check.Result.FixHint is { } fix ? $" Fix: {fix}" : "";
-                await output.WriteLineAsync($"{Word(check.Result.Status),-4} {check.Name}: {check.Result.Message}{hint}").ConfigureAwait(false);
+                var hint = check.Result.FixHint is { } fix ? " Fix: " + TerminalText.Escape(fix) : "";
+                await output.WriteLineAsync($"{Word(check.Result.Status),-4} {check.Name}: {TerminalText.Escape(check.Result.Message)}{hint}").ConfigureAwait(false);
             }
         }
 

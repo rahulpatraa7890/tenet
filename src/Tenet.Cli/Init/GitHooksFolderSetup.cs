@@ -30,7 +30,7 @@ internal sealed class GitHooksFolderSetup(HookScripts scripts) : IGitHookSetup
         var folder = site.Location.Directory;
         var gitDirectory = Path.GetDirectoryName(folder)!;
         return DiagnosticResult.Combine(
-            [.. hookNames.Select(hook => scripts.Inspect(gitDirectory, Path.Combine(folder, hook), Display(site, Path.Combine(folder, hook)), hook))]);
+            [.. hookNames.Select(hook => scripts.Inspect(gitDirectory, Path.Combine(folder, hook), Display(site, Path.Combine(folder, hook)), hook, afterHuskyLoader: false))]);
     }
 
     private static string Display(GitHookSite site, string path)

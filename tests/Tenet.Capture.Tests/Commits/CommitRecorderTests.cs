@@ -151,6 +151,9 @@ public sealed class CommitRecorderTests
 
         public Task<Result<Version>> VersionAsync(CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Commit capture does not ask for git's version.");
+
+        public Task<Result<IReadOnlyList<string>>> TrackedFilesAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Commit capture does not list tracked files.");
     }
 
     private sealed class FakeCommitStore : ICommitStore
