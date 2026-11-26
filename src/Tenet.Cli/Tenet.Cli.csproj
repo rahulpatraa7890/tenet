@@ -11,6 +11,9 @@
     <PackageReference Include="Serilog" />
     <PackageReference Include="Serilog.Sinks.File" />
     <PackageReference Include="System.CommandLine" />
+    <PackageReference Include="YamlDotNet" />
+    <!-- Build-time source generator for YamlDotNet's static context (R-AOT-3), for .tenet/installed.yml; it does not ship. -->
+    <PackageReference Include="Vecc.YamlDotNet.Analyzers.StaticGenerator" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>

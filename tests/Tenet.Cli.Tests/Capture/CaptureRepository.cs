@@ -3,6 +3,8 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
+using Tenet.Core.Domain;
+using Tenet.Core.Redaction;
 using Tenet.Core.Storage;
 
 namespace Tenet.Cli.Tests.Capture;
@@ -35,8 +37,11 @@ internal sealed class CaptureRepository : IDisposable
 
     public static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    /// <summary>A repository with one commit; <paramref name="config"/> is written to .tenet/config.yml unless null.</summary>
-    public static CaptureRepository Create(string? config = "version: 1\n")
+    /// <summary>
+    /// A repository with one commit (none when <paramref name="withCommit"/> is false); <paramref name="config"/> is written to
+    /// .tenet/config.yml unless null.
+    /// </summary>
+    public static CaptureRepository Create(string? config = "version: 1\n", bool withCommit = true)
     {
         var repository = new CaptureRepository();
         repository.Git("init", "--quiet");
@@ -46,7 +51,11 @@ internal sealed class CaptureRepository : IDisposable
             File.WriteAllText(Path.Combine(repository.Root, ".tenet", "config.yml"), config);
         }
 
-        repository.Commit("README.md", "# demo\n", "first commit");
+        if (withCommit)
+        {
+            repository.Commit("README.md", "# demo\n", "first commit");
+        }
+
         return repository;
     }
 
@@ -75,6 +84,20 @@ internal sealed class CaptureRepository : IDisposable
             "{\"session_id\":\"" + SessionId + "\",\"transcript_path\":" + Json(TranscriptPath) + ",\"cwd\":" + Json(Root)
             + ",\"hook_event_name\":\"" + hookEventName + "\"" + extra + "}");
 
+    /// <summary>
+    /// The real payload fixture <paramref name="name"/> of tests/fixtures/claude-code-hooks, every other field as recorded,
+    /// with this session, transcript and repository in place of the recorded ones; <paramref name="change"/> may edit it.
+    /// </summary>
+    public byte[] FixturePayload(string name, Action<System.Text.Json.Nodes.JsonObject>? change = null)
+    {
+        var payload = System.Text.Json.Nodes.JsonNode.Parse(ClaudeCodeHookFixtures.Read(name))!.AsObject();
+        payload["session_id"] = SessionId;
+        payload["transcript_path"] = TranscriptPath;
+        payload["cwd"] = Root;
+        change?.Invoke(payload);
+        return Encoding.UTF8.GetBytes(payload.ToJsonString());
+    }
+
     /// <summary>Runs <c>tenet hook &lt;tool&gt; &lt;event&gt;</c> in process with <paramref name="payload"/> on stdin.</summary>
     public (int ExitCode, string Stdout, string Stderr) Hook(string tool, string hookEvent, byte[] payload, string? workingDirectory = null)
     {
@@ -87,6 +110,15 @@ internal sealed class CaptureRepository : IDisposable
     }
 
     public ISqliteConnectionFactory Connections => new SqliteConnectionFactory(DatabasePath);
+
+    /// <summary>Registers this session straight in the (already created) database, as a first hook call would.</summary>
+    public async Task RegisterSessionAsync()
+    {
+        var added = await new SqliteSessionStore(Connections).AddAsync(
+            new NewSession(SessionId, AiTool.ClaudeCode, Redactor.Create([]).Value.Redact("unknown"), TranscriptPath, DateTimeOffset.UnixEpoch),
+            Token);
+        Assert.True(added.IsSuccess && added.Value, "the session was not registered");
+    }
 
     public async Task<object?> ScalarAsync(string sql)
     {

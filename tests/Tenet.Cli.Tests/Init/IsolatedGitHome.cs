@@ -1,12 +1,13 @@
-using Tenet.Cli.Tests.Capture;
+using Tenet.Cli.Tests.Init;
 
 [assembly: AssemblyFixture(typeof(IsolatedGitHome))]
 
-namespace Tenet.Cli.Tests.Capture;
+namespace Tenet.Cli.Tests.Init;
 
 /// <summary>
-/// Points every git process the tests start (and the hooks and verbs they run, in process or as tenet) at a throw-away
-/// home folder and global config, with the system config off, so no test reads the developer's git settings (R-TEST-4).
+/// Points every git process the tests start at a throw-away home folder and global config, and turns the system config
+/// off, so no test reads or changes the developer's own git or Claude settings (R-TEST-4). Set once for the whole
+/// test assembly, before any test runs, because child processes inherit this process's environment.
 /// </summary>
 public sealed class IsolatedGitHome : IDisposable
 {

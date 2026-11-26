@@ -4,50 +4,81 @@ using Tenet.Core.Redaction;
 
 namespace Tenet.Cli.Tests.Logging;
 
-// SPEC.md §5.9 and R-PERF-1: the link check runs once per sink, so a logs folder crowded with files (a repository
-// can commit thousands) cannot make every log line slow enough to eat the 2 s hook budget.
-// Time is the CPU time the process spends writing the lines, not elapsed time: on a busy machine elapsed time also
-// counts every wait for a free core, while a scan per line costs CPU time however busy the machine is. The class runs
-// alone in its collection, so no other test of this assembly adds CPU time. Reading it is not a clock read.
-[Collection(CpuTimingCollection.Name)]
+// SPEC.md §5.9 and R-PERF-1 (owner decision 2026-11-26, T1.13): Tenet keeps at most 7 log files, so a .tenet/logs with
+// more than 32 entries is abnormal (a repository can commit thousands to slow every hook) and gets no log. The check
+// runs once per sink and reads at most 33 entries of the listing, using the attributes the listing returns. The tests
+// count checks and entries read instead of timing them, so they hold however fast or slow the machine is.
 public sealed class LinkRefusingLogSinkTests : IDisposable
 {
     private const int CrowdingFiles = 2_000;
     private const int Lines = 100;
 
-    // Scanning 2,000 entries for every line takes seconds of CPU time; one scan plus 100 hand-offs takes a few
-    // milliseconds.
-    private static readonly TimeSpan Bound = TimeSpan.FromSeconds(1);
-
     private readonly string repoRoot = Directory.CreateDirectory(
         Path.Combine(Path.GetTempPath(), "tenet-tests-" + Guid.NewGuid().ToString("N"))).FullName;
 
     [Fact]
-    public void CrowdedLogsFolder_LinkCheckRunsOnce_AndEveryLineIsPassedOnQuickly()
+    public void CrowdedLogsFolder_GetsNoLog_TheCheckRunsOnce_AndReadsAtMost33Entries()
     {
-        var logs = Directory.CreateDirectory(LogFiles.LogsPath(repoRoot)).FullName;
-        for (var i = 0; i < CrowdingFiles; i++)
-        {
-            File.WriteAllText(Path.Combine(logs, $"tenet-x{i}.log"), string.Empty);
-        }
-
+        Crowd(CrowdingFiles);
         var inner = new CountingSink();
-        var line = Redactor.Create([]).Value.Redact("hello");
+        var checks = 0;
+        var entriesRead = 0;
+        using var sink = new LinkRefusingLogSink(repoRoot, inner, root =>
+        {
+            checks++;
+            return LinkRefusingLogSink.Refused(root, folder => Counted(folder.EnumerateFileSystemInfos(), () => entriesRead++));
+        });
+
+        WriteLines(sink);
+
+        Assert.Equal(1, checks);
+        Assert.Equal(0, inner.Count);
+        Assert.InRange(entriesRead, 1, 33);
+    }
+
+    // The limit: 32 entries are still logged, 33 are not.
+    [Theory]
+    [InlineData(32, Lines)]
+    [InlineData(33, 0)]
+    public void ALogsFolderWithMoreThan32Entries_IsRefused(int entries, int linesPassedOn)
+    {
+        Crowd(entries);
+        var inner = new CountingSink();
         using var sink = new LinkRefusingLogSink(repoRoot, inner);
 
-        var before = Environment.CpuUsage.TotalTime;
+        WriteLines(sink);
+
+        Assert.Equal(linesPassedOn, inner.Count);
+    }
+
+    public void Dispose() => Directory.Delete(repoRoot, recursive: true);
+
+    private static IEnumerable<FileSystemInfo> Counted(IEnumerable<FileSystemInfo> entries, Action read)
+    {
+        foreach (var entry in entries)
+        {
+            read();
+            yield return entry;
+        }
+    }
+
+    private static void WriteLines(LinkRefusingLogSink sink)
+    {
+        var line = Redactor.Create([]).Value.Redact("hello");
         for (var i = 0; i < Lines; i++)
         {
             sink.Write(line);
         }
-
-        var cpuTime = Environment.CpuUsage.TotalTime - before;
-
-        Assert.Equal(Lines, inner.Count);
-        Assert.True(cpuTime < Bound, $"{Lines} lines took {(long)cpuTime.TotalMilliseconds} ms of CPU time");
     }
 
-    public void Dispose() => Directory.Delete(repoRoot, recursive: true);
+    private void Crowd(int files)
+    {
+        var logs = Directory.CreateDirectory(LogFiles.LogsPath(repoRoot)).FullName;
+        for (var i = 0; i < files; i++)
+        {
+            File.WriteAllText(Path.Combine(logs, $"tenet-x{i}.log"), string.Empty);
+        }
+    }
 
     private sealed class CountingSink : ILogSink
     {

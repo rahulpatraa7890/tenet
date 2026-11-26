@@ -372,4 +372,53 @@ public sealed class GitClientTests : IAsyncLifetime
         var ids = await repository.GitOutputAsync(patch.StandardOutputBytes.ToArray(), "patch-id", "--stable");
         return ids.StandardOutput.Split(' ')[0];
     }
+
+    // T1.13 (owner decision 2026-11-26): a repository with no commit has nothing to record; that is not a git failure.
+    [Fact]
+    public async Task HasHeadCommit_IsFalseBeforeTheFirstCommit_AndTrueAfter()
+    {
+        var before = await client.HasHeadCommitAsync(Token);
+        repository.Write("a.txt", "one\n");
+        await repository.CommitAllAsync("first");
+        var after = await client.HasHeadCommitAsync(Token);
+
+        Assert.Equal((true, false), (before.IsSuccess, before.Value));
+        Assert.True(after.Value);
+    }
+
+    // SPEC.md §5.7 (owner decision 2026-11-26): a tenet.db that git tracks is refused, so tracking is read from the index.
+    [Fact]
+    public async Task IsTracked_SeesStagedAndCommittedPaths_NotUntrackedOnes()
+    {
+        repository.Write(".tenet/tenet.db", "x");
+        repository.Write(".tenet/tenet.db-wal", "x");
+        var untracked = await client.IsTrackedAsync(".tenet/tenet.db-wal", Token);
+
+        await repository.GitAsync("add", "--", ".tenet/tenet.db-wal");
+        var staged = await client.IsTrackedAsync(".tenet/tenet.db-wal", Token);
+        var stillUntracked = await client.IsTrackedAsync(".tenet/tenet.db", Token);
+        await repository.CommitAllAsync("plant");
+        var committed = await client.IsTrackedAsync(".tenet/tenet.db", Token);
+
+        Assert.False(untracked.Value);
+        Assert.True(staged.Value);
+        Assert.False(stillUntracked.Value);
+        Assert.True(committed.Value);
+    }
+
+    // A path is literal: a glob or magic pathspec in it matches nothing else; letter case does not matter.
+    [Fact]
+    public async Task IsTracked_MatchesPathsLiterally_InAnyCase()
+    {
+        repository.Write(".Tenet/TENET.db", "x");
+        await repository.CommitAllAsync("plant");
+
+        var glob = await client.IsTrackedAsync(".tenet/tenet.d*", Token);
+        var magic = await client.IsTrackedAsync(":(glob).tenet/*", Token);
+        var otherCase = await client.IsTrackedAsync(".tenet/tenet.db", Token);
+
+        Assert.False(glob.Value);
+        Assert.False(magic.Value);
+        Assert.True(otherCase.Value);
+    }
 }

@@ -18,17 +18,20 @@ public sealed class GitClientCommandLineTests
     // git config -z --get-regexp: "<key>\n<value>\0" per entry. Two filter drivers, one with a dot in its name.
     private const string TwoFilters = "filter.evil.clean\n/x/clean.sh\0filter.a.b.process\n/x/process.sh\0";
 
-    private static readonly string[] Subcommands = ["config", "log", "show", "diff", "patch-id"];
+    private static readonly string[] Subcommands = ["config", "log", "show", "diff", "patch-id", "rev-parse", "ls-files"];
 
     private static readonly string Root = Path.Combine(Path.GetTempPath(), "tenet-command-line-root");
     private static readonly string EmptyAttributes = Path.Combine(Path.GetTempPath(), "tenet-empty-attributes");
 
     public static TheoryData<string> Operations => ["log", "show", "diff", "staged diff"];
 
+    // Every operation, including those that produce no diff.
+    public static TheoryData<string> AllOperations => ["log", "show", "diff", "staged diff", "hooks location", "has head", "is tracked"];
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Theory]
-    [MemberData(nameof(Operations))]
+    [MemberData(nameof(AllOperations))]
     public async Task FR19_EveryCall_StartsWithTheSafeGlobalOptions(string operation)
     {
         var runner = Scripted(TwoFilters);
@@ -62,7 +65,7 @@ public sealed class GitClientCommandLineTests
     }
 
     [Theory]
-    [MemberData(nameof(Operations))]
+    [MemberData(nameof(AllOperations))]
     public async Task FR19_EveryCall_BlanksEveryFilterDriverOfTheRepository(string operation)
     {
         var runner = Scripted(TwoFilters);
@@ -270,6 +273,30 @@ public sealed class GitClientCommandLineTests
         await Assert.ThrowsAsync<ArgumentException>(() => client.ShowFileAsync("HEAD", "", Token));
     }
 
+    // T1.13 (owner decision 2026-11-26): HEAD is checked with --verify --quiet; the revision comes after --end-of-options.
+    [Fact]
+    public async Task HasHeadCommit_IsRevParseVerifyQuiet_WithTheRevisionAfterEndOfOptions()
+    {
+        var runner = Scripted(TwoFilters);
+
+        await Client(runner).HasHeadCommitAsync(Token);
+
+        var revParse = Assert.Single(runner.Requests, request => Subcommand(request) == "rev-parse");
+        Assert.Equal(["--verify", "--quiet", "--end-of-options", "HEAD^{commit}"], After(revParse, "rev-parse"));
+    }
+
+    // The path is matched literally in any case (no glob, no magic pathspec), only against the index; -z output.
+    [Fact]
+    public async Task IsTracked_IsLsFilesOfTheIndex_WithALiteralCaseInsensitivePathspecAfterTheDoubleDash()
+    {
+        var runner = Scripted(TwoFilters);
+
+        await Client(runner).IsTrackedAsync(".tenet/tenet.db", Token);
+
+        var lsFiles = Assert.Single(runner.Requests, request => Subcommand(request) == "ls-files");
+        Assert.Equal(["-z", "--cached", "--", ":(literal,icase).tenet/tenet.db"], After(lsFiles, "ls-files"));
+    }
+
     private static GitClient Client(RecordingProcessRunner runner) => new(runner, Root, EmptyAttributes);
 
     // The config call gets the given config answer; every other call gets a one-commit log answer.
@@ -293,6 +320,9 @@ public sealed class GitClientCommandLineTests
         "show" => client.ShowFileAsync("HEAD", "f.txt", Token),
         "diff" => client.DiffAsync(Token),
         "staged diff" => client.StagedDiffAsync(Token),
+        "hooks location" => client.HooksLocationAsync(Token),
+        "has head" => client.HasHeadCommitAsync(Token),
+        "is tracked" => client.IsTrackedAsync(".tenet/tenet.db", Token),
         _ => throw new ArgumentOutOfRangeException(nameof(operation)),
     };
 }

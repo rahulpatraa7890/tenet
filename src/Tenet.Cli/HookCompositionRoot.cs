@@ -190,7 +190,7 @@ internal static class HookCompositionRoot
     // SPEC.md §3.1: each event's work; pre-commit checks come with the check runner (Phase 4).
     private static HookEventRouter Router(RepositoryGraph graph) => new(new Dictionary<HookEvent, HookWork>
     {
-        [HookEvent.SessionStart] = graph.SessionStart.RunAsync,
+        [HookEvent.SessionStart] = graph.Session.RunAsync,
         [HookEvent.ModelSwitch] = graph.Session.RunAsync,
         [HookEvent.PostToolUse] = graph.Session.RunAsync,
 

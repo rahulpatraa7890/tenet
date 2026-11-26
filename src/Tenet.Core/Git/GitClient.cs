@@ -19,6 +19,9 @@ public sealed class GitClient : IGitClient
     // git config exits with 1 when no key matches: the repository simply names no filter driver.
     private const int ConfigNoMatchExitCode = 1;
 
+    // git rev-parse --verify --quiet exits 1 when the revision names nothing.
+    private const int VerifyNoMatchExitCode = 1;
+
     private readonly IProcessRunner runner;
     private readonly string repositoryRoot;
     private readonly string emptyAttributesFile;
@@ -106,6 +109,99 @@ public sealed class GitClient : IGitClient
     /// <inheritdoc />
     public Task<Result<IReadOnlyList<DiffHunk>>> StagedDiffAsync(CancellationToken cancellationToken) =>
         DiffHunksAsync(["--cached", "--"], cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<Result<GitHooksLocation>> HooksLocationAsync(CancellationToken cancellationToken)
+    {
+        var safety = await SafetyAsync(cancellationToken).ConfigureAwait(false);
+        if (!safety.IsSuccess)
+        {
+            return Result<GitHooksLocation>.Failure(safety.Error);
+        }
+
+        // Exit 1: the key is not set, so git uses the hooks folder of the git directory.
+        var configQuery = GitCommandLine.Plain(safety.Value, "config", ["--get", "core.hooksPath"]);
+        var configured = await runner.RunAsync(configQuery.Request, cancellationToken).ConfigureAwait(false);
+        if (!configured.IsSuccess)
+        {
+            return Result<GitHooksLocation>.Failure(configured.Error);
+        }
+
+        if (configured.Value.ExitCode is not (0 or ConfigNoMatchExitCode))
+        {
+            return Result<GitHooksLocation>.Failure(Failed(configQuery, configured.Value));
+        }
+
+        // --git-path resolves core.hooksPath (also one set outside the repository) and linked worktrees the way git does.
+        var directory = await RunAsync(
+            GitCommandLine.Plain(safety.Value, "rev-parse", ["--git-path", "hooks"]), cancellationToken).ConfigureAwait(false);
+        if (!directory.IsSuccess)
+        {
+            return Result<GitHooksLocation>.Failure(directory.Error);
+        }
+
+        var configuredPath = configured.Value.ExitCode == 0 ? SingleLine(configured.Value.StandardOutput) : null;
+        var hooksDirectory = SingleLine(directory.Value.StandardOutput);
+        if (string.IsNullOrEmpty(hooksDirectory) || (configured.Value.ExitCode == 0 && configuredPath is null))
+        {
+            return Result<GitHooksLocation>.Failure(new Error(ErrorCode.GitFailed, "git returned no usable hooks folder."));
+        }
+
+        return Result<GitHooksLocation>.Success(new GitHooksLocation(
+            configuredPath?.Length > 0 ? configuredPath : null,
+            Path.GetFullPath(Path.Combine(repositoryRoot, hooksDirectory))));
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<bool>> HasHeadCommitAsync(CancellationToken cancellationToken)
+    {
+        var safety = await SafetyAsync(cancellationToken).ConfigureAwait(false);
+        if (!safety.IsSuccess)
+        {
+            return Result<bool>.Failure(safety.Error);
+        }
+
+        // --quiet: a HEAD that names no commit exits 1 with no message; any other exit code is a failure.
+        var query = GitCommandLine.Plain(safety.Value, "rev-parse", ["--verify", "--quiet", "--end-of-options", "HEAD^{commit}"]);
+        var run = await runner.RunAsync(query.Request, cancellationToken).ConfigureAwait(false);
+        if (!run.IsSuccess)
+        {
+            return Result<bool>.Failure(run.Error);
+        }
+
+        return run.Value.ExitCode switch
+        {
+            0 => Result<bool>.Success(true),
+            VerifyNoMatchExitCode => Result<bool>.Success(false),
+            _ => Result<bool>.Failure(Failed(query, run.Value)),
+        };
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<bool>> IsTrackedAsync(string path, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        var safety = await SafetyAsync(cancellationToken).ConfigureAwait(false);
+        if (!safety.IsSuccess)
+        {
+            return Result<bool>.Failure(safety.Error);
+        }
+
+        // ls-files reads the index only. `literal` makes a glob character in the path plain text; `icase` counts a
+        // file committed as `.Tenet/INSTALLED.yml`, which a case-insensitive file system checks out as the same file.
+        var listed = await RunAsync(
+            GitCommandLine.Plain(safety.Value, "ls-files", ["-z", "--cached", "--", ":(literal,icase)" + path]),
+            cancellationToken).ConfigureAwait(false);
+        return listed.IsSuccess ? Result<bool>.Success(listed.Value.StandardOutputBytes.Length > 0) : Result<bool>.Failure(listed.Error);
+    }
+
+    // One line of output with its line break removed; null when there are more lines or a NUL, which no path has.
+    private static string? SingleLine(string output)
+    {
+        var line = output.EndsWith('\n') ? output[..^1] : output;
+        line = line.EndsWith('\r') ? line[..^1] : line;
+        return line.AsSpan().IndexOfAny('\n', '\0') >= 0 || line.Contains('\r', StringComparison.Ordinal) ? null : line;
+    }
 
     private async Task<Result<IReadOnlyList<DiffHunk>>> DiffHunksAsync(string[] what, CancellationToken cancellationToken)
     {

@@ -118,6 +118,25 @@ public sealed class TenetFolderTests : IDisposable
         Assert.Equal(0, new FileInfo(file.Value).Length);
     }
 
+    // tenet init runs git before it creates .tenet/, so the folder is created when missing.
+    [Fact]
+    public void RSec10_EmptyAttributesFile_CreatesDotTenetWhenMissing()
+    {
+        MakeRepo(Repo, withTenet: false);
+
+        var file = TenetFolder.EnsureEmptyAttributesFile(Repo);
+
+        Assert.Equal(0, new FileInfo(file.Value).Length);
+    }
+
+    [Fact]
+    public void DatabaseFiles_AreTheDatabaseAndItsJournals_RepositoryRelative()
+    {
+        Assert.Equal(
+            [".tenet/tenet.db", ".tenet/tenet.db-wal", ".tenet/tenet.db-shm", ".tenet/tenet.db-journal"],
+            TenetFolder.DatabaseFiles);
+    }
+
     // A repository can commit that file with a filter in it; Tenet empties it before git reads it.
     [Fact]
     public void RSec10_EmptyAttributesFile_WithContentFromTheRepository_IsEmptied()

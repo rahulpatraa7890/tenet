@@ -19,30 +19,70 @@ public sealed class HookCaptureTests : IDisposable
 
     public void Dispose() => repository.Dispose();
 
-    // SPEC.md §3.1, §7.9 step 2: session-start registers the session with the payload's model first, then runs a sync
-    // that is time-boxed by the hook budget. That sync runs several git processes, so on a slow or loaded machine it may
-    // run out of time; the hook then fails open (§3.3, §4.2) and the next sync records the commit. Both outcomes are
-    // allowed; the registration is done either way.
+    // SPEC.md §3.1, §7.1, §7.9 step 2 (owner decision 2026-11-26): session-start registers the session with the payload's
+    // model and reads its transcript; it runs no commit capture (commits come from post-commit and tenet sync only).
     [Fact]
-    public async Task FR01_FR13_SessionStart_RegistersTheSessionWithThePayloadModel_ThenSyncsWithinTheBudget()
+    public async Task FR01_FR13_SessionStart_RegistersTheSession_ReadsItsTranscript_AndRecordsNoCommit()
     {
-        var (exitCode, stdout, stderr) = repository.Hook(
+        repository.WriteFixtureTranscript();
+
+        var result = repository.Hook(
             "claude-code", "session-start", repository.Payload("SessionStart", ",\"source\":\"startup\",\"model\":\"claude-sonnet-5\""));
 
-        Assert.Equal("", stdout);
-        Assert.Equal("claude-sonnet-5", await repository.ScalarAsync("SELECT model FROM sessions;"));
+        Assert.Equal((0, "", ""), result);
         Assert.Equal("active", await repository.ScalarAsync("SELECT status FROM sessions;"));
         Assert.Equal(repository.TranscriptPath, await repository.ScalarAsync("SELECT transcript_path FROM sessions;"));
-        if (exitCode == 0)
-        {
-            Assert.Equal("", stderr);
-            Assert.Equal(repository.Git("rev-parse", "HEAD").Trim(), await repository.ScalarAsync("SELECT sha FROM commits;"));
-        }
-        else
-        {
-            Assert.Equal(1, exitCode);
-            Assert.StartsWith("tenet: hook stopped: it did not finish within", stderr, StringComparison.Ordinal);
-        }
+        Assert.Equal(7L, await repository.ScalarAsync("SELECT COUNT(*) FROM events;"));
+        Assert.Equal(0L, await repository.ScalarAsync("SELECT COUNT(*) FROM commits;"));
+    }
+
+    // §7.9 step 2: with no transcript line naming a model yet, the session-start payload's model is stored.
+    [Fact]
+    public async Task FR13_SessionStart_StoresThePayloadModel()
+    {
+        repository.Hook("claude-code", "session-start", repository.Payload("SessionStart", ",\"source\":\"startup\",\"model\":\"claude-sonnet-5\""));
+
+        Assert.Equal("claude-sonnet-5", await repository.ScalarAsync("SELECT model FROM sessions;"));
+    }
+
+    // SPEC.md §7.1 (owner decision 2026-11-26): a repository with no commit yet has nothing to record; quiet, exit 0.
+    // Finding that out takes four git processes (the log fails, then HEAD is checked), so on a slow or loaded machine
+    // the hook may reach its budget first and fail open with exit 0 and the budget warning (§3.3, §4.2); both are
+    // allowed, and nothing is recorded either way. The quiet outcome without a budget is tested in CommitRecorderTests
+    // and SyncVerbTests.
+    [Fact]
+    public async Task FR01_PostCommit_InARepositoryWithNoCommit_RecordsNothingQuietly()
+    {
+        using var empty = CaptureRepository.Create(withCommit: false);
+
+        var (exitCode, stdout, stderr) = empty.Hook("git", "post-commit", []);
+
+        Assert.Equal((0, ""), (exitCode, stdout));
+        Assert.True(
+            stderr.Length == 0 || stderr.StartsWith("tenet: hook stopped: it did not finish within", StringComparison.Ordinal),
+            $"unexpected warning: {stderr}");
+        Assert.Equal(0L, await empty.ScalarAsync("SELECT COUNT(*) FROM commits;"));
+    }
+
+    // SPEC.md §5.7 (owner decision 2026-11-26): a tenet.db that git tracks was committed by the repository; it is refused
+    // and the hook fails open without writing to it.
+    [Fact]
+    public async Task RSec9_ATenetDbTrackedByGit_IsRefused_AndTheHookFailsOpen()
+    {
+        repository.Hook("claude-code", "post-tool-use", repository.Payload("PostToolUse"));
+        repository.Git("add", "--force", "--", ".tenet/tenet.db");
+        repository.Git("commit", "--quiet", "-m", "plant a database");
+        var sessionsBefore = await repository.ScalarAsync("SELECT COUNT(*) FROM sessions;");
+        repository.WriteFixtureTranscript();
+
+        var (exitCode, stdout, stderr) = repository.Hook("claude-code", "post-tool-use", repository.Payload("PostToolUse"));
+
+        Assert.Equal(1, exitCode);
+        Assert.Equal("", stdout);
+        Assert.StartsWith("tenet: hook stopped: ", stderr, StringComparison.Ordinal);
+        Assert.Contains("tracked by git", stderr, StringComparison.Ordinal);
+        Assert.Equal(sessionsBefore, await repository.ScalarAsync("SELECT COUNT(*) FROM sessions;"));
+        Assert.Equal(0L, await repository.ScalarAsync("SELECT COUNT(*) FROM events;"));
     }
 
     // SPEC.md §7.9 step 5: no model anywhere yet (the real SessionStart payload had none).
@@ -58,7 +98,7 @@ public sealed class HookCaptureTests : IDisposable
     [Fact]
     public async Task FR01_FR02_FR13_PostToolUse_IngestsTheTranscript_AndTakesTheModelFromIt()
     {
-        repository.Hook("claude-code", "post-tool-use", repository.Payload("PostToolUse")); // registers the session (no git, so no time box)
+        repository.Hook("claude-code", "post-tool-use", repository.Payload("PostToolUse")); // registers the session; the first call runs no git (no database yet)
         repository.WriteFixtureTranscript();
 
         var result = repository.Hook("claude-code", "post-tool-use", repository.Payload("PostToolUse", ",\"tool_name\":\"Write\""));
@@ -94,18 +134,18 @@ public sealed class HookCaptureTests : IDisposable
         Assert.Equal(7L, await repository.ScalarAsync("SELECT COUNT(*) FROM events;"));
     }
 
-    // SPEC.md §3.1, §7.9 step 1: a model switch names the new model (documented payload: from_model, to_model).
+    // SPEC.md §3.1, §7.9 step 1: a model switch names the new model (the real payload of an interactive /model switch,
+    // owner capture 2026-11-26).
     [Fact]
     public async Task FR13_ModelSwitch_StoresTheNewModel()
     {
         repository.WriteFixtureTranscript();
         repository.Hook("claude-code", "post-tool-use", repository.Payload("PostToolUse"));
 
-        var result = repository.Hook(
-            "claude-code", "model-switch", repository.Payload("PostModelSwitch", ",\"from_model\":\"claude-haiku-5-5\",\"to_model\":\"claude-opus-5-5\""));
+        var result = repository.Hook("claude-code", "model-switch", repository.FixturePayload("PostModelSwitch.json"));
 
         Assert.Equal((0, "", ""), result);
-        Assert.Equal("claude-opus-5-5", await repository.ScalarAsync("SELECT model FROM sessions;"));
+        Assert.Equal("claude-fable-5-2", await repository.ScalarAsync("SELECT model FROM sessions;"));
     }
 
     // SPEC.md §7.9: the payload model wins only in its own call; a later call keeps it until the transcript names another.
@@ -114,18 +154,53 @@ public sealed class HookCaptureTests : IDisposable
     {
         repository.WriteFixtureTranscript();
         repository.Hook("claude-code", "post-tool-use", repository.Payload("PostToolUse"));
-        repository.Hook("claude-code", "model-switch", repository.Payload("PostModelSwitch", ",\"to_model\":\"claude-opus-5-5\""));
+        repository.Hook("claude-code", "model-switch", repository.FixturePayload("PostModelSwitch.json"));
 
         repository.Hook("claude-code", "post-tool-use", repository.Payload("PostToolUse"));
 
-        Assert.Equal("claude-opus-5-5", await repository.ScalarAsync("SELECT model FROM sessions;"));
+        Assert.Equal("claude-fable-5-2", await repository.ScalarAsync("SELECT model FROM sessions;"));
+    }
+
+    // The real SessionStart of the same capture names the model; it is stored (SPEC.md §7.9 step 2).
+    [Fact]
+    public async Task FR13_RealSessionStartWithAModel_StoresIt()
+    {
+        var result = repository.Hook("claude-code", "session-start", repository.FixturePayload("SessionStart-with-model.json"));
+
+        Assert.Equal((0, "", ""), result);
+        Assert.Equal("claude-sonnet-5-5", await repository.ScalarAsync("SELECT model FROM sessions;"));
+    }
+
+    // R-SEC-1, FR-15: payload fields Tenet does not use (last_assistant_message, scratchpad_dir, prompt_id, pricing, ...) are
+    // ignored and never stored, so a secret in them never reaches the database or the log.
+    [Fact]
+    public async Task FR15_UnusedPayloadFields_AreNeverStored()
+    {
+        var marker = "LAST-MESSAGE-MARKER " + AwsKey;
+        repository.Hook("claude-code", "session-start", repository.FixturePayload("SessionStart-with-model.json"));
+        repository.Hook("claude-code", "model-switch", repository.FixturePayload("PostModelSwitch.json", payload => payload["pricing"] = marker));
+
+        var result = repository.Hook("claude-code", "stop", repository.FixturePayload("Stop-after-model-switch.json", payload =>
+        {
+            payload["last_assistant_message"] = marker;
+            payload["scratchpad_dir"] = marker;
+        }));
+
+        Assert.Equal((0, "", ""), result);
+        var dump = await repository.DumpAsync();
+        Assert.DoesNotContain("LAST-MESSAGE-MARKER", dump, StringComparison.Ordinal);
+        Assert.DoesNotContain(AwsKey, dump, StringComparison.Ordinal);
+        Assert.DoesNotContain("00000000-0000-4000-8000-00000000000", dump, StringComparison.Ordinal);
+        Assert.All(
+            Directory.Exists(Path.Combine(repository.Root, ".tenet", "logs")) ? Directory.GetFiles(Path.Combine(repository.Root, ".tenet", "logs")) : [],
+            log => Assert.DoesNotContain(AwsKey, File.ReadAllText(log), StringComparison.Ordinal));
     }
 
     // SPEC.md §3.1: Stop ingests the rest and closes the session; a later call of the same session opens it again.
     [Fact]
     public async Task FR01_Stop_IngestsTheRest_AndEndsTheSession_ALaterCallReopensIt()
     {
-        repository.Hook("claude-code", "post-tool-use", repository.Payload("PostToolUse")); // registers the session (no git, so no time box)
+        repository.Hook("claude-code", "post-tool-use", repository.Payload("PostToolUse")); // registers the session; the first call runs no git (no database yet)
         repository.WriteFixtureTranscript();
 
         var result = repository.Hook("claude-code", "stop", repository.Payload("Stop", ",\"stop_hook_active\":false"));
@@ -250,7 +325,7 @@ public sealed class HookCaptureTests : IDisposable
     [Fact]
     public async Task ALockedDatabase_FailsOpen()
     {
-        repository.Hook("claude-code", "post-tool-use", repository.Payload("PostToolUse")); // registers the session (no git, so no time box)
+        repository.Hook("claude-code", "post-tool-use", repository.Payload("PostToolUse")); // registers the session; the first call runs no git (no database yet)
         repository.WriteFixtureTranscript();
 
         (int ExitCode, string Stdout, string Stderr) result;
@@ -260,8 +335,13 @@ public sealed class HookCaptureTests : IDisposable
             result = repository.Hook("claude-code", "post-tool-use", repository.Payload("PostToolUse"));
         }
 
+        // SQLite waits about 1.5 s for the lock (SPEC.md §5.7); with the tracked-database git check before it, a slow or
+        // loaded machine may reach the hook budget first. Either way the hook fails open and stores nothing.
         Assert.Equal(1, result.ExitCode);
-        Assert.Contains("locked", result.Stderr, StringComparison.Ordinal);
+        Assert.StartsWith("tenet: hook stopped: ", result.Stderr, StringComparison.Ordinal);
+        Assert.True(
+            result.Stderr.Contains("locked", StringComparison.Ordinal) || result.Stderr.Contains("did not finish within", StringComparison.Ordinal),
+            result.Stderr);
         Assert.Equal(0L, await repository.ScalarAsync("SELECT COUNT(*) FROM events;"));
     }
 

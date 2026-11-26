@@ -125,6 +125,26 @@ public sealed class CommitSyncTests
         Assert.Empty(store.Added);
     }
 
+    // SPEC.md §7.1 (owner decision 2026-11-26): a repository with no commit has nothing to record; sync succeeds quietly.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FR01_NoCommitYet_RecordsNothingQuietly(bool databaseEmpty)
+    {
+        git.Failure = new Error(ErrorCode.GitFailed, "fatal: your current branch does not have any commits yet");
+        git.HasHead = false;
+        if (!databaseEmpty)
+        {
+            store.Seed(Sha(9));
+        }
+
+        var recorded = await recorder.RecordSinceStoredAsync(Token);
+
+        Assert.Equal(0, recorded.Value);
+        Assert.Empty(store.Added);
+        Assert.Empty(log.Warnings);
+    }
+
     [Fact]
     public async Task DatabaseBusy_ReturnsDatabaseBusy()
     {
@@ -168,6 +188,16 @@ public sealed class CommitSyncTests
 
         public Task<Result<IReadOnlyList<DiffHunk>>> StagedDiffAsync(CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Commit capture does not diff.");
+
+        public Task<Result<GitHooksLocation>> HooksLocationAsync(CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Commit capture does not look for hooks.");
+
+        public bool HasHead { get; set; } = true;
+
+        public Task<Result<bool>> HasHeadCommitAsync(CancellationToken cancellationToken) => Task.FromResult(Result<bool>.Success(HasHead));
+
+        public Task<Result<bool>> IsTrackedAsync(string path, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Commit capture does not ask what git tracks.");
     }
 
     /// <summary>An in-memory commits table with the store's de-duplication by sha and by patch id.</summary>

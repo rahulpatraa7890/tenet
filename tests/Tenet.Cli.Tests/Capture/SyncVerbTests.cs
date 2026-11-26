@@ -1,3 +1,5 @@
+using Tenet.Core.Config;
+
 namespace Tenet.Cli.Tests.Capture;
 
 /// <summary>
@@ -5,6 +7,8 @@ namespace Tenet.Cli.Tests.Capture;
 /// </summary>
 public sealed class SyncVerbTests : IDisposable
 {
+    private static readonly string NoFolder = Path.Combine(Path.GetTempPath(), "tenet-tests-no-config-" + Guid.NewGuid().ToString("N"));
+
     private readonly CaptureRepository repository = CaptureRepository.Create();
 
     private static CancellationToken Token => CaptureRepository.Token;
@@ -15,10 +19,10 @@ public sealed class SyncVerbTests : IDisposable
     [Fact]
     public async Task FR01_Sync_ReadsUnreadLinesAndNewCommits_ExitsZero()
     {
-        // Set-up without git in a hook (its time box depends on the machine): sync records the first commit, and a
-        // post-tool-use call with no transcript yet registers the session.
+        // Set-up without a hook (its time box depends on the machine): sync records the first commit, and the session
+        // is registered straight in the store.
         Sync(repository.Root);
-        repository.Hook("claude-code", "post-tool-use", repository.Payload("PostToolUse"));
+        await repository.RegisterSessionAsync();
         repository.WriteFixtureTranscript();
         var second = repository.Commit("a.ts", "let a;\n", "second");
         var third = repository.Commit("b.ts", "let b;\n", "third");
@@ -58,6 +62,33 @@ public sealed class SyncVerbTests : IDisposable
         Assert.Contains("0 session(s) with new transcript lines, 0 new commit(s) recorded", stdout, StringComparison.Ordinal);
     }
 
+    // SPEC.md §7.1 (owner decision 2026-11-26): a repository with no commit yet has nothing to record; exit 0.
+    [Fact]
+    public async Task FR01_Sync_InARepositoryWithNoCommit_ExitsZero_AndRecordsNothing()
+    {
+        using var empty = CaptureRepository.Create(withCommit: false);
+
+        var (exitCode, stdout, stderr) = Sync(empty.Root);
+
+        Assert.Equal((0, ""), (exitCode, stderr));
+        Assert.Contains("0 new commit(s) recorded", stdout, StringComparison.Ordinal);
+        Assert.Equal(0L, await empty.ScalarAsync("SELECT COUNT(*) FROM commits;"));
+    }
+
+    // Exit 2 (SPEC.md §5.7, §7.1): a tenet.db that git tracks is refused like a config error; nothing is written.
+    [Fact]
+    public void Sync_WithATenetDbTrackedByGit_ExitsTwo()
+    {
+        Sync(repository.Root);
+        repository.Git("add", "--force", "--", ".tenet/tenet.db");
+        repository.Git("commit", "--quiet", "-m", "plant a database");
+
+        var (exitCode, _, stderr) = Sync(repository.Root);
+
+        Assert.Equal(2, exitCode);
+        Assert.Contains("tracked by git", stderr, StringComparison.Ordinal);
+    }
+
     // Exit 2: not inside a repository that has .tenet/ (a usage or config error).
     [Fact]
     public void Sync_OutsideATenetRepository_ExitsTwo()
@@ -90,7 +121,7 @@ public sealed class SyncVerbTests : IDisposable
         var (exitCode, _, stderr) = Sync(repository.Root, "--no-such-option");
 
         Assert.Equal(2, exitCode);
-        Assert.StartsWith("tenet: ", stderr, StringComparison.Ordinal);
+        Assert.Contains("--no-such-option", stderr, StringComparison.Ordinal);
     }
 
     // Exit 1: the request could not be done (the database stayed locked past the CLI's busy timeout).
@@ -98,7 +129,7 @@ public sealed class SyncVerbTests : IDisposable
     public async Task Sync_WhileTheDatabaseStaysLocked_ExitsOne()
     {
         // A registered session with unread lines, so sync has to write.
-        repository.Hook("claude-code", "post-tool-use", repository.Payload("PostToolUse")); // registers the session (no git, so no time box)
+        repository.Hook("claude-code", "post-tool-use", repository.Payload("PostToolUse")); // registers the session; the first call runs no git (no database yet)
         repository.WriteFixtureTranscript();
         (int ExitCode, string Stdout, string Stderr) result;
         await using (var holder = await repository.Connections.OpenAsync(Token))
@@ -115,7 +146,10 @@ public sealed class SyncVerbTests : IDisposable
     {
         using var stdout = new StringWriter();
         using var stderr = new StringWriter();
-        var exitCode = CompositionRoot.Run(["sync", .. options], stdout, stderr, () => workingDirectory);
+
+        // The user config folders are never read by sync; they point at a folder that does not exist (R-TEST-4).
+        var folders = new ConfigFolders(OperatingSystem.IsWindows(), NoFolder, NoFolder, NoFolder);
+        var exitCode = CompositionRoot.Run(["sync", .. options], new CliEnvironment(stdout, stderr, workingDirectory, folders));
         return (exitCode, stdout.ToString(), stderr.ToString());
     }
 }

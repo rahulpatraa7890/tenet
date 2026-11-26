@@ -19,6 +19,12 @@ public static class TenetFolder
     private static readonly string[] DatabaseCompanions = ["", "-wal", "-shm", "-journal"];
 
     /// <summary>
+    /// The database and its journal files, repository-relative with forward slashes, for the check that git tracks none
+    /// of them (SPEC.md §5.7: a repository could commit its own database).
+    /// </summary>
+    public static IReadOnlyList<string> DatabaseFiles { get; } = [.. DatabaseCompanions.Select(suffix => $"{Name}/{DatabaseFile}{suffix}")];
+
+    /// <summary>
     /// The root of the nearest git repository at or above <paramref name="workingDirectory"/> (the folder holding
     /// <c>.git</c>, a folder or a worktree's file), or null when there is none or that repository has no <c>.tenet</c>.
     /// </summary>
@@ -56,8 +62,9 @@ public static class TenetFolder
 
     /// <summary>
     /// The empty file <c>.tenet/empty-attributes</c> that git calls use as <c>core.attributesFile</c> (SPEC.md §7.13),
-    /// created or emptied now, so neither the user's global attributes nor content a repository committed there name a
-    /// filter. A link there, or a file that cannot be written, is GitFailed: git is not run (fail closed).
+    /// created (with <c>.tenet/</c> when missing) or emptied now, so neither the user's global attributes nor content a
+    /// repository committed there name a filter. A link there, or a file that cannot be written, is GitFailed: git is not
+    /// run (fail closed).
     /// </summary>
     public static Result<string> EnsureEmptyAttributesFile(string repoRoot)
     {
@@ -71,6 +78,8 @@ public static class TenetFolder
 
         try
         {
+            // tenet init runs git before it has created .tenet/; a folder that is not there yet is no link.
+            Directory.CreateDirectory(folder);
             var file = new FileInfo(path);
             if (!file.Exists || file.Length != 0)
             {

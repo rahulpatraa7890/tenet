@@ -111,6 +111,20 @@ public sealed class CommitRecorderTests
         Assert.Empty(store.Added);
     }
 
+    // SPEC.md §7.1 (owner decision 2026-11-26): post-commit in a repository with no commit records nothing, quietly.
+    [Fact]
+    public async Task RecordHead_NoCommitYet_RecordsNothingQuietly()
+    {
+        git.Log = Result<IReadOnlyList<Commit>>.Failure(new Error(ErrorCode.GitFailed, "fatal: bad revision 'HEAD'"));
+        git.HasHead = false;
+
+        var recorded = await recorder.RecordHeadAsync(Token);
+
+        Assert.True(recorded.IsSuccess);
+        Assert.False(recorded.Value);
+        Assert.Empty(store.Added);
+    }
+
     // SPEC.md §6: a locked database is the expected failure DatabaseBusy; the hook then fails open (§5.7).
     [Fact]
     public async Task RecordHead_DatabaseBusy_ReturnsDatabaseBusy()
@@ -146,6 +160,16 @@ public sealed class CommitRecorderTests
 
         public Task<Result<IReadOnlyList<DiffHunk>>> StagedDiffAsync(CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Commit capture does not diff.");
+
+        public Task<Result<GitHooksLocation>> HooksLocationAsync(CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Commit capture does not look for hooks.");
+
+        public bool HasHead { get; set; } = true;
+
+        public Task<Result<bool>> HasHeadCommitAsync(CancellationToken cancellationToken) => Task.FromResult(Result<bool>.Success(HasHead));
+
+        public Task<Result<bool>> IsTrackedAsync(string path, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Commit capture does not ask what git tracks.");
     }
 
     private sealed class FakeCommitStore : ICommitStore

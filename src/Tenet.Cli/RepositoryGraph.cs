@@ -22,16 +22,19 @@ namespace Tenet.Cli;
 /// </summary>
 internal sealed class RepositoryGraph : IDisposable
 {
+    private static readonly Error TrackedDatabase = new(
+        ErrorCode.ConfigInvalid,
+        "the Tenet database .tenet/tenet.db (or one of its journal files) is tracked by git. A repository is untrusted, so Tenet does not open a database it committed; remove it from git (git rm --cached) and run Tenet again.");
+
     private readonly ILoggerFactory loggers;
 
-    private RepositoryGraph(RepoConfig config, ILoggerFactory loggers, AgentSessionCapture session, RepositorySync sync, PostCommitCapture postCommit, SessionStartCapture sessionStart)
+    private RepositoryGraph(RepoConfig config, ILoggerFactory loggers, AgentSessionCapture session, RepositorySync sync, PostCommitCapture postCommit)
     {
         Config = config;
         this.loggers = loggers;
         Session = session;
         Sync = sync;
         PostCommit = postCommit;
-        SessionStart = sessionStart;
     }
 
     /// <summary>The repository's validated config (SPEC.md §5.2).</summary>
@@ -45,9 +48,6 @@ internal sealed class RepositoryGraph : IDisposable
 
     /// <summary>The post-commit hook's work.</summary>
     public PostCommitCapture PostCommit { get; }
-
-    /// <summary>The session-start hook's work.</summary>
-    public SessionStartCapture SessionStart { get; }
 
     /// <summary>
     /// Builds the graph for the repository at <paramref name="repoRoot"/> (which has <c>.tenet/</c>): database
@@ -81,6 +81,14 @@ internal sealed class RepositoryGraph : IDisposable
             return Result<RepositoryGraph>.Failure(attributes.Error);
         }
 
+        // SPEC.md §5.7: a database a repository committed is refused before any connection opens it.
+        var git = new GitClient(new TimeoutProcessRunner(new SystemProcessRunner(), gitTimeout), repoRoot, attributes.Value);
+        var tracked = await AnyDatabaseFileTrackedAsync(git, repoRoot, cancellationToken).ConfigureAwait(false);
+        if (!tracked.IsSuccess || tracked.Value)
+        {
+            return Result<RepositoryGraph>.Failure(tracked.IsSuccess ? TrackedDatabase : tracked.Error);
+        }
+
         IClock clock = new SystemClock();
         var connections = new SqliteConnectionFactory(database.Value, busyTimeout);
         var migrated = await new MigrationRunner(connections, clock, TenetMigrations.CreateReader().Read())
@@ -94,15 +102,30 @@ internal sealed class RepositoryGraph : IDisposable
         var sessions = new SqliteSessionStore(connections);
         var ingest = new TranscriptIngest(
             new ClaudeCodeTranscriptParser(), redactor.Value, sessions, new SqliteCaptureBatchStore(connections), loggers.CreateLogger<TranscriptIngest>());
-        var git = new GitClient(new TimeoutProcessRunner(new SystemProcessRunner(), gitTimeout), repoRoot, attributes.Value);
         var commits = new CommitRecorder(git, redactor.Value, new SqliteCommitStore(connections), loggers.CreateLogger<CommitRecorder>());
         var session = new AgentSessionCapture(
             repoRoot, sessions, ingest, new SessionModelResolver(ModelResolutionSteps.InSpecOrder()), redactor.Value, clock);
         var sync = new RepositorySync(sessions, ingest, commits, redactor.Value, clock);
 
         return Result<RepositoryGraph>.Success(new RepositoryGraph(
-            config.Value, loggers, session, sync, new PostCommitCapture(commits), new SessionStartCapture(repoRoot, session, sync)));
+            config.Value, loggers, session, sync, new PostCommitCapture(commits)));
     }
 
     public void Dispose() => loggers.Dispose();
+
+    // Only a file on disk can be opened, so only those are asked about: usually tenet.db alone, and none before Tenet
+    // first creates it. Each question is one git ls-files, so a hook spends no git process on files that are absent.
+    private static async Task<Result<bool>> AnyDatabaseFileTrackedAsync(IGitClient git, string repoRoot, CancellationToken cancellationToken)
+    {
+        foreach (var file in TenetFolder.DatabaseFiles.Where(file => File.Exists(Path.Combine(repoRoot, file))))
+        {
+            var tracked = await git.IsTrackedAsync(file, cancellationToken).ConfigureAwait(false);
+            if (!tracked.IsSuccess || tracked.Value)
+            {
+                return tracked;
+            }
+        }
+
+        return Result<bool>.Success(false);
+    }
 }

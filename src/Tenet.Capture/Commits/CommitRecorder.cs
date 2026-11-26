@@ -52,7 +52,8 @@ public sealed partial class CommitRecorder
         var log = await git.LogAsync(Head, 1, cancellationToken).ConfigureAwait(false);
         if (!log.IsSuccess)
         {
-            return Result<bool>.Failure(log.Error);
+            var noCommit = await NoCommitYetAsync(log.Error, cancellationToken).ConfigureAwait(false);
+            return noCommit.IsSuccess ? Result<bool>.Success(false) : Result<bool>.Failure(noCommit.Error);
         }
 
         return log.Value is [var head, ..]
@@ -79,7 +80,8 @@ public sealed partial class CommitRecorder
             : await WalkToFirstStoredAsync(cancellationToken).ConfigureAwait(false);
         if (!found.IsSuccess)
         {
-            return Result<int>.Failure(found.Error);
+            var noCommit = await NoCommitYetAsync(found.Error, cancellationToken).ConfigureAwait(false);
+            return noCommit.IsSuccess ? Result<int>.Success(0) : Result<int>.Failure(noCommit.Error);
         }
 
         var recorded = 0;
@@ -136,6 +138,17 @@ public sealed partial class CommitRecorder
 
             wanted = Math.Min(wanted * WalkGrowth, SyncLimit);
         }
+    }
+
+    /// <summary>
+    /// After a failed log: success when the repository has no commit yet, which has nothing to record (SPEC.md §7.1,
+    /// owner decision 2026-11-26); otherwise the log's own <paramref name="logError"/>. HEAD is checked only after a
+    /// failure, so a normal call runs no extra git process.
+    /// </summary>
+    private async Task<Result> NoCommitYetAsync(Error logError, CancellationToken cancellationToken)
+    {
+        var head = await git.HasHeadCommitAsync(cancellationToken).ConfigureAwait(false);
+        return head.IsSuccess && !head.Value ? Result.Success() : Result.Failure(logError);
     }
 
     private NewCommit Redact(Commit commit) => new(
