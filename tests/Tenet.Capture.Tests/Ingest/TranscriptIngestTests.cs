@@ -30,7 +30,7 @@ public sealed class TranscriptIngestTests : IAsyncLifetime
     [Fact]
     public async Task FR01_FR02_RealFixture_StoresItsEventsAndAiEdits_AndTheOffsetOfItsEnd()
     {
-        var bytes = await ReadFixtureAsync(RealFixture);
+        var bytes = await ReadFixtureAsync(RealFixture, workspace.RepoRoot);
         await workspace.WriteTranscriptAsync(bytes);
 
         var outcome = await workspace.IngestAsync();
@@ -62,10 +62,10 @@ public sealed class TranscriptIngestTests : IAsyncLifetime
     [InlineData(15_555, 31_111)]
     public async Task FR01_FR02_TranscriptFedInThreeChunks_StoresWhatOneFullReadStores(int firstCut, int secondCut)
     {
-        var bytes = await ReadFixtureAsync(RealFixture);
+        var bytes = await ReadFixtureAsync(RealFixture, workspace.RepoRoot);
         using var full = await IngestWorkspace.CreateAsync();
         await full.WriteTranscriptAsync(bytes);
-        Assert.True((await full.IngestAsync()).IsSuccess);
+        Assert.True((await full.CreateIngest().IngestAsync(workspace.RepoRoot, IngestWorkspace.SessionId, Token)).IsSuccess);
 
         await workspace.WriteTranscriptAsync(bytes[..firstCut]);
         Assert.True((await workspace.IngestAsync()).IsSuccess);
@@ -120,14 +120,19 @@ public sealed class TranscriptIngestTests : IAsyncLifetime
         Assert.Equal(0, await workspace.ReadOffsetAsync());
     }
 
-    // SPEC.md §7.1 step 3: a missing transcript is recorded once in the log and is no error.
+    // SPEC.md §7.1 step 3 (owner decision 2026-11-26): a missing transcript is recorded once per session in the log,
+    // however many hook calls find it missing, and is no error.
     [Fact]
-    public async Task FR01_MissingTranscript_IsLoggedOnce_AndIsNoError()
+    public async Task FR01_MissingTranscript_IsLoggedOncePerSession_AndIsNoError()
     {
         var outcome = await workspace.IngestAsync();
+        var again = await workspace.IngestAsync();
+        var third = await workspace.CreateIngest().IngestAsync(workspace.RepoRoot, IngestWorkspace.SessionId, Token);
 
         Assert.True(outcome.IsSuccess);
-        Assert.Equal(IngestOutcome.TranscriptMissing, outcome.Value);
+        Assert.Equal(
+            [IngestOutcome.TranscriptMissing, IngestOutcome.TranscriptMissing, IngestOutcome.TranscriptMissing],
+            new[] { outcome.Value, again.Value, third.Value });
         var warning = Assert.Single(workspace.Log.Warnings);
         Assert.Contains(IngestWorkspace.SessionId, warning, StringComparison.Ordinal);
         Assert.Empty(await workspace.EventsAsync());
@@ -241,16 +246,85 @@ public sealed class TranscriptIngestTests : IAsyncLifetime
         Assert.Equal(("a.ts", (string?)null, "let a = 1;\n"), (edit.File, edit.BeforeHash, edit.AfterText));
     }
 
-    // A file outside the repository has no repo-relative form; it keeps its full path, with forward slashes.
-    [Fact]
-    public async Task FR02_AnEditOutsideTheRepository_KeepsItsFullPath()
+    // SPEC.md §7.1 step 6 (owner decision 2026-11-26): an edit outside the repository root is not an AI edit of this
+    // repository. Only a tool-call event without the file path is kept, so no outside path is stored anywhere. A path
+    // that is not fully qualified has no known place and counts as outside.
+    [Theory]
+    [InlineData("edit")]
+    [InlineData("write")]
+    [InlineData("relative")]
+    public async Task FR02_AnEditOutsideTheRepository_IsAToolCallWithoutItsPath(string form)
     {
-        var outside = Path.Combine(Path.GetDirectoryName(workspace.RepoRoot)!, "elsewhere", "b.ts");
-        await workspace.WriteTranscriptAsync(Bytes(Write(outside, "x")));
+        var outsideFolder = Path.Combine(Path.GetDirectoryName(workspace.RepoRoot)!, "elsewhere-7f3a");
+        var outside = Path.Combine(outsideFolder, "b.ts");
+        var line = form switch
+        {
+            "edit" => Edit(outside, "var b;", "let b;"),
+            "write" => Write(outside, "let b;"),
+            _ => Write(Path.Combine("..", "elsewhere-7f3a", "b.ts"), "let b;"),
+        };
+        await workspace.WriteTranscriptAsync(Bytes(line));
 
         Assert.Equal(IngestOutcome.Stored, (await workspace.IngestAsync()).Value);
 
-        Assert.Equal(outside.Replace('\\', '/'), Assert.Single(await workspace.AiEditsAsync()).File);
+        Assert.Empty(await workspace.AiEditsAsync());
+        var stored = Assert.Single(await workspace.EventsAsync());
+        Assert.Equal((EventKind.ToolCall, (string?)null), (stored.Kind, stored.File));
+        var payload = JsonDocument.Parse(stored.PayloadJson).RootElement;
+        Assert.Equal(form == "edit" ? "Edit" : "Write", payload.GetProperty("tool").GetString());
+        var dump = await workspace.DumpAsync();
+        Assert.DoesNotContain("elsewhere-7f3a", dump, StringComparison.Ordinal);
+        Assert.DoesNotContain("let b;", dump, StringComparison.Ordinal);
+    }
+
+    // Review of T1.8 (B1): with a second redaction pass over the finished JSON, a URL ending one field and an @ starting
+    // the next matched the connection-string pattern across the border and the stored payload no longer parsed.
+    [Fact]
+    public async Task FR15_AnEditWithAUrlBeforeAnAtSign_StoresAPayloadThatParses()
+    {
+        var file = Path.Combine(workspace.RepoRoot, "A.java");
+        await workspace.WriteTranscriptAsync(Bytes(Edit(file, "// see https://docs.example.com", "@Override\nvoid f() {}")));
+
+        Assert.Equal(IngestOutcome.Stored, (await workspace.IngestAsync()).Value);
+
+        var payload = JsonDocument.Parse(Assert.Single(await workspace.EventsAsync()).PayloadJson).RootElement;
+        Assert.Equal("// see https://docs.example.com", payload.GetProperty("replaced").GetString());
+        Assert.Equal("@Override\nvoid f() {}", payload.GetProperty("written").GetString());
+    }
+
+    // Review of T1.8 (S1): every field is redacted on its own. A YAML key, or an .env line whose key is no secret name in
+    // code (CREDENTIALS), is a secret only at the start of a line, which JSON escaping hides, so each field below would leak if it skipped its own redaction.
+    [Theory]
+    [InlineData("tool input", "yaml")]
+    [InlineData("tool input", "env")]
+    [InlineData("ai message", "yaml")]
+    [InlineData("ai message", "env")]
+    [InlineData("edit written", "yaml")]
+    [InlineData("edit written", "env")]
+    [InlineData("edit replaced", "yaml")]
+    [InlineData("edit replaced", "env")]
+    [InlineData("user message", "yaml")]
+    public async Task FR15_ALineStartSecret_IsRedactedInEveryField(string field, string form)
+    {
+        var secret = "Zq8x" + "Vb2nKp4";
+        var text = form == "yaml" ? "settings:\npassword: " + secret + "\n" : "A=1\nSERVICE_CREDENTIALS=" + secret + "\n";
+        var file = Path.Combine(workspace.RepoRoot, "config.yml");
+        var line = field switch
+        {
+            "tool input" => Bash("cat > x <<EOF\n" + text + "EOF"),
+            "ai message" => ReplyThenEdit("Here it is:\n" + text, file, "a", "b"),
+            "edit written" => Edit(file, "a", text),
+            "edit replaced" => Edit(file, text, "b"),
+            _ => User(text),
+        };
+        await workspace.WriteTranscriptAsync(Bytes(line));
+
+        Assert.Equal(IngestOutcome.Stored, (await workspace.IngestAsync()).Value);
+
+        var dump = await workspace.DumpAsync();
+        Assert.DoesNotContain(secret, dump, StringComparison.Ordinal);
+        Assert.Contains("[REDACTED:", dump, StringComparison.Ordinal);
+        Assert.All(await workspace.EventsAsync(), e => JsonDocument.Parse(e.PayloadJson).Dispose());
     }
 
     // The payload of each event kind is JSON holding that kind's fields (events.payload_json).
@@ -293,7 +367,7 @@ public sealed class TranscriptIngestTests : IAsyncLifetime
     [Fact]
     public async Task FR01_TwoParallelIngests_OfOneSession_StoreEachLineOnce()
     {
-        var bytes = await ReadFixtureAsync(RealFixture);
+        var bytes = await ReadFixtureAsync(RealFixture, workspace.RepoRoot);
         await workspace.WriteTranscriptAsync(bytes);
 
         var outcomes = await Task.WhenAll(
@@ -326,8 +400,14 @@ public sealed class TranscriptIngestTests : IAsyncLifetime
         Assert.Equal(0, await workspace.ReadOffsetAsync());
     }
 
-    private static Task<byte[]> ReadFixtureAsync(string name) =>
-        File.ReadAllBytesAsync(Path.Combine(RepositoryRoot.Find(), "tests", "fixtures", "claude-code", name), Token);
+    // The fixture was recorded in C:workdemo; its paths are moved into this test's repository folder, so its edits are
+    // inside the repository on every OS.
+    private static async Task<byte[]> ReadFixtureAsync(string name, string repoRoot)
+    {
+        var text = await File.ReadAllTextAsync(Path.Combine(RepositoryRoot.Find(), "tests", "fixtures", "claude-code", name), Token);
+        var escapedRoot = JsonEncodedText.Encode(repoRoot, System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping).ToString();
+        return Encoding.UTF8.GetBytes(text.Replace(@"C:\\work\\demo", escapedRoot, StringComparison.Ordinal));
+    }
 
     private static string Sha256(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 

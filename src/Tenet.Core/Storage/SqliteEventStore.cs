@@ -41,7 +41,7 @@ public sealed class SqliteEventStore : IEventStore
             return Task.FromResult(Result<bool>.Failure(invalid));
         }
 
-        return SqliteStatements.InsertAsync(connections, Insert, Parameters(newEvent), cancellationToken);
+        return SqliteStatements.WriteOneAsync(connections, Insert, Parameters(newEvent), cancellationToken);
     }
 
     /// <summary>The parameters of <see cref="Insert"/> for <paramref name="newEvent"/>.</summary>

@@ -43,8 +43,9 @@ public sealed class TranscriptIngest
 
     /// <summary>
     /// Reads the stored session <paramref name="sessionId"/>'s transcript from its read offset and stores what is new.
-    /// File paths of edits are made relative to <paramref name="repoRoot"/>. Fails only with DatabaseBusy or
-    /// KeyFormatInvalid; a hook then fails open (SPEC.md §4).
+    /// Edits inside <paramref name="repoRoot"/> are stored with a repo-relative path; edits outside it only as a tool
+    /// call without the path (SPEC.md §7.1 step 6). Fails only with DatabaseBusy or KeyFormatInvalid; a hook then
+    /// fails open (SPEC.md §4).
     /// </summary>
     public async Task<Result<IngestOutcome>> IngestAsync(string repoRoot, string sessionId, CancellationToken cancellationToken)
     {
@@ -65,8 +66,7 @@ public sealed class TranscriptIngest
         var parsed = await ParseNewLinesAsync(session, cancellationToken).ConfigureAwait(false);
         if (parsed is null)
         {
-            IngestLog.TranscriptMissing(logger, session.Id);
-            return Result<IngestOutcome>.Success(IngestOutcome.TranscriptMissing);
+            return await NoteMissingAsync(session.Id, cancellationToken).ConfigureAwait(false);
         }
 
         foreach (var warning in parsed.Warnings)
@@ -79,11 +79,30 @@ public sealed class TranscriptIngest
             return Result<IngestOutcome>.Success(IngestOutcome.NothingNew);
         }
 
+        // When another hook of this session saved first, this batch is dropped whole (compare-and-set on read_offset).
+        // Any lines it read beyond the other hook's offset are not lost: the next call reads them from that offset.
         var batch = CaptureBatchBuilder.Build(redactor, repoRoot, session.Id, session.ReadOffset, parsed);
         var saved = await batches.SaveAsync(batch, cancellationToken).ConfigureAwait(false);
         return saved.IsSuccess
             ? Result<IngestOutcome>.Success(saved.Value ? IngestOutcome.Stored : IngestOutcome.AlreadyIngested)
             : Result<IngestOutcome>.Failure(saved.Error);
+    }
+
+    // SPEC.md §7.1 step 3: logged once per session. The store tells only the first caller that it noted it.
+    private async Task<Result<IngestOutcome>> NoteMissingAsync(string sessionId, CancellationToken cancellationToken)
+    {
+        var firstTime = await sessions.NoteTranscriptMissingAsync(sessionId, cancellationToken).ConfigureAwait(false);
+        if (!firstTime.IsSuccess)
+        {
+            return Result<IngestOutcome>.Failure(firstTime.Error);
+        }
+
+        if (firstTime.Value)
+        {
+            IngestLog.TranscriptMissing(logger, sessionId);
+        }
+
+        return Result<IngestOutcome>.Success(IngestOutcome.TranscriptMissing);
     }
 
     /// <summary>The parse from the session's read offset, or null when there is no transcript to read.</summary>
@@ -99,7 +118,8 @@ public sealed class TranscriptIngest
             var offset = session.ReadOffset;
             if (offset > transcript.Length)
             {
-                // SPEC.md §7.1 step 4: the transcript was replaced. Lines already stored are skipped by their key.
+                // SPEC.md §7.1 step 4: the transcript was replaced. Lines already stored are skipped by their key. Only a
+                // replacement shorter than the offset is noticed; one as long or longer is read on from the offset.
                 IngestLog.TranscriptReplaced(logger, session.Id, offset, transcript.Length);
                 offset = 0;
             }

@@ -4,8 +4,8 @@ using Tenet.Core.Redaction;
 namespace Tenet.Capture.Ingest;
 
 /// <summary>
-/// The fields of an AI edit, each redacted once (R-SEC-1), shared by its event payload and its AI edit row. The file
-/// is repo-relative (R-CODE-10).
+/// The fields of an AI edit inside the repository, each redacted once (R-SEC-1), shared by its event payload and its
+/// AI edit row. The file is repo-relative (R-CODE-10).
 /// </summary>
 internal sealed record RedactedEdit(
     Redacted<string> Model,
@@ -14,10 +14,10 @@ internal sealed record RedactedEdit(
     Redacted<string>? ReplacedText,
     Redacted<string> WrittenText)
 {
-    public static RedactedEdit Of(IRedactor redactor, string repoRoot, AiEditEvent edit) => new(
+    public static RedactedEdit Of(IRedactor redactor, string repoRelativeFile, AiEditEvent edit) => new(
         redactor.Redact(edit.Model),
         redactor.Redact(edit.ToolName),
-        redactor.Redact(RepoRelativePath.Of(repoRoot, edit.FilePath)),
+        redactor.Redact(repoRelativeFile),
         edit.ReplacedText is null ? null : redactor.Redact(edit.ReplacedText),
         redactor.Redact(edit.WrittenText));
 }

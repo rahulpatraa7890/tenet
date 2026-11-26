@@ -9,7 +9,10 @@ public enum IngestOutcome
     /// <summary>The transcript has no new complete line yet; nothing was written (§7.1 step 3).</summary>
     NothingNew,
 
-    /// <summary>The session has no transcript, or it is missing or cannot be read; logged once, nothing written (§7.1 step 3).</summary>
+    /// <summary>
+    /// The session has no transcript, or it is missing or cannot be read; logged once per session, nothing written
+    /// (§7.1 step 3).
+    /// </summary>
     TranscriptMissing,
 
     /// <summary>No session with this id is stored, so there is no read offset to continue from; nothing written.</summary>

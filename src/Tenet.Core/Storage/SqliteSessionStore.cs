@@ -21,6 +21,13 @@ public sealed class SqliteSessionStore : ISessionStore
         FROM sessions WHERE id = $id;
         """;
 
+    // Changes a row only when the flag is still 0, so of several parallel calls exactly one sees a change.
+    private const string NoteMissing =
+        """
+        UPDATE sessions SET transcript_missing_noted = 1
+        WHERE id = $id AND transcript_missing_noted = 0;
+        """;
+
     private readonly ISqliteConnectionFactory connections;
 
     /// <summary>Creates a store over the database that <paramref name="connections"/> opens.</summary>
@@ -39,7 +46,7 @@ public sealed class SqliteSessionStore : ISessionStore
             return Task.FromResult(Result<bool>.Failure(invalid));
         }
 
-        return SqliteStatements.InsertAsync(
+        return SqliteStatements.WriteOneAsync(
             connections,
             Insert,
             [
@@ -58,6 +65,18 @@ public sealed class SqliteSessionStore : ISessionStore
         ArgumentNullException.ThrowIfNull(id);
 
         return SqliteStatements.ReadSingleAsync(connections, SelectById, [("$id", id)], Map, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<Result<bool>> NoteTranscriptMissingAsync(string sessionId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(sessionId);
+        if (KeyFormat.CheckSessionId(sessionId) is { } invalid)
+        {
+            return Task.FromResult(Result<bool>.Failure(invalid));
+        }
+
+        return SqliteStatements.WriteOneAsync(connections, NoteMissing, [("$id", sessionId)], cancellationToken);
     }
 
     private static Session Map(SqliteDataReader reader) => new(

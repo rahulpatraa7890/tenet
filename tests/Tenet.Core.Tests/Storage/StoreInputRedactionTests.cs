@@ -49,6 +49,9 @@ public sealed class StoreInputRedactionTests
                 .Order(StringComparer.Ordinal));
     }
 
+    // Write parameters that are a bare key rather than a record; the store checks each by format (SPEC.md §6).
+    private static readonly string[] PlainKeyParameters = ["ISessionStore.NoteTranscriptMissingAsync(sessionId)"];
+
     // Reviewer finding 7: every method that is not a read (Get/List) is a write, whatever its name, and takes only an
     // input record or values that carry no text.
     [Fact]
@@ -67,11 +70,13 @@ public sealed class StoreInputRedactionTests
                 && !method.Name.StartsWith("List", StringComparison.Ordinal))
             .ToList();
 
-        Assert.Equal(5, writes.Count);
+        Assert.Equal(6, writes.Count);
         Assert.All(
             writes.SelectMany(method => method.GetParameters()),
             parameter => Assert.True(
-                InputRecords.Contains(parameter.ParameterType) || !CarriesPlainText(parameter.ParameterType),
+                InputRecords.Contains(parameter.ParameterType)
+                    || !CarriesPlainText(parameter.ParameterType)
+                    || PlainKeyParameters.Contains($"{parameter.Member.DeclaringType!.Name}.{parameter.Member.Name}({parameter.Name})"),
                 $"{parameter.Member.DeclaringType!.Name}.{parameter.Member.Name}({parameter.Name}) takes plain text."));
     }
 

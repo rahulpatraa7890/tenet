@@ -41,7 +41,7 @@ public sealed class SqliteAiEditStore : IAiEditStore
             return Task.FromResult(Result<bool>.Failure(invalid));
         }
 
-        return SqliteStatements.InsertAsync(connections, Insert, Parameters(aiEdit), cancellationToken);
+        return SqliteStatements.WriteOneAsync(connections, Insert, Parameters(aiEdit), cancellationToken);
     }
 
     /// <summary>The parameters of <see cref="Insert"/> for <paramref name="aiEdit"/>.</summary>

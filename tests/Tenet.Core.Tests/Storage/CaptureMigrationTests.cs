@@ -20,23 +20,24 @@ public sealed class CaptureMigrationTests : IDisposable
         Assert.Equal("capture", migrations[0].Name);
     }
 
-    // S-5: the migration-from-previous-version test. Before 001 the database has only an empty schema_version.
+    // S-5: the migration-from-previous-version test. Before 001 the database has only an empty schema_version; it moves
+    // through every migration to the newest version (002 since T1.8).
     [Fact]
-    public async Task DatabaseAtVersionZero_MovesToVersionOneWithTheCaptureTables()
+    public async Task DatabaseAtVersionZero_MovesToTheNewestVersionWithTheCaptureTables()
     {
         await Execute("CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);");
 
         var result = await Runner().MigrateAsync(Token);
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(1L, await Scalar("SELECT MAX(version) FROM schema_version;"));
+        Assert.Equal(2L, await Scalar("SELECT MAX(version) FROM schema_version;"));
         Assert.Equal(
             ["ai_edits", "commits", "events", "schema_version", "sessions"],
             await Strings("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name;"));
     }
 
     [Theory]
-    [InlineData("sessions", "id,tool,model,transcript_path,read_offset,started_at,ended_at,status")]
+    [InlineData("sessions", "id,tool,model,transcript_path,read_offset,started_at,ended_at,status,transcript_missing_noted")]
     [InlineData("events", "id,session_id,line_offset,seq,ts,kind,file,payload_json")]
     [InlineData("ai_edits", "id,session_id,line_offset,seq,model,file,before_hash,after_text,ts,source")]
     [InlineData("commits", "sha,patch_id,ts,author,message,files_json")]
@@ -81,11 +82,30 @@ public sealed class CaptureMigrationTests : IDisposable
         Assert.Equal(DBNull.Value, await Scalar("SELECT patch_id FROM commits;"));
     }
 
+    // S-5 and SPEC.md §7.1 step 3 (owner decision 2026-11-26): migration 002 adds the "missing transcript noted" flag
+    // to sessions stored at version 1; each starts not noted, and nothing else changes.
+    [Fact]
+    public async Task DatabaseAtVersionOne_MovesToVersionTwo_AndKeepsItsSessions()
+    {
+        var migrations = TenetMigrations.CreateReader().Read();
+        Assert.Equal((2, "missing_transcript_noted"), (migrations[1].Version, migrations[1].Name));
+        Assert.True((await Runner(migrations.Take(1).ToList()).MigrateAsync(Token)).IsSuccess);
+        await Execute("INSERT INTO sessions (id, tool, model, started_at, read_offset) VALUES ('s1', 'claude-code', 'm', 't', 42);");
+
+        var result = await Runner().MigrateAsync(Token);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(2L, await Scalar("SELECT MAX(version) FROM schema_version;"));
+        Assert.Equal(42L, await Scalar("SELECT read_offset FROM sessions WHERE id = 's1';"));
+        Assert.Equal(0L, await Scalar("SELECT transcript_missing_noted FROM sessions WHERE id = 's1';"));
+    }
+
     // The closed value sets of ARCHITECTURE.md §5 are enforced by the schema too, not only by the stores.
     [Theory]
     [InlineData("INSERT INTO sessions (id, tool, model, started_at) VALUES ('s2', 'codex', 'm', 't');")]
     [InlineData("INSERT INTO sessions (id, tool, model, started_at, status) VALUES ('s2', 'cursor', 'm', 't', 'paused');")]
     [InlineData("INSERT INTO sessions (id, tool, model, started_at, read_offset) VALUES ('s2', 'cursor', 'm', 't', -1);")]
+    [InlineData("INSERT INTO sessions (id, tool, model, started_at, transcript_missing_noted) VALUES ('s2', 'cursor', 'm', 't', 2);")]
     [InlineData("INSERT INTO events (session_id, line_offset, seq, ts, kind, payload_json) VALUES ('s1', 0, 0, 't', 'note', '{}');")]
     [InlineData("INSERT INTO events (session_id, line_offset, seq, ts, kind, payload_json) VALUES ('s1', -1, 0, 't', 'edit', '{}');")]
     [InlineData("INSERT INTO events (session_id, line_offset, seq, ts, kind, payload_json) VALUES ('s1', 0, -1, 't', 'edit', '{}');")]
@@ -131,10 +151,10 @@ public sealed class CaptureMigrationTests : IDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private MigrationRunner Runner() => new(
-        new SqliteConnectionFactory(temp.DatabasePath),
-        new FakeClock(StoreDatabase.MigratedAt),
-        TenetMigrations.CreateReader().Read());
+    private MigrationRunner Runner() => Runner(TenetMigrations.CreateReader().Read());
+
+    private MigrationRunner Runner(IReadOnlyList<Migration> migrations) =>
+        new(new SqliteConnectionFactory(temp.DatabasePath), new FakeClock(StoreDatabase.MigratedAt), migrations);
 
     private Task InsertSession() =>
         Execute("INSERT INTO sessions (id, tool, model, started_at) VALUES ('s1', 'claude-code', 'm', 't');");

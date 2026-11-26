@@ -14,12 +14,13 @@ internal static class SqliteStatements
         ErrorCode.DatabaseBusy, "The Tenet database is locked by another process; nothing was read or written.");
 
     /// <summary>
-    /// Runs one <c>INSERT … ON CONFLICT DO NOTHING RETURNING 1</c> in its own short transaction, started with
-    /// <c>BEGIN IMMEDIATE</c> so the write lock is taken before the statement (R-PERF-5, SPEC.md §5.7). True when the
-    /// row was stored, false when a row with the same key was already there. A database still locked by another
-    /// process after the busy timeout is the expected failure <see cref="ErrorCode.DatabaseBusy"/> (SPEC.md §6).
+    /// Runs one write statement (an <c>INSERT … ON CONFLICT DO NOTHING</c> or a guarded <c>UPDATE</c>) in its own short
+    /// transaction, started with <c>BEGIN IMMEDIATE</c> so the write lock is taken before the statement (R-PERF-5, SPEC.md
+    /// §5.7). True when it changed a row, false when it changed none (the key was already stored, or the guard failed).
+    /// A database still locked by another process after the busy timeout is the expected failure
+    /// <see cref="ErrorCode.DatabaseBusy"/> (SPEC.md §6).
     /// </summary>
-    public static Task<Result<bool>> InsertAsync(
+    public static Task<Result<bool>> WriteOneAsync(
         ISqliteConnectionFactory connections,
         string sql,
         IReadOnlyList<(string Name, object? Value)> parameters,
