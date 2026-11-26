@@ -63,7 +63,7 @@ internal static class ClaudeCodeLineMapper
             return type switch
             {
                 UserLine => MapUserLine(root),
-                AssistantLine => MapMessageLine(root, ClaudeCodeAssistantMessage.Map),
+                AssistantLine => MapAssistantLine(root),
                 _ when KnownUnusedLineTypes.Contains(type) => MappedLine.Nothing,
                 _ => MappedLine.UnknownKind,
             };
@@ -78,6 +78,25 @@ internal static class ClaudeCodeLineMapper
     {
         var mapped = MapMessageLine(root, ClaudeCodeUserMessage.Map);
         return mapped.SkipReason is null && IsNotTypedByTheUser(root) ? MappedLine.Nothing : mapped;
+    }
+
+    /// <summary>
+    /// An assistant line's events, and the model it names (SPEC.md §7.9 step 3) unless it is a sub-agent
+    /// (<c>isSidechain</c>) line, it names no model, or it is malformed.
+    /// </summary>
+    private static MappedLine MapAssistantLine(JsonElement root)
+    {
+        var mapped = MapMessageLine(root, ClaudeCodeAssistantMessage.Map);
+        if (mapped.SkipReason is not null
+            || IsTrue(root, "isSidechain")
+            || !JsonText.TryGetProperty(root, "message", out var message)
+            || StringProperty(message, "model") is not { } model
+            || string.IsNullOrWhiteSpace(model))
+        {
+            return mapped;
+        }
+
+        return mapped with { MainThreadModel = model };
     }
 
     /// <summary>
