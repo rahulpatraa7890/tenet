@@ -1,0 +1,2 @@
+# Verify snapshots compare as LF text on every OS (R-TEST-5).
+*.verified.txt text eol=lf

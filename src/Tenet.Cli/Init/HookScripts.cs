@@ -1,0 +1,65 @@
+using Tenet.Core.Hooks;
+using Tenet.Core.Init;
+
+namespace Tenet.Cli.Init;
+
+/// <summary>
+/// Adds Tenet's line to one git hook script (SPEC.md §7.11): a new script is <c>#!/bin/sh</c> plus the line, with LF
+/// line ends and executable; an existing shell script is kept and the line inserted right after its <c>#!</c> line (at
+/// the top when it has none), so the script's own last command still decides its status; a script in another language
+/// is left alone, because a shell line would break it. In pre-commit the line ends the hook when Tenet blocks.
+/// </summary>
+internal sealed class HookScripts(GuardedFiles files)
+{
+    private const string NewScriptHeader = "#!/bin/sh\n";
+
+    // git stops the commit when pre-commit fails; post-commit runs after the commit, when nothing can be stopped.
+    private const string StoppingHook = GitHooksStep.PreCommit;
+
+    /// <summary>
+    /// Adds the call of <paramref name="hookName"/> to the script at <paramref name="scriptPath"/>, below
+    /// <paramref name="baseFolder"/>: after husky 8's loader line when <paramref name="afterHuskyLoader"/>, else after
+    /// <c>#!</c>. A newly created script is reported as <paramref name="createdItem"/> for <c>.tenet/installed.yml</c>.
+    /// </summary>
+    public InitMessage Add(string baseFolder, string scriptPath, string displayPath, string hookName, bool afterHuskyLoader, InstalledItem? createdItem)
+    {
+        var command = HookCommand.For(HookToolName.Git, hookName);
+        var line = HookCommand.ScriptLine(HookToolName.Git, hookName, stopsOnFailure: hookName == StoppingHook);
+        var existing = files.ReadText(baseFolder, scriptPath);
+        if (!existing.IsSuccess)
+        {
+            return new InitMessage(InitOutcome.Refused, existing.Error.Message);
+        }
+
+        if (existing.Value is { } text && MarkedLines.HasMarkedLine(text, command))
+        {
+            return new InitMessage(InitOutcome.Unchanged, $"{displayPath} already runs `{command}`.");
+        }
+
+        if (existing.Value is { } script && !MarkedLines.IsShellScript(script))
+        {
+            return new InitMessage(
+                InitOutcome.Refused,
+                $"{displayPath} is not a shell script, so Tenet did not change it. Make it run `{command}` yourself.");
+        }
+
+        var updated = existing.Value switch
+        {
+            null => NewScriptHeader + line + "\n",
+            var kept when afterHuskyLoader => MarkedLines.InsertAfterHuskyLoaderLine(kept, line),
+            var kept => MarkedLines.InsertAfterInterpreterLine(kept, line),
+        };
+        var written = files.WriteText(baseFolder, scriptPath, updated, executable: true);
+        if (!written.IsSuccess)
+        {
+            return new InitMessage(InitOutcome.Refused, written.Error.Message);
+        }
+
+        return existing.Value is null
+            ? new InitMessage(InitOutcome.Changed, $"Created {displayPath}, which runs `{command}`.")
+            {
+                Created = createdItem is { } item ? [item] : [],
+            }
+            : new InitMessage(InitOutcome.Changed, $"Added `{command}` to {displayPath}, before the script's own commands.");
+    }
+}

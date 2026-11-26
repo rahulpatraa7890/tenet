@@ -12,6 +12,22 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
 ### Added
 
 - `tenet --version` prints the version, `0.1.0`.
+- `tenet init [--no-hooks]` sets up a repository: `.tenet/config.yml` with the default settings, `.gitignore`
+  entries for Tenet's local files, the AGENTS.md block (no rules yet), the `@AGENTS.md` line in CLAUDE.md, the
+  Claude Code hooks in `.claude/settings.json` (`tenet hook claude-code session-start|model-switch|post-tool-use|stop`,
+  each with `"timeout": 2`) and the git pre-commit and post-commit hooks, and a user config with `provider: none` when
+  there is none. It adds to what is there and never replaces it: husky, lefthook, the pre-commit framework and a
+  `core.hooksPath` inside the repository get Tenet's call added to their own setup; an existing hook script keeps its
+  content and gets one line ending in `# tenet` right after its `#!` line (in a husky 8 script, after husky's loader
+  line), so the script's own result still counts (in pre-commit the line is
+  `tenet hook git pre-commit || exit $? # tenet`). Hook scripts use LF line ends. What init created is recorded as
+  yes/no flags in `.tenet/installed.yml` (git-ignored) for `tenet uninstall`. Files are replaced in one step. It
+  writes nothing through a link, and leaves alone (and reports) a config it cannot edit safely: YAML that uses merge
+  keys, anchors or aliases where Tenet would add, YAML or JSON with a key used twice in one mapping or object, or a
+  Tenet entry that differs from what Tenet writes. A second run changes nothing. It ends by saying that the AI tool
+  may ask you to trust the new hooks. Exit 0 when done, 1 when a part could not be written (reported on stderr), 2
+  for an invalid repo config.
+- A command-line usage error (an unknown verb or option) exits 2.
 - `tenet hook claude-code session-start|model-switch|post-tool-use|stop` and `tenet hook git pre-commit|post-commit`
   read the hook call and do no work yet. A hook never breaks the AI tool or blocks a commit by failing: an unreadable
   payload (including one over 64 MiB or with a `cwd` that is not a full path), an unknown event, an error, or a call

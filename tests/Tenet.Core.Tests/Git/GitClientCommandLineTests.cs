@@ -18,17 +18,20 @@ public sealed class GitClientCommandLineTests
     // git config -z --get-regexp: "<key>\n<value>\0" per entry. Two filter drivers, one with a dot in its name.
     private const string TwoFilters = "filter.evil.clean\n/x/clean.sh\0filter.a.b.process\n/x/process.sh\0";
 
-    private static readonly string[] Subcommands = ["config", "log", "show", "diff", "patch-id"];
+    private static readonly string[] Subcommands = ["config", "log", "show", "diff", "patch-id", "rev-parse"];
 
     private static readonly string Root = Path.Combine(Path.GetTempPath(), "tenet-command-line-root");
     private static readonly string EmptyAttributes = Path.Combine(Path.GetTempPath(), "tenet-empty-attributes");
 
     public static TheoryData<string> Operations => ["log", "show", "diff", "staged diff"];
 
+    // Every operation, including those that produce no diff.
+    public static TheoryData<string> AllOperations => ["log", "show", "diff", "staged diff", "hooks location"];
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Theory]
-    [MemberData(nameof(Operations))]
+    [MemberData(nameof(AllOperations))]
     public async Task FR19_EveryCall_StartsWithTheSafeGlobalOptions(string operation)
     {
         var runner = Scripted(TwoFilters);
@@ -62,7 +65,7 @@ public sealed class GitClientCommandLineTests
     }
 
     [Theory]
-    [MemberData(nameof(Operations))]
+    [MemberData(nameof(AllOperations))]
     public async Task FR19_EveryCall_BlanksEveryFilterDriverOfTheRepository(string operation)
     {
         var runner = Scripted(TwoFilters);
@@ -293,6 +296,7 @@ public sealed class GitClientCommandLineTests
         "show" => client.ShowFileAsync("HEAD", "f.txt", Token),
         "diff" => client.DiffAsync(Token),
         "staged diff" => client.StagedDiffAsync(Token),
+        "hooks location" => client.HooksLocationAsync(Token),
         _ => throw new ArgumentOutOfRangeException(nameof(operation)),
     };
 }

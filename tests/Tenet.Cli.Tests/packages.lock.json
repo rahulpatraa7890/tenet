@@ -244,7 +244,8 @@
           "Tenet.Core": "[0.1.0, )",
           "Tenet.Handoff": "[0.1.0, )",
           "Tenet.Hooks": "[0.1.0, )",
-          "Tenet.Profiles": "[0.1.0, )"
+          "Tenet.Profiles": "[0.1.0, )",
+          "YamlDotNet": "[18.1.0, )"
         }
       },
       "tenet.agent": {

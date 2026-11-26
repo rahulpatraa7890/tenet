@@ -5,4 +5,9 @@
     <ProjectReference Include="../../src/Tenet.Core/Tenet.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- R-TEST-5: generated files (the AGENTS.md block) are checked with Verify snapshots. -->
+    <PackageReference Include="Verify.XunitV3" />
+  </ItemGroup>
+
 </Project>

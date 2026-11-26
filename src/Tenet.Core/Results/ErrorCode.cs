@@ -41,4 +41,13 @@ public enum ErrorCode
 
     /// <summary>A hook payload could not be read: not JSON, or a required field missing (SPEC.md §3.2).</summary>
     HookPayloadInvalid,
+
+    /// <summary>A file or folder Tenet would write is a symbolic link, junction or other reparse point (R-SEC-6).</summary>
+    PathIsLink,
+
+    /// <summary>A file Tenet would add to is too large, not UTF-8 text, or in a shape Tenet does not edit safely.</summary>
+    FileNotEditable,
+
+    /// <summary>A file or folder could not be read or written (permissions, a locked file, a full disk).</summary>
+    FileWriteFailed,
 }

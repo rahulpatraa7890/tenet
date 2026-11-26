@@ -1,0 +1,128 @@
+namespace Tenet.Cli.Init;
+
+/// <summary>
+/// Adds whole lines that end with Tenet's marker to a text file and never changes a byte that was there (SPEC.md
+/// §7.11). Removing every marked line, with its line break, gives the original text back, and a marked last line with
+/// no line break takes the one before it; that is how <c>tenet uninstall</c> restores a file byte for byte (§7.15).
+/// </summary>
+internal static class MarkedLines
+{
+    private static readonly string[] PosixShells = ["sh", "bash", "dash", "zsh", "ksh", "ash"];
+
+    // A UTF-8 byte order mark that an editor may put before the #! line; it is not part of that line.
+    private const char ByteOrderMark = (char)0xFEFF;
+
+    /// <summary>
+    /// Inserts <paramref name="line"/> into a hook script right after its <c>#!</c> line, or at the top when it has none
+    /// (SPEC.md §7.11): a shell script exits with its last command's status, so an appended line could switch a failing
+    /// hook off, and a script ending in <c>exit</c> or <c>exec</c> would never reach it.
+    /// </summary>
+    public static string InsertAfterInterpreterLine(string script, string line)
+    {
+        var start = ContentStart(script);
+        if (!script.AsSpan(start).StartsWith("#!", StringComparison.Ordinal))
+        {
+            return Insert(script, start, [line], "\n");
+        }
+
+        var lineBreak = script.IndexOf('\n', start);
+        return Insert(script, lineBreak < 0 ? script.Length : lineBreak + 1, [line], "\n");
+    }
+
+    /// <summary>
+    /// Inserts <paramref name="line"/> into a husky hook script right after husky 8's loader line
+    /// (<c>. "$(dirname -- "$0")/_/husky.sh"</c>), which runs the script again from that point and exits, or ends it at
+    /// once when <c>HUSKY=0</c>; before the loader Tenet would run twice. Without a loader line, as
+    /// <see cref="InsertAfterInterpreterLine"/>.
+    /// </summary>
+    public static string InsertAfterHuskyLoaderLine(string script, string line)
+    {
+        var index = 0;
+        foreach (var current in script.Split('\n'))
+        {
+            var next = index + current.Length + 1;
+            var trimmed = current.Trim();
+            if (IsHuskyLoaderLine(trimmed))
+            {
+                return Insert(script, Math.Min(next, script.Length), [line], "\n");
+            }
+
+            index = next;
+        }
+
+        return InsertAfterInterpreterLine(script, line);
+    }
+
+    /// <summary>
+    /// Inserts <paramref name="lines"/> at <paramref name="index"/>, which is the start of a line or the end of the text.
+    /// At the end of text that has no final line break, the lines start on a new line and the last one has none.
+    /// </summary>
+    public static string Insert(string text, int index, IReadOnlyList<string> lines, string lineBreak)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(index, text.Length);
+        var added = index == text.Length && text.Length > 0 && !text.EndsWith('\n')
+            ? lineBreak + string.Join(lineBreak, lines)
+            : string.Concat(lines.Select(line => line + lineBreak));
+        return text.Insert(index, added);
+    }
+
+    /// <summary>
+    /// True when a line starts (after its indentation) with <paramref name="start"/> followed by a space, and ends with
+    /// Tenet's marker. A commented-out line, or one where the command comes after something else, does not count.
+    /// </summary>
+    public static bool HasMarkedLine(string text, string start) =>
+        text.Split('\n').Any(line =>
+        {
+            var trimmed = line.Trim();
+            return trimmed.EndsWith(" " + Core.Hooks.HookCommand.Marker, StringComparison.Ordinal)
+                   && trimmed.StartsWith(start + " ", StringComparison.Ordinal);
+        });
+
+    /// <summary>
+    /// True when a shell line can be inserted safely: the script names a POSIX shell on its <c>#!</c> line, or has no such
+    /// line (git and husky then run it with sh). A byte order mark before <c>#!</c> is skipped.
+    /// </summary>
+    public static bool IsShellScript(string text)
+    {
+        text = text[ContentStart(text)..];
+        if (!text.StartsWith("#!", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var end = text.IndexOf('\n', StringComparison.Ordinal);
+        var words = text[2..(end < 0 ? text.Length : end)].Split([' ', '\t', '\r'], StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0)
+        {
+            return false;
+        }
+
+        var program = Path.GetFileName(words[0]);
+        if (program == "env")
+        {
+            program = words.Skip(1).FirstOrDefault(word => !word.StartsWith('-')) ?? "";
+        }
+
+        return PosixShells.Contains(program, StringComparer.Ordinal);
+    }
+
+    // husky 8's loader sources its own runner in the generated folder: `. "$(dirname -- "$0")/_/husky.sh"` and similar.
+    // Only a line that sources a path ending in `/_/husky.sh` (quoted or not) counts; any other sourced script does not.
+    private static bool IsHuskyLoaderLine(string trimmed)
+    {
+        if (!trimmed.StartsWith(". ", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var sourced = trimmed[2..].Trim();
+        if (sourced.Length >= 2 && sourced[^1] is '"' or '\'' && sourced[0] == sourced[^1])
+        {
+            sourced = sourced[1..^1];
+        }
+
+        return sourced.EndsWith("/_/husky.sh", StringComparison.Ordinal);
+    }
+
+    private static int ContentStart(string text) => text.Length > 0 && text[0] == ByteOrderMark ? 1 : 0;
+}

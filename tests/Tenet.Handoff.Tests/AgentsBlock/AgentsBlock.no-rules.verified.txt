@@ -1,0 +1,7 @@
+﻿<!-- tenet:begin (generated; do not edit by hand) -->
+## Project rules (enforced by Tenet)
+
+Messages that start with `tenet:` come from this project's own rule checker. They report the rules above; fix the code they point to.
+
+Current progress for a new session: .tenet/HANDOFF.md
+<!-- tenet:end -->
