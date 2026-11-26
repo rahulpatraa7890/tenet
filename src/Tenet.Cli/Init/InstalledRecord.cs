@@ -8,7 +8,7 @@ namespace Tenet.Cli.Init;
 
 /// <summary>
 /// Keeps <c>.tenet/installed.yml</c> (SPEC.md §7.11, owner decision T1.15-j): yes/no flags for the fixed list of things
-/// <c>init</c> created, so <c>tenet uninstall</c> can tell what it may delete. A flag once set is never cleared. The file
+/// <c>init</c> created, so <c>tenet uninstall</c> can tell what it may delete. Init sets flags and never clears one; uninstall clears the flag of each item it removes (SPEC.md §7.15). The file
 /// sits in a repository folder, so it is read as untrusted data: bounded, depth-checked, unknown keys refused; a file
 /// Tenet cannot read is reported and left as it is.
 /// </summary>
@@ -44,13 +44,29 @@ internal sealed class InstalledRecord(GuardedFiles files)
     }
 
     /// <summary>Adds <paramref name="created"/> to the record in <paramref name="repositoryRoot"/>, keeping every flag already set.</summary>
-    public InitMessage Update(string repositoryRoot, IReadOnlyCollection<InstalledItem> created)
+    public InitMessage Update(string repositoryRoot, IReadOnlyCollection<InstalledItem> created) =>
+        Change(repositoryRoot, created, value: true, $"Recorded in {Label} what init created.");
+
+    /// <summary>
+    /// Clears the flags of <paramref name="removed"/> in the record in <paramref name="repositoryRoot"/>, keeping every
+    /// other flag, so a later uninstall removes only what the latest init created (SPEC.md §7.15). No record, nothing to clear.
+    /// </summary>
+    public InitMessage Clear(string repositoryRoot, IReadOnlyCollection<InstalledItem> removed) =>
+        Change(repositoryRoot, removed, value: false, $"Cleared in {Label} the flags of what uninstall removed.");
+
+    // Sets the flags of `items` to `value` and writes the record in one step (through a temporary file, never through a link).
+    private InitMessage Change(string repositoryRoot, IReadOnlyCollection<InstalledItem> items, bool value, string changed)
     {
         var path = Path.Combine(repositoryRoot, ".tenet", "installed.yml");
         var read = files.ReadText(repositoryRoot, path);
         if (!read.IsSuccess)
         {
             return new InitMessage(InitOutcome.Refused, read.Error.Message);
+        }
+
+        if (read.Value is null && !value)
+        {
+            return new InitMessage(InitOutcome.Unchanged, $"There is no {Label} to clear.");
         }
 
         var document = read.Value is { } text ? Parse(text) : new InstalledDocument { Version = SupportedVersion };
@@ -62,9 +78,9 @@ internal sealed class InstalledRecord(GuardedFiles files)
                 + "Delete it and run `tenet init` again; `tenet uninstall` then deletes only what this run creates.");
         }
 
-        foreach (var item in created)
+        foreach (var item in items)
         {
-            Set(document, item);
+            Set(document, item, value);
         }
 
         var updated = Serializer().Serialize(document).Replace("\r\n", "\n", StringComparison.Ordinal);
@@ -75,7 +91,7 @@ internal sealed class InstalledRecord(GuardedFiles files)
 
         var written = files.WriteText(repositoryRoot, path, updated, executable: false);
         return written.IsSuccess
-            ? new InitMessage(InitOutcome.Changed, $"Recorded in {Label} what init created.")
+            ? new InitMessage(InitOutcome.Changed, changed)
             : new InitMessage(InitOutcome.Refused, written.Error.Message);
     }
 
@@ -108,42 +124,42 @@ internal sealed class InstalledRecord(GuardedFiles files)
             .Build();
 
     // Set and IsSet are the one place an item is mapped to its flag.
-    private static void Set(InstalledDocument document, InstalledItem item)
+    private static void Set(InstalledDocument document, InstalledItem item, bool value)
     {
         switch (item)
         {
             case InstalledItem.ClaudeSettingsFile:
-                document.ClaudeSettingsFile = true;
+                document.ClaudeSettingsFile = value;
                 break;
             case InstalledItem.ClaudeFolder:
-                document.ClaudeFolder = true;
+                document.ClaudeFolder = value;
                 break;
             case InstalledItem.GitPreCommit:
-                document.GitPreCommit = true;
+                document.GitPreCommit = value;
                 break;
             case InstalledItem.GitPostCommit:
-                document.GitPostCommit = true;
+                document.GitPostCommit = value;
                 break;
             case InstalledItem.HuskyPreCommit:
-                document.HuskyPreCommit = true;
+                document.HuskyPreCommit = value;
                 break;
             case InstalledItem.HuskyPostCommit:
-                document.HuskyPostCommit = true;
+                document.HuskyPostCommit = value;
                 break;
             case InstalledItem.ClaudeHooksObject:
-                document.ClaudeHooksObject = true;
+                document.ClaudeHooksObject = value;
                 break;
             case InstalledItem.ClaudeSessionStartList:
-                document.ClaudeSessionStartList = true;
+                document.ClaudeSessionStartList = value;
                 break;
             case InstalledItem.ClaudePostModelSwitchList:
-                document.ClaudePostModelSwitchList = true;
+                document.ClaudePostModelSwitchList = value;
                 break;
             case InstalledItem.ClaudePostToolUseList:
-                document.ClaudePostToolUseList = true;
+                document.ClaudePostToolUseList = value;
                 break;
             case InstalledItem.ClaudeStopList:
-                document.ClaudeStopList = true;
+                document.ClaudeStopList = value;
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(item), item, "Unknown installed item.");

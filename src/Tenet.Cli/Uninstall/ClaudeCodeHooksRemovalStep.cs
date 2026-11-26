@@ -28,15 +28,16 @@ internal sealed class ClaudeCodeHooksRemovalStep(GuardedFiles files, GuardedDele
             return Task.FromResult<IReadOnlyList<InitMessage>>([new InitMessage(InitOutcome.Refused, read.Error.Message)]);
         }
 
-        if (read.Value is { } text && Remove(context.RepositoryRoot, path, text, context.Installed, messages) is { } left
-            && left == ClaudeCodeSettings.EmptySettings && context.Installed.Contains(InstalledItem.ClaudeSettingsFile))
+        // Null when there is no file, or when it was refused: the refusal already says why it is kept.
+        var left = read.Value is { } text ? Remove(context.RepositoryRoot, path, text, context.Installed, messages) : null;
+        if (left == ClaudeCodeSettings.EmptySettings && context.Installed.Contains(InstalledItem.ClaudeSettingsFile))
         {
             var deleted = deletions.DeleteFile(context.RepositoryRoot, path);
             messages.Add(deleted.IsSuccess
-                ? new InitMessage(InitOutcome.Changed, $"Deleted {Label}, which tenet init created.")
+                ? new InitMessage(InitOutcome.Changed, $"Deleted {Label}, which tenet init created.") { Removed = [InstalledItem.ClaudeSettingsFile] }
                 : new InitMessage(InitOutcome.Refused, deleted.Error.Message));
         }
-        else if (read.Value is not null && context.Installed.Contains(InstalledItem.ClaudeSettingsFile))
+        else if (left is not null && context.Installed.Contains(InstalledItem.ClaudeSettingsFile))
         {
             messages.Add(new InitMessage(InitOutcome.Note, $"Kept {Label}: tenet init created it, but it has other content now."));
         }
@@ -45,7 +46,7 @@ internal sealed class ClaudeCodeHooksRemovalStep(GuardedFiles files, GuardedDele
         {
             var removed = deletions.DeleteEmptyFolder(context.RepositoryRoot, folder);
             messages.Add(!removed.IsSuccess ? new InitMessage(InitOutcome.Refused, removed.Error.Message)
-                : removed.Value ? new InitMessage(InitOutcome.Changed, "Deleted the .claude folder, which tenet init created.")
+                : removed.Value ? new InitMessage(InitOutcome.Changed, "Deleted the .claude folder, which tenet init created.") { Removed = [InstalledItem.ClaudeFolder] }
                 : new InitMessage(InitOutcome.Note, "Kept the .claude folder: tenet init created it, but other files are in it now."));
         }
 
@@ -76,8 +77,17 @@ internal sealed class ClaudeCodeHooksRemovalStep(GuardedFiles files, GuardedDele
             return null;
         }
 
-        var result = Removed(settings.Value, installed);
-        if (result is null)
+        // The outline skips comments, so a group can match what init writes and still hold the developer's comment (T1.17-c).
+        if (entries.SelectMany(entry => Groups(settings.Value.Hooks, entry)).Any(group => JsonRemovals.HasComment(settings.Value.Utf8, group)))
+        {
+            messages.Add(new InitMessage(
+                InitOutcome.Refused,
+                $"{Label} has a comment inside one of Tenet's hook entries, so Tenet did not change the file. Remove the entries "
+                + "running `tenet hook claude-code …` yourself."));
+            return null;
+        }
+
+        if (Removed(settings.Value, installed) is not { } removal)
         {
             messages.Add(new InitMessage(
                 InitOutcome.Refused,
@@ -85,6 +95,8 @@ internal sealed class ClaudeCodeHooksRemovalStep(GuardedFiles files, GuardedDele
                 + "did not change the file. Remove the entries running `tenet hook claude-code …` yourself."));
             return null;
         }
+
+        var (result, blocks) = removal;
 
         if (result == text)
         {
@@ -94,19 +106,19 @@ internal sealed class ClaudeCodeHooksRemovalStep(GuardedFiles files, GuardedDele
 
         var written = files.WriteText(repositoryRoot, path, result, executable: false);
         messages.Add(!written.IsSuccess ? new InitMessage(InitOutcome.Refused, written.Error.Message)
-            : GivesBack(result, settings.Value.Hooks, text) ? new InitMessage(InitOutcome.Changed, $"Removed Tenet's Claude Code hooks from {Label}.")
-            : new InitMessage(InitOutcome.Changed, $"Removed Tenet's Claude Code hooks from {Label}; the file changed after tenet init, so check its layout."));
+            : GivesBack(result, settings.Value.Hooks, text) ? new InitMessage(InitOutcome.Changed, $"Removed Tenet's Claude Code hooks from {Label}.") { Removed = blocks }
+            : new InitMessage(InitOutcome.Changed, $"Removed Tenet's Claude Code hooks from {Label}; the file changed after tenet init, so check its layout.") { Removed = blocks });
         return written.IsSuccess ? result : null;
     }
 
     // The text without Tenet's groups; an event list or the hooks object left empty goes too, but only when installed.yml
     // says init created it (T1.17-i), because an empty one the developer had looks byte for byte the same. Every range
-    // comes from this one outline. Null when a node cannot be removed cleanly.
-    private string? Removed(SettingsOutline settings, IReadOnlySet<InstalledItem> installed)
+    // comes from this one outline. With it, the blocks installed.yml records that go. Null when a node cannot be removed cleanly.
+    private (string Text, IReadOnlyList<InstalledItem> Blocks)? Removed(SettingsOutline settings, IReadOnlySet<InstalledItem> installed)
     {
         if (settings.Hooks is not { } hooks)
         {
-            return Encoding.UTF8.GetString(settings.Utf8);
+            return (Encoding.UTF8.GetString(settings.Utf8), []);
         }
 
         var ranges = new List<(int From, int To)>();
@@ -138,7 +150,7 @@ internal sealed class ClaudeCodeHooksRemovalStep(GuardedFiles files, GuardedDele
         {
             var index = settings.Root.Members.ToList().FindIndex(member => member.Name == "hooks");
             return JsonRemovals.Members(settings.Utf8, settings.Root, new HashSet<int> { index }) is { } whole
-                ? Encoding.UTF8.GetString(JsonRemovals.Cut(settings.Utf8, whole))
+                ? (Encoding.UTF8.GetString(JsonRemovals.Cut(settings.Utf8, whole)), [.. Lists(hooks, wholeEvents), InstalledItem.ClaudeHooksObject])
                 : null;
         }
 
@@ -148,8 +160,12 @@ internal sealed class ClaudeCodeHooksRemovalStep(GuardedFiles files, GuardedDele
         }
 
         ranges.AddRange(members);
-        return Encoding.UTF8.GetString(JsonRemovals.Cut(settings.Utf8, ranges));
+        return (Encoding.UTF8.GetString(JsonRemovals.Cut(settings.Utf8, ranges)), [.. Lists(hooks, wholeEvents)]);
     }
+
+    // The installed.yml items of the event lists at `indices` of the hooks object.
+    private IEnumerable<InstalledItem> Lists(JsonOutlineObject hooks, IEnumerable<int> indices) =>
+        indices.Select(index => Entry(hooks.Members[index].Name)!.List);
 
     // True when init's own insertion on the result gives the current file back: nothing else changed since init.
     private bool GivesBack(string result, JsonOutlineObject? hooks, string text)

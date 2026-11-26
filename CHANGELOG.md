@@ -37,14 +37,19 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   kept, with a note. The record is not trusted when git tracks it (it could come from someone else's commit), when
   `.tenet` is a submodule or nested repository, when it is a link or when Tenet did not write it: then no file is
   deleted. An entry or line that looks like Tenet's but is not exactly what init writes is reported and kept; so is a
-  YAML config whose Tenet lines changed since init, and a settings file with more Tenet entries than init writes.
+  YAML config whose Tenet lines changed since init, a settings file with more Tenet entries than init writes, and a
+  settings file with a comment inside one of Tenet's entries.
   In `.claude/settings.json` the `hooks` object or an event list left empty is removed only when init created it
   (`tenet init` now records that in `.tenet/installed.yml`: `claude_hooks_object`, `claude_session_start_list`,
   `claude_post_model_switch_list`, `claude_post_tool_use_list`, `claude_stop_list`); an empty one you had is kept.
+  When uninstall removes an item `.tenet/installed.yml` records, it clears that flag, so a later uninstall removes
+  only what the latest `tenet init` created.
   Nothing is written or deleted through a link. `.tenet/rules/`, the repo config, the user config, the `.gitignore`
   entries and the CLAUDE.md include line are kept. `--purge` also deletes Tenet's own files only: `.tenet/tenet.db*`
-  and `tenet-*.log` in `.tenet/logs/`. Running it twice changes nothing the second time. Exit 0 when done, 1 when
-  something was refused or kept for you to handle (reported on stderr), 2 for a usage error.
+  and `tenet-*.log` in `.tenet/logs/`; such a file that git tracks (or whose state git cannot report) is kept and
+  reported, and nothing is purged when `.tenet` or `.tenet/logs` is a submodule or nested repository. Running it twice
+  changes nothing the second time. Exit 0 when done, 1 when something was refused or kept for you to handle (reported
+  on stderr), 2 for a usage error, 3 for an internal failure.
 - Git is run with `core.attributesFile=/dev/null`; Tenet no longer creates a temporary empty attributes file.
 - A command-line usage error (an unknown verb or option) exits 2.
 - `tenet hook claude-code session-start|model-switch|post-tool-use|stop` and `tenet hook git pre-commit|post-commit`

@@ -316,6 +316,36 @@ public sealed class UninstallRoundTripTests : IAsyncLifetime
         Assert.True(repository.Exists(".tenet/logs/tenet-20261126.log"));
     }
 
+    // The stale-flags case (owner decision 2026-11-26): uninstall clears the flag of each item it removes, so a file or an
+    // empty block the developer adds afterwards is not taken for one a later init created.
+    [Theory]
+    [InlineData("{\n  \"hooks\": {\n  }\n}\n")]
+    [InlineData("{\n  \"hooks\": {\n    \"Stop\": [\n    ]\n  }\n}\n")]
+    [InlineData("{\n}\n")]
+    public async Task FR20_InitUninstallThenTheDevelopersOwnFiles_ComeBackByteForByte(string settings)
+    {
+        await InitThenUninstallAsync();
+        repository.Write(SettingsPath, settings);
+        repository.Write(".git/hooks/pre-commit", "#!/bin/sh\n");
+
+        await AssertRoundTripAsync();
+    }
+
+    [Fact]
+    public async Task FR20_Uninstall_ClearsTheFlagsOfWhatItRemoved()
+    {
+        await InitThenUninstallAsync();
+
+        var record = repository.Read(".tenet/installed.yml");
+        Assert.Contains("version: 1", record, StringComparison.Ordinal);
+        Assert.DoesNotContain(": true", record, StringComparison.Ordinal);
+        Assert.DoesNotContain(Directory.EnumerateFiles(repository.PathOf(".tenet")), file => file.EndsWith(".tmp", StringComparison.Ordinal));
+
+        var again = await UninstallRun.RunAsync(repository);
+        Assert.True(again.ExitCode == 0, again.ToString());
+        Assert.Equal(record, repository.Read(".tenet/installed.yml"));
+    }
+
     private async Task AssertRoundTripAsync()
     {
         var before = RepositoryState.Capture(repository);

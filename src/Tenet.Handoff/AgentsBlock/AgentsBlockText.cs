@@ -64,8 +64,9 @@ public static class AgentsBlockText
     }
 
     /// <summary>
-    /// <paramref name="existing"/> without the block (<c>tenet uninstall</c>, SPEC.md §7.15): from its first marker line to
-    /// its last, the line break after it, and the blank line <see cref="Merge"/> put before a block it appended at the end.
+    /// <paramref name="existing"/> without the block (<c>tenet uninstall</c>, SPEC.md §7.15): from the first begin marker
+    /// line to the first end marker line (which must come after it), the line break after that, and the blank line
+    /// <see cref="Merge"/> put before a block it appended at the end.
     /// A file without the block is returned as it is; a file with only one of the two markers is refused.
     /// </summary>
     public static Result<string> Remove(string existing, string lineBreak)

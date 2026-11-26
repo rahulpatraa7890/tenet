@@ -93,14 +93,15 @@ internal static class CompositionRoot
         var files = new GuardedFiles();
         var deletions = new GuardedDeletions();
         var git = CreateGitClient(repositoryRoot);
+        var nestedRepository = new NestedRepositoryCheck(git);
         IUninstallStep[] steps =
         [
             new ClaudeCodeHooksRemovalStep(files, deletions, ClaudeCodeHookEntry.All),
             new GitHooksRemovalStep(git, CreateGitHookSetups(files, deletions)),
             new AgentsBlockRemovalStep(files),
-            .. purge ? [new PurgeStep(deletions)] : Array.Empty<IUninstallStep>(),
+            .. purge ? [new PurgeStep(deletions, git, nestedRepository)] : Array.Empty<IUninstallStep>(),
         ];
-        return new UninstallService(repositoryRoot, git, new InstalledRecord(files), steps);
+        return new UninstallService(repositoryRoot, git, nestedRepository, new InstalledRecord(files), steps);
     }
 
     private static GitClient CreateGitClient(string repositoryRoot) => new(new TimeoutProcessRunner(new SystemProcessRunner(), GitTimeout), repositoryRoot);

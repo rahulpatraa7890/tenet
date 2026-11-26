@@ -52,12 +52,14 @@ public sealed class UninstallHostileTests : IAsyncLifetime
     {
         await InitRun.RunAsync(repository);
         await repository.GitAsync("add", "--force", RecordPath);
+        var record = repository.Read(RecordPath);
 
         var run = await UninstallRun.RunAsync(repository);
 
         Assert.Equal(1, run.ExitCode);
         Assert.Equal("#!/bin/sh\n", repository.Read(".git/hooks/pre-commit"));
         Assert.Equal("#!/bin/sh\n", repository.Read(".git/hooks/post-commit"));
+        Assert.Equal(record, repository.Read(RecordPath));
 
         // Without a trusted record, nothing says init created the hooks object or its lists (T1.17-i), so they stay, empty.
         var settings = repository.Read(SettingsPath);
@@ -102,6 +104,15 @@ public sealed class UninstallHostileTests : IAsyncLifetime
         Assert.False(repository.Exists(".git/hooks/post-commit"));
         Assert.Contains("Kept .git/hooks/pre-commit", run.Output, StringComparison.Ordinal);
         Assert.Contains($"Kept {SettingsPath}", run.Output, StringComparison.Ordinal);
+
+        // What was removed has its flag cleared; what was kept keeps it (owner decision 2026-11-26).
+        var record = repository.Read(RecordPath);
+        Assert.Contains("git_pre_commit: true", record, StringComparison.Ordinal);
+        Assert.Contains("claude_settings_file: true", record, StringComparison.Ordinal);
+        Assert.Contains("claude_folder: true", record, StringComparison.Ordinal);
+        Assert.Contains("git_post_commit: false", record, StringComparison.Ordinal);
+        Assert.Contains("claude_hooks_object: false", record, StringComparison.Ordinal);
+        Assert.Contains("claude_stop_list: false", record, StringComparison.Ordinal);
     }
 
     // A file created after init, that the record does not list, is never deleted even when it holds only what Tenet writes.
@@ -505,5 +516,123 @@ public sealed class UninstallHostileTests : IAsyncLifetime
         Assert.Equal(1, run.ExitCode);
         Assert.Equal(victimText, File.ReadAllText(victim));
         Assert.NotNull(new FileInfo(repository.PathOf(relativePath)).LinkTarget);
+    }
+
+    // --purge deletes only Tenet's own files (SPEC.md §5.7, §7.15): a database file or log that git tracks came from a
+    // commit, not from Tenet on this machine, so it is kept and reported (exit 1); the untracked ones still go.
+    [Theory]
+    [InlineData(".tenet/tenet.db")]
+    [InlineData(".tenet/tenet.db-wal")]
+    [InlineData(".tenet/tenet.db-journal")]
+    [InlineData(".tenet/logs/tenet-20261126.log")]
+    public async Task FR20_PurgeWithATrackedFile_KeepsItAndDeletesTheRest(string tracked)
+    {
+        string[] files = [".tenet/tenet.db", ".tenet/tenet.db-wal", ".tenet/tenet.db-journal", ".tenet/logs/tenet-20261126.log"];
+        foreach (var file in files)
+        {
+            repository.Write(file, "content of " + file);
+        }
+
+        await repository.GitAsync("add", "--force", tracked);
+        await repository.GitAsync("commit", "--quiet", "--no-verify", "-m", "committed Tenet file");
+
+        var run = await UninstallRun.RunAsync(repository, purge: true);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Contains($"git tracks {tracked}", run.Error, StringComparison.Ordinal);
+        Assert.Equal("content of " + tracked, repository.Read(tracked));
+        Assert.All(files.Where(file => file != tracked), file => Assert.False(repository.Exists(file), file));
+        Assert.Equal("", await repository.GitAsync("status", "--porcelain", "--", tracked));
+    }
+
+    // A submodule or nested repository at .tenet or .tenet/logs brings files git here does not count as tracked: purge deletes none.
+    [Theory]
+    [InlineData(".tenet")]
+    [InlineData(".tenet/logs")]
+    public async Task FR20_PurgeWithANestedRepository_DeletesNothing(string folder)
+    {
+        repository.Write(".tenet/tenet.db", "db");
+        repository.Write(".tenet/logs/tenet-20261126.log", "line\n");
+        await repository.GitAsync("init", "--quiet", repository.PathOf(folder));
+
+        var run = await UninstallRun.RunAsync(repository, purge: true);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Contains($"{folder} is a submodule or nested repository", run.Error, StringComparison.Ordinal);
+        Assert.Equal("db", repository.Read(".tenet/tenet.db"));
+        Assert.Equal("line\n", repository.Read(".tenet/logs/tenet-20261126.log"));
+    }
+
+    [Theory]
+    [InlineData(".tenet")]
+    [InlineData(".tenet/logs")]
+    public async Task FR20_PurgeWithASubmodule_DeletesNothing(string folder)
+    {
+        repository.Write("seed.txt", "x\n");
+        await repository.GitAsync("add", "seed.txt");
+        await repository.GitAsync("commit", "--quiet", "-m", "seed");
+        var head = (await repository.GitAsync("rev-parse", "HEAD")).Trim();
+        await repository.GitAsync("update-index", "--add", "--cacheinfo", $"160000,{head},{folder}");
+        repository.Write(".tenet/tenet.db", "db");
+        repository.Write(".tenet/logs/tenet-20261126.log", "line\n");
+
+        var run = await UninstallRun.RunAsync(repository, purge: true);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Contains($"{folder} is a submodule or nested repository", run.Error, StringComparison.Ordinal);
+        Assert.Equal("db", repository.Read(".tenet/tenet.db"));
+        Assert.Equal("line\n", repository.Read(".tenet/logs/tenet-20261126.log"));
+    }
+
+    // Fail closed: when git cannot answer (here a broken index), purge deletes nothing.
+    [Fact]
+    public async Task FR20_PurgeWhenGitCannotCheck_DeletesNothing()
+    {
+        repository.Write(".tenet/tenet.db", "db");
+        repository.Write(".tenet/logs/tenet-20261126.log", "line\n");
+        repository.Write(".git/index", "not an index");
+
+        var run = await UninstallRun.RunAsync(repository, purge: true);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Equal("db", repository.Read(".tenet/tenet.db"));
+        Assert.Equal("line\n", repository.Read(".tenet/logs/tenet-20261126.log"));
+    }
+
+    // A comment inside Tenet's own group is the developer's: the file is left alone and reported (T1.17-c), and the
+    // refusal is the only thing said about the file init created.
+    [Theory]
+    [InlineData("\"type\": \"command\",", " /* mine */")]
+    [InlineData("\"matcher\": \"Edit|Write\",", " // mine\n")]
+    public async Task FR20_CommentInsideTenetsGroup_TheFileIsLeftAlone(string after, string comment)
+    {
+        await InitRun.RunAsync(repository);
+        var settings = repository.Read(SettingsPath);
+        var at = settings.IndexOf(after, StringComparison.Ordinal);
+        Assert.True(at >= 0, settings);
+        var commented = settings.Insert(at + after.Length, comment);
+        repository.Write(SettingsPath, commented);
+
+        var run = await UninstallRun.RunAsync(repository);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Contains("a comment inside", run.Error, StringComparison.Ordinal);
+        Assert.Equal(commented, repository.Read(SettingsPath));
+        Assert.DoesNotContain("other content now", run.Output, StringComparison.Ordinal);
+    }
+
+    // A refused settings file is reported once, with the reason; not also as "kept, it has other content now".
+    [Fact]
+    public async Task FR20_RefusedSettingsFileInitCreated_IsReportedOnlyWithTheReason()
+    {
+        await InitRun.RunAsync(repository);
+        repository.Write(SettingsPath, "{ not json");
+
+        var run = await UninstallRun.RunAsync(repository);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Contains("not valid JSON", run.Error, StringComparison.Ordinal);
+        Assert.DoesNotContain("other content now", run.Output, StringComparison.Ordinal);
+        Assert.Equal("{ not json", repository.Read(SettingsPath));
     }
 }

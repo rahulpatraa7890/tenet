@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Tenet.Cli.Init;
 
 /// <summary>
@@ -8,6 +10,8 @@ namespace Tenet.Cli.Init;
 /// </summary>
 internal static class JsonRemovals
 {
+    private static readonly JsonReaderOptions CommentsAsTokens = new() { CommentHandling = JsonCommentHandling.Allow };
+
     /// <summary>The byte ranges that remove members <paramref name="indices"/> of <paramref name="target"/>, or null when they cannot be removed cleanly.</summary>
     public static IReadOnlyList<(int From, int To)>? Members(byte[] utf8, JsonOutlineObject target, IReadOnlySet<int> indices) =>
         Ranges(utf8, target.Start, [.. target.Members.Select(member => (member.NameStart, member.Value.End))], indices);
@@ -15,6 +19,24 @@ internal static class JsonRemovals
     /// <summary>The byte ranges that remove items <paramref name="indices"/> of <paramref name="target"/>, or null when they cannot be removed cleanly.</summary>
     public static IReadOnlyList<(int From, int To)>? Items(byte[] utf8, JsonOutlineArray target, IReadOnlySet<int> indices) =>
         Ranges(utf8, target.Start, [.. target.Items.Select(item => (item.Start, item.End))], indices);
+
+    /// <summary>
+    /// True when a comment lies inside <paramref name="node"/>. The outline skips comments, so a node can look exactly like
+    /// one Tenet writes and still hold the developer's own text; such a node is not removed.
+    /// </summary>
+    public static bool HasComment(byte[] utf8, JsonOutlineNode node)
+    {
+        var reader = new Utf8JsonReader(utf8.AsSpan(node.Start, node.End - node.Start), CommentsAsTokens);
+        while (reader.Read())
+        {
+            if (reader.TokenType == JsonTokenType.Comment)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>The bytes without <paramref name="ranges"/>, which must not overlap.</summary>
     public static byte[] Cut(byte[] utf8, IEnumerable<(int From, int To)> ranges)

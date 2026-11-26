@@ -95,7 +95,7 @@ internal sealed class HookScripts(GuardedFiles files, GuardedDeletions deletions
         {
             var deleted = deletions.DeleteFile(baseFolder, scriptPath);
             messages.Add(deleted.IsSuccess
-                ? new InitMessage(InitOutcome.Changed, $"Deleted {displayPath}, which tenet init created.")
+                ? new InitMessage(InitOutcome.Changed, $"Deleted {displayPath}, which tenet init created.") { Removed = [createdItem!.Value] }
                 : new InitMessage(InitOutcome.Refused, deleted.Error.Message));
             return messages;
         }
