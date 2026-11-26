@@ -39,7 +39,7 @@ internal sealed class LefthookSetup(GuardedFiles files) : IGitHookSetup
         var missing = new List<string>();
         foreach (var hook in hookNames)
         {
-            if (MarkedLines.HasMarkedLine(text, HookCommand.For(HookToolName.Git, hook)))
+            if (MarkedLines.HasMarkedLine(text, "run: " + HookCommand.For(HookToolName.Git, hook)))
             {
                 messages.Add(new InitMessage(InitOutcome.Unchanged, $"{name} already runs `{HookCommand.For(HookToolName.Git, hook)}`."));
             }
@@ -82,6 +82,12 @@ internal sealed class LefthookSetup(GuardedFiles files) : IGitHookSetup
             }
         }
 
+        // A merge key at the top could already bring in the hook Tenet would add, which a new key would then replace.
+        if (newHooks.Count > 0 && root is { SharesContent: true })
+        {
+            return [.. messages, Refused($"{name}: its top level uses a YAML merge key, anchor or alias, so Tenet did not change it", missing)];
+        }
+
         // New hooks go at the end of the file, after any line added inside an existing hook at the same place.
         insertions.Add(text.Length, newHooks.SelectMany(NewHook));
         var written = files.WriteText(site.RepositoryRoot, path, insertions.ApplyTo(text), executable: false);
@@ -105,6 +111,13 @@ internal sealed class LefthookSetup(GuardedFiles files) : IGitHookSetup
             return $"'{hook}' is not a block mapping";
         }
 
+        // Adding to a mapping shared through an anchor, or one that merges another (`<<: *base`), would change other
+        // hooks or hide the commands the merge brings in.
+        if (hookMapping.SharesContent)
+        {
+            return $"'{hook}' uses a YAML merge key, anchor or alias";
+        }
+
         var command = HookCommand.For(HookToolName.Git, hook);
         if (hookMapping.Find("commands") is not { } commands)
         {
@@ -122,6 +135,11 @@ internal sealed class LefthookSetup(GuardedFiles files) : IGitHookSetup
         if (commands.Value is not YamlOutlineMapping { IsBlock: true, Entries.Count: > 0 } commandMapping)
         {
             return $"'{hook}.commands' is not a block mapping";
+        }
+
+        if (commandMapping.SharesContent)
+        {
+            return $"'{hook}.commands' uses a YAML merge key, anchor or alias";
         }
 
         if (commandMapping.Find(CommandName) is not null)

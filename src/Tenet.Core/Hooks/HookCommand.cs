@@ -15,6 +15,13 @@ public static class HookCommand
     /// <summary>The fixed command <c>tenet hook &lt;tool&gt; &lt;event&gt;</c>.</summary>
     public static string For(string tool, string hookEvent) => $"tenet hook {tool} {hookEvent}";
 
-    /// <summary>The command followed by <see cref="Marker"/>: the line Tenet writes into a git hook script.</summary>
-    public static string MarkedLine(string tool, string hookEvent) => $"{For(tool, hookEvent)} {Marker}";
+    /// <summary>What follows the command in a hook script whose failure must stop git (pre-commit): R-SEC-15 allows only this.</summary>
+    public const string ExitOnFailure = " || exit $?";
+
+    /// <summary>
+    /// The line Tenet writes into a git hook script: the command, <see cref="ExitOnFailure"/> when
+    /// <paramref name="stopsOnFailure"/>, then <see cref="Marker"/> (SPEC.md §7.11).
+    /// </summary>
+    public static string ScriptLine(string tool, string hookEvent, bool stopsOnFailure) =>
+        $"{For(tool, hookEvent)}{(stopsOnFailure ? ExitOnFailure : "")} {Marker}";
 }

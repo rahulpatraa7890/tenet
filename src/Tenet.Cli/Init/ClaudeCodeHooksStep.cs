@@ -8,8 +8,9 @@ namespace Tenet.Cli.Init;
 /// <summary>
 /// Merges Tenet's Claude Code hook entries into the project's <c>.claude/settings.json</c> (SPEC.md §3.1, §7.11).
 /// Every entry is exactly <c>tenet hook claude-code &lt;event&gt;</c> with <c>"timeout": 2</c> (R-SEC-15); entries
-/// already there are kept, and an event that already runs Tenet's command is left alone, so a second run changes
-/// nothing. The command string is the entry's Tenet marker, because JSON has no comments.
+/// already there are kept, and an event that already has exactly Tenet's entry is left alone, so a second run changes
+/// nothing. An entry that runs Tenet's command but differs (timeout, type, matcher, spacing) is reported, never edited
+/// or duplicated. The exact command string is the entry's Tenet marker, because JSON has no comments (R-SEC-15).
 /// </summary>
 internal sealed class ClaudeCodeHooksStep(GuardedFiles files, IReadOnlyList<ClaudeCodeHookEntry> entries) : IInitStep
 {
@@ -24,17 +25,17 @@ internal sealed class ClaudeCodeHooksStep(GuardedFiles files, IReadOnlyList<Clau
         IReadOnlyList<InitMessage> messages =
             context.NoHooks ? [new InitMessage(InitOutcome.Note, "Claude Code hooks not written (--no-hooks).")]
             : !context.Config.Hooks.ClaudeCode ? [new InitMessage(InitOutcome.Note, "Claude Code hooks not written (hooks.claude_code is off).")]
-            : [Merge(context.RepositoryRoot)];
+            : Merge(context.RepositoryRoot);
         return Task.FromResult(messages);
     }
 
-    private InitMessage Merge(string repositoryRoot)
+    private IReadOnlyList<InitMessage> Merge(string repositoryRoot)
     {
         var path = Path.Combine(repositoryRoot, ".claude", "settings.json");
         var read = files.ReadText(repositoryRoot, path);
         if (!read.IsSuccess)
         {
-            return new InitMessage(InitOutcome.Refused, read.Error.Message);
+            return [new InitMessage(InitOutcome.Refused, read.Error.Message)];
         }
 
         var utf8 = Encoding.UTF8.GetBytes(read.Value ?? EmptySettings);
@@ -42,24 +43,52 @@ internal sealed class ClaudeCodeHooksStep(GuardedFiles files, IReadOnlyList<Clau
         var outline = JsonOutline.Parse(utf8, bomLength, Label);
         if (!outline.IsSuccess)
         {
-            return new InitMessage(InitOutcome.Refused, outline.Error.Message);
+            return [new InitMessage(InitOutcome.Refused, outline.Error.Message)];
         }
 
         if (outline.Value is not JsonOutlineObject root)
         {
-            return new InitMessage(InitOutcome.Refused, $"{Label} was not changed: it is not a JSON object.");
+            return [Refused("it is not a JSON object")];
         }
 
+        // JSON.parse keeps the last of two members with the same name, so an entry inserted into the first would never
+        // run while init reported it added; such a file is ambiguous and left alone.
         var hooks = root.Find("hooks")?.Value;
+        if ((root.DuplicateName() ?? hooks?.FirstDuplicateName()) is { } duplicate)
+        {
+            return [Refused($"the name '{duplicate}' appears more than once in one object")];
+        }
+
         if (hooks is not (null or JsonOutlineObject))
         {
-            return new InitMessage(InitOutcome.Refused, $"{Label} was not changed: its 'hooks' is not an object.");
+            return [Refused("its 'hooks' is not an object")];
         }
 
-        var missing = entries.Where(entry => !IsPresent(hooks as JsonOutlineObject, entry)).ToList();
+        var messages = new List<InitMessage>();
+        var missing = new List<ClaudeCodeHookEntry>();
+        foreach (var entry in entries)
+        {
+            switch (Find(hooks as JsonOutlineObject, entry))
+            {
+                case EntryState.Exact:
+                    break;
+                case EntryState.Different:
+                    messages.Add(new InitMessage(
+                        InitOutcome.Refused,
+                        $"{Label}: the {entry.Event} entry running `{entry.Command}` is not exactly what Tenet writes "
+                        + $"(type \"command\", \"timeout\": {HookCommand.TimeoutSeconds}"
+                        + (entry.Matcher is { } matcher ? $", matcher \"{matcher}\"" : ", no matcher")
+                        + "), so Tenet did not change it. Fix it by hand, or remove it and run `tenet init` again."));
+                    break;
+                default:
+                    missing.Add(entry);
+                    break;
+            }
+        }
+
         if (missing.Count == 0)
         {
-            return new InitMessage(InitOutcome.Unchanged, $"{Label} already has Tenet's Claude Code hooks.");
+            return messages.Count == 0 ? [new InitMessage(InitOutcome.Unchanged, $"{Label} already has Tenet's Claude Code hooks.")] : messages;
         }
 
         var insertions = new JsonInsertions(utf8);
@@ -81,7 +110,7 @@ internal sealed class ClaudeCodeHooksStep(GuardedFiles files, IReadOnlyList<Clau
                         insertions.AddItems(groups, [.. group.Select(entry => (Action<Utf8JsonWriter>)(writer => WriteGroup(writer, entry)))]);
                         break;
                     default:
-                        return new InitMessage(InitOutcome.Refused, $"{Label} was not changed: its '{group.Key}' hooks are not a list.");
+                        return [.. messages, Refused($"its '{group.Key}' hooks are not a list")];
                 }
             }
 
@@ -92,18 +121,61 @@ internal sealed class ClaudeCodeHooksStep(GuardedFiles files, IReadOnlyList<Clau
         }
 
         var written = files.WriteText(repositoryRoot, path, Encoding.UTF8.GetString(insertions.ApplyTo()), executable: false);
-        return written.IsSuccess
+        messages.Add(written.IsSuccess
             ? new InitMessage(InitOutcome.Changed, $"Added Claude Code hooks to {Label}: " + string.Join(", ", missing.Select(entry => entry.Command)) + ".")
-            : new InitMessage(InitOutcome.Refused, written.Error.Message);
+            : new InitMessage(InitOutcome.Refused, written.Error.Message));
+        return messages;
     }
 
-    // An event runs Tenet's command when any of its groups has an entry with exactly that command.
-    private static bool IsPresent(JsonOutlineObject? hooks, ClaudeCodeHookEntry entry) =>
-        hooks?.Find(entry.Event)?.Value is JsonOutlineArray groups
-        && groups.Items.OfType<JsonOutlineObject>().Any(group =>
-            group.Find("hooks")?.Value is JsonOutlineArray handlers
-            && handlers.Items.OfType<JsonOutlineObject>().Any(handler =>
-                handler.Find("command")?.Value is JsonOutlineValue { Text: { } command } && command.Trim() == entry.Command));
+    // Exact: a group with exactly the entry's matcher holds a handler that is exactly what Tenet writes. Different: a
+    // handler runs Tenet's command (ignoring surrounding spaces) but differs in type, timeout, matcher or spacing.
+    private static EntryState Find(JsonOutlineObject? hooks, ClaudeCodeHookEntry entry)
+    {
+        if (hooks?.Find(entry.Event)?.Value is not JsonOutlineArray groups)
+        {
+            return EntryState.Missing;
+        }
+
+        var state = EntryState.Missing;
+        foreach (var group in groups.Items.OfType<JsonOutlineObject>())
+        {
+            if (group.Find("hooks")?.Value is not JsonOutlineArray handlers)
+            {
+                continue;
+            }
+
+            foreach (var handler in handlers.Items.OfType<JsonOutlineObject>())
+            {
+                if (handler.Find("command")?.Value is not JsonOutlineValue { Text: { } command } || command.Trim() != entry.Command)
+                {
+                    continue;
+                }
+
+                var exact = command == entry.Command
+                    && handler.Find("type")?.Value is JsonOutlineValue { Text: "command" }
+                    && handler.Find("timeout")?.Value is JsonOutlineValue { Literal: { } timeout }
+                    && timeout == HookCommand.TimeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    && (group.Find("matcher")?.Value is JsonOutlineValue { Text: var matcher } ? matcher == entry.Matcher : entry.Matcher is null);
+                if (exact)
+                {
+                    return EntryState.Exact;
+                }
+
+                state = EntryState.Different;
+            }
+        }
+
+        return state;
+    }
+
+    private static InitMessage Refused(string reason) => new(InitOutcome.Refused, $"{Label} was not changed: {reason}.");
+
+    private enum EntryState
+    {
+        Missing,
+        Exact,
+        Different,
+    }
 
     private static void WriteEvents(Utf8JsonWriter writer, IEnumerable<ClaudeCodeHookEntry> missing)
     {

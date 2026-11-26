@@ -4,22 +4,44 @@ namespace Tenet.Cli.Init;
 
 /// <summary>
 /// husky (SPEC.md §7.11): git's <c>core.hooksPath</c> points at <c>.husky/_</c> (husky 9) or <c>.husky</c> (husky 8),
-/// and the scripts in <c>.husky/</c> are the project's hooks. Tenet appends its line to <c>.husky/pre-commit</c> and
-/// <c>.husky/post-commit</c>. A <c>.husky</c> folder with no hooks path yet (husky not installed in this clone) counts
-/// too, because husky will take over the hooks path when it is installed.
+/// written relative or absolute, and the scripts in <c>.husky/</c> are the project's hooks. Tenet adds its line to
+/// <c>.husky/pre-commit</c> and <c>.husky/post-commit</c>, never to the folder husky generates (<c>.husky/_</c>). A
+/// <c>.husky</c> folder with no hooks path yet (husky not installed in this clone) counts too, because husky takes over
+/// the hooks path when it is installed; init then says so.
 /// </summary>
 internal sealed class HuskySetup(HookScripts scripts) : IGitHookSetup
 {
     private const string Folder = ".husky";
-    private static readonly string[] HooksPaths = [".husky", ".husky/_"];
+    private const string GeneratedFolder = "_";
 
     /// <inheritdoc />
-    public bool Applies(GitHookSite site) =>
-        site.Location.ConfiguredPath is { } configured
-            ? HooksPaths.Contains(configured.Replace('\\', '/').TrimEnd('/'), StringComparer.Ordinal)
-            : Directory.Exists(Path.Combine(site.RepositoryRoot, Folder));
+    public bool Applies(GitHookSite site)
+    {
+        if (site.Location.ConfiguredPath is null)
+        {
+            return Directory.Exists(Path.Combine(site.RepositoryRoot, Folder));
+        }
+
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var husky = Path.Combine(site.RepositoryRoot, Folder);
+        var hooks = Path.TrimEndingDirectorySeparator(Path.GetFullPath(site.Location.Directory));
+        return string.Equals(hooks, husky, comparison) || string.Equals(hooks, Path.Combine(husky, GeneratedFolder), comparison);
+    }
 
     /// <inheritdoc />
-    public IReadOnlyList<InitMessage> Install(GitHookSite site, IReadOnlyList<string> hookNames) =>
-        [.. hookNames.Select(hook => scripts.Add(site.RepositoryRoot, Path.Combine(site.RepositoryRoot, Folder, hook), $"{Folder}/{hook}", hook))];
+    public IReadOnlyList<InitMessage> Install(GitHookSite site, IReadOnlyList<string> hookNames)
+    {
+        var messages = hookNames
+            .Select(hook => scripts.Add(site.RepositoryRoot, Path.Combine(site.RepositoryRoot, Folder, hook), $"{Folder}/{hook}", hook))
+            .ToList();
+        if (site.Location.ConfiguredPath is null)
+        {
+            messages.Add(new InitMessage(
+                InitOutcome.Note,
+                "husky is not installed in this clone yet (git's core.hooksPath is not set), so git does not run the "
+                + ".husky scripts; install the project's dependencies (for example `npm install`) to set it up."));
+        }
+
+        return messages;
+    }
 }

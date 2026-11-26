@@ -105,6 +105,51 @@ public sealed class ClaudeCodeSettingsTests : IAsyncLifetime
         Assert.True(repository.Exists(".git/hooks/pre-commit"));
     }
 
+    // JSON.parse keeps the last of two members with the same name, so an insertion into the first would be dead text.
+    [Theory]
+    [InlineData("{\"hooks\": {}, \"hooks\": {}}")]
+    [InlineData("{\"model\": \"a\", \"model\": \"b\"}")]
+    [InlineData("{\"hooks\": {\"Stop\": [], \"Stop\": []}}")]
+    [InlineData("{\"hooks\": {\"Stop\": [{\"hooks\": [], \"hooks\": []}]}}")]
+    [InlineData("{\"hooks\": {\"Stop\": [{\"hooks\": [{\"command\": \"a\", \"command\": \"b\"}]}]}}")]
+    public async Task FR16_SettingsWithDuplicateMemberNames_AreLeftAloneAndReported(string existing)
+    {
+        repository.Write(SettingsPath, existing);
+
+        var run = await InitRun.RunAsync(repository);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Equal(existing, repository.Read(SettingsPath));
+        Assert.Contains("more than once", run.Error, StringComparison.Ordinal);
+    }
+
+    // An entry with Tenet's command that is not exactly what Tenet writes is reported and left as it is: no second
+    // entry is added for that event, and the other events are still added.
+    [Theory]
+    [InlineData("{\"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"tenet hook claude-code stop\"}]}]}}", "Stop")]
+    [InlineData("{\"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"tenet hook claude-code stop\", \"timeout\": 5}]}]}}", "Stop")]
+    [InlineData("{\"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"tenet hook claude-code stop \", \"timeout\": 2}]}]}}", "Stop")]
+    [InlineData("{\"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"tenet hook claude-code stop\", \"timeout\": \"2\"}]}]}}", "Stop")]
+    [InlineData("{\"hooks\": {\"PostToolUse\": [{\"matcher\": \"Write\", \"hooks\": [{\"type\": \"command\", \"command\": \"tenet hook claude-code post-tool-use\", \"timeout\": 2}]}]}}", "PostToolUse")]
+    [InlineData("{\"hooks\": {\"Stop\": [{\"matcher\": \"\", \"hooks\": [{\"type\": \"command\", \"command\": \"tenet hook claude-code stop\", \"timeout\": 2}]}]}}", "Stop")]
+    public async Task FR16_TenetEntryThatDiffersFromWhatTenetWrites_IsReportedNotEditedOrDuplicated(string existing, string hookEvent)
+    {
+        repository.Write(SettingsPath, existing);
+
+        var run = await InitRun.RunAsync(repository);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Contains(hookEvent, run.Error, StringComparison.Ordinal);
+        var updated = repository.Read(SettingsPath);
+        TextAssert.OnlyInserted(existing, updated);
+        using var before = JsonDocument.Parse(existing);
+        using var after = JsonDocument.Parse(updated);
+        Assert.Equal(
+            before.RootElement.GetProperty("hooks").GetProperty(hookEvent).GetRawText(),
+            after.RootElement.GetProperty("hooks").GetProperty(hookEvent).GetRawText());
+        Assert.Equal(4, after.RootElement.GetProperty("hooks").EnumerateObject().Count());
+    }
+
     [Fact]
     public async Task FR16_ClaudeFolderIsALink_NothingIsWrittenThroughIt()
     {

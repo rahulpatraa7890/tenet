@@ -30,7 +30,7 @@ internal sealed class PreCommitFrameworkSetup(GuardedFiles files) : IGitHookSetu
         var missing = new List<string>();
         foreach (var hook in hookNames)
         {
-            if (MarkedLines.HasMarkedLine(text, HookCommand.For(HookToolName.Git, hook)))
+            if (MarkedLines.HasMarkedLine(text, "entry: " + HookCommand.For(HookToolName.Git, hook)))
             {
                 messages.Add(new InitMessage(InitOutcome.Unchanged, $"{FileName} already runs `{HookCommand.For(HookToolName.Git, hook)}`."));
             }
@@ -52,8 +52,13 @@ internal sealed class PreCommitFrameworkSetup(GuardedFiles files) : IGitHookSetu
         }
 
         var insertions = new YamlInsertions();
+        // A merge key, anchor or alias could share the list or bring in another one, so a new entry might change other
+        // nodes or be hidden; such a file is reported, not edited.
         switch (outline.Value)
         {
+            case YamlOutlineMapping { SharesContent: true }:
+            case YamlOutlineMapping root when root.Find("repos")?.Value is YamlOutlineSequence { SharesContent: true }:
+                return [.. messages, Refused($"{FileName} uses a YAML merge key, anchor or alias, so Tenet did not change it", missing)];
             case null:
             case YamlOutlineMapping { IsBlock: true } root when root.Find("repos") is null:
                 insertions.Add(text.Length, ["repos:", .. LocalRepository(0, DefaultIndent, missing)]);

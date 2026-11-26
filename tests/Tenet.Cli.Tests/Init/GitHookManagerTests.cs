@@ -29,7 +29,7 @@ public sealed class GitHookManagerTests : IAsyncLifetime
         var run = await InitRun.RunAsync(repository);
 
         Assert.True(run.ExitCode == 0, run.ToString());
-        Assert.Equal(existing + "tenet hook git pre-commit # tenet\n", repository.Read(".husky/pre-commit"));
+        Assert.Equal("tenet hook git pre-commit || exit $? # tenet\n" + existing, repository.Read(".husky/pre-commit"));
         Assert.Equal("#!/bin/sh\ntenet hook git post-commit # tenet\n", repository.Read(".husky/post-commit"));
         Assert.False(repository.Exists(".git/hooks/pre-commit"));
         Assert.False(repository.Exists(".husky/_/pre-commit"));
@@ -44,9 +44,24 @@ public sealed class GitHookManagerTests : IAsyncLifetime
         var run = await InitRun.RunAsync(repository);
 
         Assert.True(run.ExitCode == 0, run.ToString());
-        Assert.Equal("npm test\ntenet hook git pre-commit # tenet", repository.Read(".husky/pre-commit"));
+        Assert.Equal("tenet hook git pre-commit || exit $? # tenet\nnpm test", repository.Read(".husky/pre-commit"));
         Assert.Equal("npm test", TextAssert.RemoveMarkedLines(repository.Read(".husky/pre-commit")));
         Assert.False(repository.Exists(".git/hooks/pre-commit"));
+        Assert.Contains("husky is not installed in this clone", run.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task FR16_AbsoluteHuskyHooksPath_TenetWritesTheHuskyScriptsNotTheGeneratedFolder()
+    {
+        repository.Write(".husky/_/pre-commit", "#!/usr/bin/env sh\n. \"$(dirname \"$0\")/h\"\n");
+        await repository.GitAsync("config", "core.hooksPath", repository.PathOf(Path.Combine(".husky", "_")).Replace('\\', '/'));
+
+        var run = await InitRun.RunAsync(repository);
+
+        Assert.True(run.ExitCode == 0, run.ToString());
+        Assert.Equal("#!/usr/bin/env sh\n. \"$(dirname \"$0\")/h\"\n", repository.Read(".husky/_/pre-commit"));
+        Assert.Equal("#!/bin/sh\ntenet hook git pre-commit || exit $? # tenet\n", repository.Read(".husky/pre-commit"));
+        Assert.DoesNotContain("husky is not installed", run.Output, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -99,6 +114,13 @@ public sealed class GitHookManagerTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData("base: &base\n  commands:\n    lint:\n      run: npm run lint\npre-commit:\n  <<: *base\n  parallel: true\n")]
+    [InlineData("pre-commit:\n  <<: *base\n  commands:\n    lint:\n      run: x\n")]
+    [InlineData("lint: &lint\n  run: x\npre-commit:\n  commands:\n    <<: *lint\n    test:\n      run: y\n")]
+    [InlineData("pre-commit:\n  commands:\n    lint: *lint\n")]
+    [InlineData("pre-commit: &hook\n  commands:\n    lint:\n      run: x\npost-commit: *hook\n")]
+    [InlineData("defaults: &defaults\n  post-commit:\n    commands:\n      log:\n        run: x\n<<: *defaults\npre-commit:\n  commands:\n    lint:\n      run: x\n")]
+    [InlineData("pre-commit:\n  commands:\n    lint:\n      run: x\n...\n")]
     [InlineData("pre-commit: {commands: {lint: {run: x}}}\n")]
     [InlineData("pre-commit:\n  commands:\n    tenet:\n      run: something else\n")]
     [InlineData("- not a mapping\n")]
@@ -154,10 +176,15 @@ public sealed class GitHookManagerTests : IAsyncLifetime
         await AssertSecondRunChangesNothingAsync();
     }
 
-    [Fact]
-    public async Task FR16_PreCommitFrameworkWithFlowRepos_IsLeftAloneAndReported()
+    [Theory]
+    [InlineData("repos: []\n")]
+    [InlineData("common: &repos\n  - repo: local\n    hooks: []\nrepos: *repos\n")]
+    [InlineData("repos: &repos\n  - repo: https://example.invalid/x\n    rev: v1\n    hooks:\n      - id: y\nother: *repos\n")]
+    [InlineData("repos:\n  - *shared\n")]
+    [InlineData("<<: *defaults\nrepos:\n  - repo: https://example.invalid/x\n    rev: v1\n    hooks:\n      - id: y\n")]
+    [InlineData("repos:\n  - repo: https://example.invalid/x\n    rev: v1\n    hooks:\n      - id: y\n...\n")]
+    public async Task FR16_PreCommitFrameworkConfigTenetCannotEditSafely_IsLeftAloneAndReported(string config)
     {
-        const string config = "repos: []\n";
         repository.Write(".pre-commit-config.yaml", config);
 
         var run = await InitRun.RunAsync(repository);
@@ -176,7 +203,7 @@ public sealed class GitHookManagerTests : IAsyncLifetime
         var run = await InitRun.RunAsync(repository);
 
         Assert.True(run.ExitCode == 0, run.ToString());
-        Assert.Equal(existing + "tenet hook git pre-commit # tenet\n", repository.Read("tools/githooks/pre-commit"));
+        Assert.Equal("#!/usr/bin/env bash\ntenet hook git pre-commit || exit $? # tenet\nset -e\n./tools/check.sh\n", repository.Read("tools/githooks/pre-commit"));
         Assert.Equal("#!/bin/sh\ntenet hook git post-commit # tenet\n", repository.Read("tools/githooks/post-commit"));
         Assert.False(repository.Exists(".git/hooks/pre-commit"));
         await AssertSecondRunChangesNothingAsync();

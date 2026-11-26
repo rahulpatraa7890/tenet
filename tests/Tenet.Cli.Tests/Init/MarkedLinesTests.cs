@@ -2,33 +2,38 @@ using Tenet.Cli.Init;
 
 namespace Tenet.Cli.Tests.Init;
 
-// SPEC.md §7.11: an existing hook script is kept and Tenet's call is appended, with the `# tenet` marker and LF line
-// ends. The way lines are added lets `tenet uninstall` (T1.17) restore the file byte for byte by removing marked lines.
+// SPEC.md §7.11 (owner decision 2026-11-26): an existing hook script is kept and Tenet's line is inserted right after
+// its `#!` line (at the top when it has none), never appended, with the `# tenet` marker and an LF line end. Only
+// whole lines are inserted, so `tenet uninstall` (T1.17) restores the file byte for byte by removing marked lines.
 public sealed class MarkedLinesTests
 {
-    private const string Line = "tenet hook git pre-commit # tenet";
+    private const string Line = "tenet hook git pre-commit || exit $? # tenet";
 
     [Theory]
-    [InlineData("#!/bin/sh\nnpm test\n", "#!/bin/sh\nnpm test\ntenet hook git pre-commit # tenet\n")]
-    [InlineData("#!/bin/sh\nnpm test", "#!/bin/sh\nnpm test\ntenet hook git pre-commit # tenet")]
-    [InlineData("#!/bin/sh\r\nnpm test\r\n", "#!/bin/sh\r\nnpm test\r\ntenet hook git pre-commit # tenet\n")]
-    [InlineData("", "tenet hook git pre-commit # tenet\n")]
-    public void FR16_Append_KeepsWhatWasThereAndAddsOneLfLine(string existing, string expected)
+    [InlineData("#!/bin/sh\nnpm test\n", "#!/bin/sh\ntenet hook git pre-commit || exit $? # tenet\nnpm test\n")]
+    [InlineData("#!/bin/sh\nnpm test\nexit 0", "#!/bin/sh\ntenet hook git pre-commit || exit $? # tenet\nnpm test\nexit 0")]
+    [InlineData("#!/bin/sh\r\nnpm test\r\n", "#!/bin/sh\r\ntenet hook git pre-commit || exit $? # tenet\nnpm test\r\n")]
+    [InlineData("npm test\n", "tenet hook git pre-commit || exit $? # tenet\nnpm test\n")]
+    [InlineData("#!/bin/sh", "#!/bin/sh\ntenet hook git pre-commit || exit $? # tenet")]
+    [InlineData("", "tenet hook git pre-commit || exit $? # tenet\n")]
+    public void FR16_InsertAfterInterpreterLine_PutsTenetFirstAndKeepsEverything(string existing, string expected)
     {
-        Assert.Equal(expected, MarkedLines.Append(existing, [Line]));
+        Assert.Equal(expected, MarkedLines.InsertAfterInterpreterLine(existing, Line));
     }
 
     [Theory]
     [InlineData("#!/bin/sh\nnpm test\n")]
     [InlineData("#!/bin/sh\nnpm test")]
     [InlineData("#!/bin/sh\r\nnpm test\r\n")]
+    [InlineData("#!/bin/sh")]
+    [InlineData("echo a \\")]
     [InlineData("")]
     [InlineData("\n\n")]
-    public void FR20_AppendThenRemoveMarkedLines_RestoresTheExactText(string existing)
+    public void FR20_InsertThenRemoveMarkedLines_RestoresTheExactText(string existing)
     {
-        var appended = MarkedLines.Append(existing, [Line, "tenet hook git post-commit # tenet"]);
+        var inserted = MarkedLines.InsertAfterInterpreterLine(existing, Line);
 
-        Assert.Equal(existing, TextAssert.RemoveMarkedLines(appended));
+        Assert.Equal(existing, TextAssert.RemoveMarkedLines(inserted));
     }
 
     [Fact]
@@ -59,7 +64,11 @@ public sealed class MarkedLinesTests
     [InlineData("#!/bin/sh\ntenet hook git pre-commit\n", false)]
     [InlineData("#!/bin/sh\ntenet hook git post-commit # tenet\n", false)]
     [InlineData("#!/bin/sh\necho tenet hook git pre-commit # tenets\n", false)]
-    public void HasMarkedLine_FindsOnlyAMarkedLineWithTheCommand(string text, bool expected)
+    [InlineData("#!/bin/sh\n# tenet hook git pre-commit # tenet\n", false)]
+    [InlineData("#!/bin/sh\n  #tenet hook git pre-commit || exit $? # tenet\n", false)]
+    [InlineData("#!/bin/sh\necho x; tenet hook git pre-commit # tenet\n", false)]
+    [InlineData("#!/bin/sh\ntenet hook git pre-commit || exit $? # tenet\n", true)]
+    public void HasMarkedLine_FindsOnlyAMarkedLineThatRunsTheCommand(string text, bool expected)
     {
         Assert.Equal(expected, MarkedLines.HasMarkedLine(text, "tenet hook git pre-commit"));
     }

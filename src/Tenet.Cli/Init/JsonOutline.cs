@@ -58,8 +58,12 @@ internal static class JsonOutline
 
                 return new JsonOutlineArray(start, offset + (int)reader.BytesConsumed, items);
             default:
+                var isString = reader.TokenType == JsonTokenType.String;
                 return new JsonOutlineValue(
-                    start, offset + (int)reader.BytesConsumed, reader.TokenType == JsonTokenType.String ? reader.GetString() : null);
+                    start,
+                    offset + (int)reader.BytesConsumed,
+                    isString ? reader.GetString() : null,
+                    isString ? null : System.Text.Encoding.UTF8.GetString(reader.ValueSpan));
         }
     }
 

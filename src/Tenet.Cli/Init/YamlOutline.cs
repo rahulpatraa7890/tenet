@@ -27,9 +27,19 @@ internal static class YamlOutline
 
             parser.Consume<DocumentStart>();
             var root = ReadNode(parser, 0);
-            parser.Consume<DocumentEnd>();
+            if (root.Problem is { } problem)
+            {
+                return Invalid(label, problem);
+            }
+
+            // Lines added at the end of the file would land after an explicit `...` and outside the document.
+            if (!parser.Consume<DocumentEnd>().IsImplicit)
+            {
+                return Invalid(label, "it ends with a YAML document end marker (...)");
+            }
+
             return parser.TryConsume<StreamEnd>(out _)
-                ? root is null ? Invalid(label, "it has a node Tenet does not read") : Result<YamlOutlineNode?>.Success(root)
+                ? Result<YamlOutlineNode?>.Success(root.Node)
                 : Invalid(label, "it holds more than one YAML document");
         }
         catch (YamlException exception)
@@ -38,22 +48,22 @@ internal static class YamlOutline
         }
     }
 
-    // Null for a shape Tenet does not edit: a key that is not plain text, or nesting past the limit.
-    private static YamlOutlineNode? ReadNode(IParser parser, int depth)
+    // A node, or the reason the file has a shape Tenet does not edit.
+    private static (YamlOutlineNode? Node, string? Problem) ReadNode(IParser parser, int depth)
     {
         if (depth > MaxDepth)
         {
-            return null;
+            return (null, $"it is nested more than {MaxDepth} levels deep");
         }
 
         if (parser.TryConsume<Scalar>(out var scalar))
         {
-            return new YamlOutlineScalar((int)scalar.Start.Index, (int)scalar.End.Index, scalar.Value);
+            return (new YamlOutlineScalar((int)scalar.Start.Index, (int)scalar.End.Index, scalar.Value), null);
         }
 
         if (parser.TryConsume<AnchorAlias>(out var alias))
         {
-            return new YamlOutlineScalar((int)alias.Start.Index, (int)alias.End.Index, "*");
+            return (new YamlOutlineScalar((int)alias.Start.Index, (int)alias.End.Index, "*" + alias.Value) { IsAlias = true }, null);
         }
 
         if (parser.TryConsume<MappingStart>(out var mappingStart))
@@ -62,16 +72,31 @@ internal static class YamlOutline
             MappingEnd mappingEnd;
             while (!parser.TryConsume<MappingEnd>(out mappingEnd!))
             {
-                if (ReadNode(parser, depth + 1) is not YamlOutlineScalar key || ReadNode(parser, depth + 1) is not { } value)
+                var key = ReadNode(parser, depth + 1);
+                if (key.Problem is not null)
                 {
-                    return null;
+                    return key;
                 }
 
-                entries.Add(new YamlOutlineEntry(key, value));
+                if (key.Node is not YamlOutlineScalar { IsAlias: false } keyScalar)
+                {
+                    return (null, "it has a key that is not plain text");
+                }
+
+                var value = ReadNode(parser, depth + 1);
+                if (value.Problem is not null)
+                {
+                    return value;
+                }
+
+                entries.Add(new YamlOutlineEntry(keyScalar, value.Node!));
             }
 
-            return new YamlOutlineMapping(
-                (int)mappingStart.Start.Index, (int)mappingEnd.End.Index, mappingStart.Style != MappingStyle.Flow, entries);
+            return (new YamlOutlineMapping(
+                (int)mappingStart.Start.Index, (int)mappingEnd.End.Index, mappingStart.Style != MappingStyle.Flow, entries)
+            {
+                HasAnchor = !mappingStart.Anchor.IsEmpty,
+            }, null);
         }
 
         var sequenceStart = parser.Consume<SequenceStart>();
@@ -79,16 +104,20 @@ internal static class YamlOutline
         SequenceEnd sequenceEnd;
         while (!parser.TryConsume<SequenceEnd>(out sequenceEnd!))
         {
-            if (ReadNode(parser, depth + 1) is not { } item)
+            var item = ReadNode(parser, depth + 1);
+            if (item.Problem is not null)
             {
-                return null;
+                return item;
             }
 
-            items.Add(item);
+            items.Add(item.Node!);
         }
 
-        return new YamlOutlineSequence(
-            (int)sequenceStart.Start.Index, (int)sequenceEnd.End.Index, sequenceStart.Style != SequenceStyle.Flow, items);
+        return (new YamlOutlineSequence(
+            (int)sequenceStart.Start.Index, (int)sequenceEnd.End.Index, sequenceStart.Style != SequenceStyle.Flow, items)
+        {
+            HasAnchor = !sequenceStart.Anchor.IsEmpty,
+        }, null);
     }
 
     private static Result<YamlOutlineNode?> Invalid(string label, string reason) =>

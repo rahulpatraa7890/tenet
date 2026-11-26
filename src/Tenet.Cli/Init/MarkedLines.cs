@@ -9,8 +9,21 @@ internal static class MarkedLines
 {
     private static readonly string[] PosixShells = ["sh", "bash", "dash", "zsh", "ksh", "ash"];
 
-    /// <summary>Appends <paramref name="lines"/> to <paramref name="existing"/>, each ending with LF.</summary>
-    public static string Append(string existing, IReadOnlyList<string> lines) => Insert(existing, existing.Length, lines, "\n");
+    /// <summary>
+    /// Inserts <paramref name="line"/> into a hook script right after its <c>#!</c> line, or at the top when it has none
+    /// (SPEC.md §7.11): a shell script exits with its last command's status, so an appended line could switch a failing
+    /// hook off, and a script ending in <c>exit</c> or <c>exec</c> would never reach it.
+    /// </summary>
+    public static string InsertAfterInterpreterLine(string script, string line)
+    {
+        if (!script.StartsWith("#!", StringComparison.Ordinal))
+        {
+            return Insert(script, 0, [line], "\n");
+        }
+
+        var lineBreak = script.IndexOf('\n', StringComparison.Ordinal);
+        return Insert(script, lineBreak < 0 ? script.Length : lineBreak + 1, [line], "\n");
+    }
 
     /// <summary>
     /// Inserts <paramref name="lines"/> at <paramref name="index"/>, which is the start of a line or the end of the text.
@@ -25,17 +38,20 @@ internal static class MarkedLines
         return text.Insert(index, added);
     }
 
-    /// <summary>True when a line carries Tenet's marker and contains <paramref name="command"/>.</summary>
-    public static bool HasMarkedLine(string text, string command) =>
+    /// <summary>
+    /// True when a line starts (after its indentation) with <paramref name="start"/> followed by a space, and ends with
+    /// Tenet's marker. A commented-out line, or one where the command comes after something else, does not count.
+    /// </summary>
+    public static bool HasMarkedLine(string text, string start) =>
         text.Split('\n').Any(line =>
         {
-            var trimmed = line.TrimEnd();
+            var trimmed = line.Trim();
             return trimmed.EndsWith(" " + Core.Hooks.HookCommand.Marker, StringComparison.Ordinal)
-                   && trimmed.Contains(command + " ", StringComparison.Ordinal);
+                   && trimmed.StartsWith(start + " ", StringComparison.Ordinal);
         });
 
     /// <summary>
-    /// True when a line can be appended safely: the script names a POSIX shell on its <c>#!</c> line, or has no such
+    /// True when a shell line can be inserted safely: the script names a POSIX shell on its <c>#!</c> line, or has no such
     /// line (git and husky then run it with sh).
     /// </summary>
     public static bool IsShellScript(string text)

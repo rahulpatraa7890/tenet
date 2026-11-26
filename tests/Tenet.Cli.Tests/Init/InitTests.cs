@@ -31,7 +31,7 @@ public sealed class InitTests : IAsyncLifetime
         Assert.EndsWith("Current progress for a new session: .tenet/HANDOFF.md\n<!-- tenet:end -->\n", repository.Read("AGENTS.md"));
         Assert.Equal("@AGENTS.md\n", repository.Read("CLAUDE.md"));
         Assert.True(repository.Exists(".claude/settings.json"));
-        Assert.Equal("#!/bin/sh\ntenet hook git pre-commit # tenet\n", repository.Read(".git/hooks/pre-commit"));
+        Assert.Equal("#!/bin/sh\ntenet hook git pre-commit || exit $? # tenet\n", repository.Read(".git/hooks/pre-commit"));
         Assert.Equal("#!/bin/sh\ntenet hook git post-commit # tenet\n", repository.Read(".git/hooks/post-commit"));
     }
 
@@ -75,7 +75,7 @@ public sealed class InitTests : IAsyncLifetime
         var run = await InitRun.RunAsync(repository);
 
         Assert.True(run.ExitCode == 0, run.ToString());
-        Assert.Equal(existing + "tenet hook git pre-commit # tenet\n", repository.Read(".git/hooks/pre-commit"));
+        Assert.Equal("#!/bin/sh\r\ntenet hook git pre-commit || exit $? # tenet\nnpm test\r\n", repository.Read(".git/hooks/pre-commit"));
         Assert.Equal(existing, TextAssert.RemoveMarkedLines(repository.Read(".git/hooks/pre-commit")));
     }
 
