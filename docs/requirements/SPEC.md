@@ -479,7 +479,7 @@ Claude Code does not send the model with each edit. Every hook is its own proces
 
 1. in a `model-switch` hook call, the model named in its payload;
 2. in a `session-start` hook call, the payload's `model` field when present (it was absent in the T0.8 capture, and a resume with a new model sends no model at all);
-3. in any call, the newest model named on a main-thread AI line ingested in this call: `message.model` on `type: "assistant"` lines (confirmed in T0.8). Sub-agent (`isSidechain: true`) lines and lines without a model are skipped. This overrides the stored model, so a resume or a `/model` switch shows up at the next assistant line;
+3. in any call, the newest model named on a main-thread AI line ingested in this call: `message.model` on `type: "assistant"` lines (confirmed in T0.8). Sub-agent (`isSidechain: true`) lines, lines without a model, and lines whose model is `<synthetic>` (notices Claude Code writes itself: API errors, login and limit messages) are skipped. This overrides the stored model, so a resume or a `/model` switch shows up at the next assistant line;
 4. otherwise the model already stored on the session;
 5. otherwise `unknown`.
 
