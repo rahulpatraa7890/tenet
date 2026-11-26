@@ -38,7 +38,7 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   `.tenet` is a submodule or nested repository, when it is a link or when Tenet did not write it: then no file is
   deleted. An entry or line that looks like Tenet's but is not exactly what init writes is reported and kept; so is a
   YAML config whose Tenet lines changed since init, a settings file with more Tenet entries than init writes, and a
-  settings file with a comment inside one of Tenet's entries.
+  settings file with a comment inside one of Tenet's entries or inside an event list or `hooks` object it would remove.
   In `.claude/settings.json` the `hooks` object or an event list left empty is removed only when init created it
   (`tenet init` now records that in `.tenet/installed.yml`: `claude_hooks_object`, `claude_session_start_list`,
   `claude_post_model_switch_list`, `claude_post_tool_use_list`, `claude_stop_list`); an empty one you had is kept.

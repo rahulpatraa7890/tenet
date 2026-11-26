@@ -95,7 +95,7 @@ internal sealed class PurgeStep(GuardedDeletions deletions, IGitClient git, Nest
         var tracked = await git.IsTrackedAsync(relative, cancellationToken).ConfigureAwait(false);
         return !tracked.IsSuccess ? $"Could not check whether git tracks {relative} ({tracked.Error.Message}), so Tenet kept it."
             : tracked.Value ? $"git tracks {relative}, so it may come from someone else's commit rather than from Tenet on this machine; "
-                              + $"Tenet kept it. Untrack it with `git rm --cached {relative}`."
+                              + "Tenet kept it. " + UntrackHint.For(relative)
             : null;
     }
 

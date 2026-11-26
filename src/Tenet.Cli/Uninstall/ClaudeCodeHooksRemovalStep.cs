@@ -91,8 +91,9 @@ internal sealed class ClaudeCodeHooksRemovalStep(GuardedFiles files, GuardedDele
         {
             messages.Add(new InitMessage(
                 InitOutcome.Refused,
-                $"{Label}: Tenet's hook entries are not separated from their neighbours by a plain comma (a comment, say), so Tenet "
-                + "did not change the file. Remove the entries running `tenet hook claude-code …` yourself."));
+                $"{Label}: a comment or other text is inside or next to what Tenet would remove (its entries, or a list or "
+                + "hooks object init created), so Tenet did not change the file. Remove the entries running "
+                + "`tenet hook claude-code …` yourself."));
             return null;
         }
 

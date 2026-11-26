@@ -41,6 +41,7 @@ public sealed class UninstallHostileTests : IAsyncLifetime
 
         Assert.Equal(1, run.ExitCode);
         Assert.Contains($"git tracks {RecordPath}", run.Error, StringComparison.Ordinal);
+        Assert.Contains($"git ls-files \":(icase){RecordPath}\"", run.Error, StringComparison.Ordinal);
         Assert.Equal("#!/bin/sh\n", repository.Read(".git/hooks/pre-commit"));
         Assert.Equal("#!/bin/sh\n", repository.Read(".husky/pre-commit"));
         Assert.Equal("{\n}\n", repository.Read(SettingsPath));
@@ -634,5 +635,85 @@ public sealed class UninstallHostileTests : IAsyncLifetime
         Assert.Contains("not valid JSON", run.Error, StringComparison.Ordinal);
         Assert.DoesNotContain("other content now", run.Output, StringComparison.Ordinal);
         Assert.Equal("{ not json", repository.Read(SettingsPath));
+    }
+
+    // A comment inside an event list or hooks object init created would go with it when it is removed whole: the file is
+    // left byte for byte and reported, and neither it nor the .claude folder is deleted.
+    [Theory]
+    [InlineData("\"Stop\"", '[', " /* my note */")]
+    [InlineData("\"Stop\"", ':', " /* my note */")]
+    [InlineData("\"hooks\"", '{', " // note\n")]
+    public async Task FR20_CommentInABlockInitCreated_TheFileIsLeftAlone(string name, char after, string comment)
+    {
+        await InitRun.RunAsync(repository);
+        var settings = repository.Read(SettingsPath);
+        var at = settings.IndexOf(after, settings.IndexOf(name, StringComparison.Ordinal));
+        var commented = settings.Insert(at + 1, comment);
+        repository.Write(SettingsPath, commented);
+
+        var run = await UninstallRun.RunAsync(repository);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Contains("did not change the file", run.Error, StringComparison.Ordinal);
+        Assert.Equal(commented, repository.Read(SettingsPath));
+        Assert.DoesNotContain($"Deleted {SettingsPath}", run.Output, StringComparison.Ordinal);
+        Assert.True(Directory.Exists(repository.PathOf(".claude")));
+    }
+
+    // Only a list flag is set (the hooks object and the Stop list were the developer's): the list with a comment stays too.
+    [Fact]
+    public async Task FR20_CommentInAListInitCreatedNextToTheDevelopersEvents_TheFileIsLeftAlone()
+    {
+        repository.Write(SettingsPath, "{\n  \"hooks\": {\n    \"Stop\": [\n      {\"hooks\": [{\"type\": \"command\", \"command\": \"say a\"}]}\n    ]\n  }\n}\n");
+        await InitRun.RunAsync(repository);
+        var settings = repository.Read(SettingsPath);
+        var at = settings.IndexOf('[', settings.IndexOf("\"SessionStart\"", StringComparison.Ordinal));
+        var commented = settings.Insert(at + 1, " // keep\n");
+        repository.Write(SettingsPath, commented);
+
+        var run = await UninstallRun.RunAsync(repository);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Equal(commented, repository.Read(SettingsPath));
+    }
+
+    // git's index may spell Tenet's files in other upper and lower case (a case-insensitive checkout): they count as
+    // tracked and are kept, and the hint does not name a spelling git would not find.
+    [Fact]
+    public async Task FR20_PurgeWithCaseVariantTrackedFiles_KeepsThem()
+    {
+        repository.Write(".tenet/tenet.db", "db");
+        repository.Write(".tenet/logs/tenet-1.log", "line\n");
+        var blob = (await repository.GitAsync("hash-object", "-w", repository.PathOf(".tenet/tenet.db"))).Trim();
+        await repository.GitAsync("update-index", "--add", "--cacheinfo", $"100644,{blob},.TENET/Tenet.DB");
+        await repository.GitAsync("update-index", "--add", "--cacheinfo", $"100644,{blob},.TENET/LOGS/Tenet-1.LOG");
+
+        var run = await UninstallRun.RunAsync(repository, purge: true);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Equal("db", repository.Read(".tenet/tenet.db"));
+        Assert.Equal("line\n", repository.Read(".tenet/logs/tenet-1.log"));
+        Assert.Contains("git ls-files \":(icase).tenet/tenet.db\"", run.Error, StringComparison.Ordinal);
+        Assert.DoesNotContain("git rm --cached .tenet/", run.Error, StringComparison.Ordinal);
+    }
+
+    // A junction (Windows; a directory link elsewhere) at .tenet/logs that points outside the repository: nothing is
+    // deleted through it, and Tenet's database beside it is not deleted either.
+    [Fact]
+    public async Task FR20_LogsFolderIsAJunctionOutsideTheRepository_NothingIsDeleted()
+    {
+        var outside = Directory.CreateDirectory(Path.Combine(repository.Outside, "outside-logs")).FullName;
+        File.WriteAllText(Path.Combine(outside, "tenet-20261126.log"), "outside log\n");
+        File.WriteAllText(Path.Combine(outside, "other.txt"), "other\n");
+        repository.Write(".tenet/tenet.db", "db");
+        TestLinks.Directory(repository.PathOf(Path.Combine(".tenet", "logs")), outside);
+
+        var run = await UninstallRun.RunAsync(repository, purge: true);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Equal("outside log\n", File.ReadAllText(Path.Combine(outside, "tenet-20261126.log")));
+        Assert.Equal("other\n", File.ReadAllText(Path.Combine(outside, "other.txt")));
+        Assert.Equal("db", repository.Read(".tenet/tenet.db"));
+        Assert.NotNull(new DirectoryInfo(repository.PathOf(Path.Combine(".tenet", "logs"))).LinkTarget);
     }
 }

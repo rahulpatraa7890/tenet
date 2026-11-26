@@ -58,7 +58,7 @@ internal sealed class UninstallService(
             messages.Add(new InitMessage(
                 InitOutcome.Refused,
                 $"git tracks {InstalledRecord.Label}, so it may come from someone else's commit rather than from tenet init on this machine. "
-                + $"{NothingDeleted} Untrack it with `git rm --cached {InstalledRecord.Label}`."));
+                + $"{NothingDeleted} " + UntrackHint.For(InstalledRecord.Label)));
             return new HashSet<InstalledItem>();
         }
 

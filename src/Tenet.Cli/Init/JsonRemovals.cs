@@ -1,17 +1,14 @@
-using System.Text.Json;
-
 namespace Tenet.Cli.Init;
 
 /// <summary>
 /// Takes members or items out of a JSON file's bytes, each with the separator <see cref="JsonInsertions"/> put in front
 /// of it, so removing what was inserted gives the original bytes back (SPEC.md §7.15). Only white space and one comma
-/// may lie between a removed node and its neighbour; anything else (a comment, say) makes the removal refuse, so no byte
-/// of the developer's own is lost. All byte ranges come from one outline and are cut in one pass.
+/// may lie between a removed node and its neighbour, and no comment inside a removed node (a member from its name to the
+/// end of its value); anything else makes the removal refuse, so no byte of the developer's own is lost. All byte
+/// ranges come from one outline and are cut in one pass.
 /// </summary>
 internal static class JsonRemovals
 {
-    private static readonly JsonReaderOptions CommentsAsTokens = new() { CommentHandling = JsonCommentHandling.Allow };
-
     /// <summary>The byte ranges that remove members <paramref name="indices"/> of <paramref name="target"/>, or null when they cannot be removed cleanly.</summary>
     public static IReadOnlyList<(int From, int To)>? Members(byte[] utf8, JsonOutlineObject target, IReadOnlySet<int> indices) =>
         Ranges(utf8, target.Start, [.. target.Members.Select(member => (member.NameStart, member.Value.End))], indices);
@@ -24,19 +21,7 @@ internal static class JsonRemovals
     /// True when a comment lies inside <paramref name="node"/>. The outline skips comments, so a node can look exactly like
     /// one Tenet writes and still hold the developer's own text; such a node is not removed.
     /// </summary>
-    public static bool HasComment(byte[] utf8, JsonOutlineNode node)
-    {
-        var reader = new Utf8JsonReader(utf8.AsSpan(node.Start, node.End - node.Start), CommentsAsTokens);
-        while (reader.Read())
-        {
-            if (reader.TokenType == JsonTokenType.Comment)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    public static bool HasComment(byte[] utf8, JsonOutlineNode node) => HasComment(utf8, node.Start, node.End);
 
     /// <summary>The bytes without <paramref name="ranges"/>, which must not overlap.</summary>
     public static byte[] Cut(byte[] utf8, IEnumerable<(int From, int To)> ranges)
@@ -62,6 +47,12 @@ internal static class JsonRemovals
         if (indices.Count == 0)
         {
             return ranges;
+        }
+
+        // A removed node goes whole, with every byte inside it: a comment there is the developer's.
+        if (indices.Any(index => HasComment(utf8, nodes[index].Start, nodes[index].End)))
+        {
+            return null;
         }
 
         var firstKept = Enumerable.Range(0, nodes.Count).FirstOrDefault(index => !indices.Contains(index), -1);
@@ -94,6 +85,38 @@ internal static class JsonRemovals
         }
 
         return ranges;
+    }
+
+    // True when a comment lies in utf8[from..to], which starts outside a string of JSON the outline accepted: there a
+    // slash outside a string can only start a comment.
+    private static bool HasComment(byte[] utf8, int from, int to)
+    {
+        var inString = false;
+        for (var index = from; index < to; index++)
+        {
+            var value = utf8[index];
+            if (inString)
+            {
+                if (value == (byte)'\\')
+                {
+                    index++;
+                }
+                else if (value == (byte)'"')
+                {
+                    inString = false;
+                }
+            }
+            else if (value == (byte)'"')
+            {
+                inString = true;
+            }
+            else if (value == (byte)'/')
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static ReadOnlySpan<byte> Gap(byte[] utf8, int from, int to) => utf8.AsSpan(from, to - from);
