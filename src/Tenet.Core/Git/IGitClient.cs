@@ -37,7 +37,8 @@ public interface IGitClient
 
     /// <summary>
     /// Which of <paramref name="paths"/> (repository-relative, forward slashes, fixed by Tenet) are in the index
-    /// (<c>git ls-files</c>): committed or staged. Used to refuse a database the repository ships (SPEC.md §5.7).
+    /// (<c>git ls-files</c>): committed or staged, matched in any case; the result holds the index's own names. Used to
+    /// refuse a database the repository ships (SPEC.md §5.7).
     /// </summary>
     Task<Result<IReadOnlyList<string>>> TrackedFilesAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken);
 }

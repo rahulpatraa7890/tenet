@@ -649,6 +649,23 @@ public sealed class DoctorTests : IAsyncLifetime
         Assert.Equal(before, Snapshot());
     }
 
+    // Committed as `.TENET/Tenet.DB`, which a case-insensitive file system checks out as .tenet/tenet.db.
+    [Fact]
+    public async Task FR20_DatabaseTrackedInAnotherCase_Fails()
+    {
+        await InitAsync();
+        Directory.CreateDirectory(repository.Outside);
+        var blob = Path.Combine(repository.Outside, "planted");
+        File.WriteAllText(blob, "planted");
+        var id = (await repository.GitAsync("hash-object", "-w", blob)).Trim();
+        await repository.GitAsync("update-index", "--add", "--cacheinfo", $"100644,{id},.TENET/Tenet.DB");
+
+        var run = await DoctorRun.RunAsync(repository);
+
+        Assert.Equal("fail", run.Check("database").Status);
+        Assert.Contains("git tracks .tenet/tenet.db", run.Check("database").Text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task FR20_LinkedWalFile_Fails()
     {

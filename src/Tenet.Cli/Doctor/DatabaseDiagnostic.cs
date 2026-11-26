@@ -56,11 +56,13 @@ internal sealed class DatabaseDiagnostic(string repositoryRoot, IGitClient git, 
         if (tracked.Value.Count > 0)
         {
             return DiagnosticResult.Fail(
-                $"git tracks {string.Join(", ", files.Where(file => tracked.Value.Contains(file, StringComparer.Ordinal)))}: a repository "
-                + "must not ship Tenet's database, so Tenet does not open it.",
-                $"Remove it from git (`git rm --cached {Label}*`); `tenet init` adds {Label}* to .gitignore.");
+                $"git tracks {string.Join(", ", files.Where(file => tracked.Value.Contains(file, StringComparer.OrdinalIgnoreCase)))} "
+                + "(in some letter case): a repository must not ship Tenet's database, so Tenet does not open it.",
+                $"Remove it from git with `git rm --cached` and the name `git ls-files` shows; `tenet init` adds {Label}* to .gitignore.");
         }
 
+        // A -wal or -journal created between this check and the open below does no harm: the immutable connection never
+        // reads, applies or rolls back such a file.
         if (entries.Skip(1).Any(entry => entry.Exists))
         {
             return DiagnosticResult.Warn(

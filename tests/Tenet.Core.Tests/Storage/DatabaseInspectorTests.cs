@@ -147,10 +147,13 @@ public sealed class DatabaseInspectorTests : IDisposable
     }
 
     // The immutable connection names the file by URI, so characters a URI gives a meaning to (a "C# projects" folder)
-    // must still name the same file.
+    // must still name the same file: `a%41b` is not `aAb`, and `%2E%2E` is not the parent folder.
     [Theory]
     [InlineData("C# projects")]
     [InlineData("100% done")]
+    [InlineData("a%41b")]
+    [InlineData("%2E%2E")]
+    [InlineData("x+y [a] {b} ~'!")]
     [InlineData("a&b=c;d")]
     [InlineData("Zoë 日本")]
     public async Task FR20_DatabaseInAFolderWithUriCharacters_IsRead(string folderName)

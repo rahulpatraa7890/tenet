@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using Microsoft.Data.Sqlite;
 
 namespace Tenet.Core.Storage;
@@ -47,7 +48,7 @@ public sealed class SqliteConnectionFactory : ISqliteConnectionFactory
         // A read-write open would checkpoint a hot WAL or roll back a hot journal into a planted database (T1.16 review).
         immutableConnectionString = new SqliteConnectionStringBuilder(connectionString)
         {
-            DataSource = new Uri(Path.GetFullPath(databasePath)).AbsoluteUri + "?immutable=1",
+            DataSource = FileUri(Path.GetFullPath(databasePath)) + "?immutable=1",
             Mode = SqliteOpenMode.ReadOnly,
         }.ToString();
 
@@ -69,6 +70,35 @@ public sealed class SqliteConnectionFactory : ISqliteConnectionFactory
     /// <inheritdoc />
     public Task<SqliteConnection> OpenImmutableAsync(CancellationToken cancellationToken) =>
         OpenAsync(immutableConnectionString, connectionPragmas, cancellationToken);
+
+    // A file: URI (https://sqlite.org/uri.html) naming exactly fullPath. Every UTF-8 byte except the unreserved
+    // characters and '/' is percent-encoded, so no character of a folder name is read as URI syntax ('#', '?', '%'), and
+    // nothing already in the name that looks encoded is decoded (System.Uri turns a folder `a%41b` into `aAb` and
+    // `%2E%2E` into `..`). Windows separators become '/': C:\a gives file:///C:/a, \\server\share gives file:////server/share.
+    private static string FileUri(string fullPath)
+    {
+        var path = Path.DirectorySeparatorChar == '\\' ? fullPath.Replace('\\', '/') : fullPath;
+        var uri = new StringBuilder("file://", path.Length + 16);
+        if (!path.StartsWith('/'))
+        {
+            uri.Append('/');
+        }
+
+        foreach (var octet in Encoding.UTF8.GetBytes(path))
+        {
+            if (octet is (byte)'/' or (byte)'-' or (byte)'.' or (byte)'_' or (byte)'~'
+                or >= (byte)'A' and <= (byte)'Z' or >= (byte)'a' and <= (byte)'z' or >= (byte)'0' and <= (byte)'9')
+            {
+                uri.Append((char)octet);
+            }
+            else
+            {
+                uri.Append(CultureInfo.InvariantCulture, $"%{octet:X2}");
+            }
+        }
+
+        return uri.ToString();
+    }
 
     private static async Task<SqliteConnection> OpenAsync(string connectionString, string pragmas, CancellationToken cancellationToken)
     {

@@ -45,6 +45,24 @@ public sealed class GitTrackedFilesTests : IAsyncLifetime
         Assert.Empty(tracked.Value);
     }
 
+    // A repository can commit `.TENET/Tenet.DB`; on a case-insensitive file system it is checked out as
+    // .tenet/tenet.db. Paths match in any case on every OS (refusing too much on Linux is the safe direction).
+    [Fact]
+    public async Task FR19_TrackedFileInAnotherCase_IsTracked()
+    {
+        Directory.CreateDirectory(repository.Outside);
+        var blob = Path.Combine(repository.Outside, "planted");
+        File.WriteAllText(blob, "planted");
+        var id = (await repository.GitAsync("hash-object", "-w", blob)).Trim();
+        await repository.GitAsync("update-index", "--add", "--cacheinfo", $"100644,{id},.TENET/Tenet.DB");
+        await repository.GitAsync("commit", "-q", "-m", "plant a database in another case");
+
+        var tracked = await repository.Client().TrackedFilesAsync(DatabaseFiles, Token);
+
+        Assert.True(tracked.IsSuccess, tracked.IsSuccess ? null : tracked.Error.Message);
+        Assert.Equal([".TENET/Tenet.DB"], tracked.Value);
+    }
+
     // Only staged, not committed yet: still in the index, so still tracked.
     [Fact]
     public async Task FR19_StagedFile_IsTracked()

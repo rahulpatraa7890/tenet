@@ -155,9 +155,11 @@ public sealed class GitClient : IGitClient
             return Result<IReadOnlyList<string>>.Failure(safety.Error);
         }
 
-        // :(literal) so no character of a path is read as a pattern; -z so names come back unquoted.
+        // literal: no character of a path is read as a pattern. icase on every OS: pathspecs are case-sensitive even with
+        // core.ignorecase, and `.TENET/Tenet.DB` is checked out as .tenet/tenet.db on a case-insensitive file system;
+        // refusing too much on Linux is the safe direction. -z so names come back unquoted.
         var listed = await RunAsync(
-            GitCommandLine.Plain(safety.Value, "ls-files", ["-z", "--", .. paths.Select(path => ":(literal)" + path)]),
+            GitCommandLine.Plain(safety.Value, "ls-files", ["-z", "--", .. paths.Select(path => ":(literal,icase)" + path)]),
             cancellationToken).ConfigureAwait(false);
         return listed.IsSuccess
             ? Result<IReadOnlyList<string>>.Success(listed.Value.StandardOutput.Split('\0', StringSplitOptions.RemoveEmptyEntries))
