@@ -68,6 +68,29 @@ public sealed class MarkedLinesTests
         Assert.Equal("#!/bin/sh\n" + Line + "\nnpm test\n", MarkedLines.InsertAfterHuskyLoaderLine("#!/bin/sh\nnpm test\n", Line));
     }
 
+    // Only a line that sources husky's own runner (`…/_/husky.sh`) is the loader; any other sourced script is not.
+    [Theory]
+    [InlineData("#!/bin/sh\n. ./not-husky.sh\nnpm test\n")]
+    [InlineData("#!/bin/sh\n. ./husky.sh\nnpm test\n")]
+    [InlineData("#!/bin/sh\n. \"$(dirname -- \"$0\")/_/husky.sh.bak\"\nnpm test\n")]
+    [InlineData("#!/bin/sh\necho . \"$(dirname -- \"$0\")/_/husky.sh\"\nnpm test\n")]
+    [InlineData("#!/bin/sh\n# . \"$(dirname -- \"$0\")/_/husky.sh\"\nnpm test\n")]
+    public void FR16_OtherSourcedScripts_AreNotTheHuskyLoader(string script)
+    {
+        Assert.Equal(MarkedLines.InsertAfterInterpreterLine(script, Line), MarkedLines.InsertAfterHuskyLoaderLine(script, Line));
+    }
+
+    [Theory]
+    [InlineData("#!/usr/bin/env sh\n. \"$(dirname -- \"$0\")/_/husky.sh\"\n")]
+    [InlineData("#!/bin/sh\n. \"$(dirname \"$0\")/_/husky.sh\"\n")]
+    [InlineData("#!/bin/sh\n  . '.husky/_/husky.sh'\n")]
+    [InlineData("#!/bin/sh\n. .husky/_/husky.sh\n")]
+    public void FR16_HuskyLoaderShapes_AreRecognised(string script)
+    {
+        // The loader is the script's last line, so Tenet's line comes right after it, at the end.
+        Assert.Equal(script + Line + "\n", MarkedLines.InsertAfterHuskyLoaderLine(script, Line));
+    }
+
     [Fact]
     public void FR20_InsertedLinesInTheMiddle_RemoveToTheExactText()
     {

@@ -145,6 +145,9 @@ public sealed class CommitRecorderTests
 
         public Task<Result<IReadOnlyList<DiffHunk>>> StagedDiffAsync(CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Commit capture does not diff.");
+
+        public Task<Result<GitHooksLocation>> HooksLocationAsync(CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Commit capture does not look for hooks.");
     }
 
     private sealed class FakeCommitStore : ICommitStore

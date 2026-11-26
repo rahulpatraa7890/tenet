@@ -42,7 +42,7 @@ internal static class MarkedLines
         {
             var next = index + current.Length + 1;
             var trimmed = current.Trim();
-            if (trimmed.StartsWith(". ", StringComparison.Ordinal) && trimmed.Contains("husky.sh", StringComparison.Ordinal))
+            if (IsHuskyLoaderLine(trimmed))
             {
                 return Insert(script, Math.Min(next, script.Length), [line], "\n");
             }
@@ -104,6 +104,24 @@ internal static class MarkedLines
         }
 
         return PosixShells.Contains(program, StringComparer.Ordinal);
+    }
+
+    // husky 8's loader sources its own runner in the generated folder: `. "$(dirname -- "$0")/_/husky.sh"` and similar.
+    // Only a line that sources a path ending in `/_/husky.sh` (quoted or not) counts; any other sourced script does not.
+    private static bool IsHuskyLoaderLine(string trimmed)
+    {
+        if (!trimmed.StartsWith(". ", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var sourced = trimmed[2..].Trim();
+        if (sourced.Length >= 2 && sourced[^1] is '"' or '\'' && sourced[0] == sourced[^1])
+        {
+            sourced = sourced[1..^1];
+        }
+
+        return sourced.EndsWith("/_/husky.sh", StringComparison.Ordinal);
     }
 
     private static int ContentStart(string text) => text.Length > 0 && text[0] == ByteOrderMark ? 1 : 0;

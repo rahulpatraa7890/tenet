@@ -69,6 +69,7 @@ internal static class YamlOutline
         if (parser.TryConsume<MappingStart>(out var mappingStart))
         {
             var entries = new List<YamlOutlineEntry>();
+            var keys = new HashSet<string>(StringComparer.Ordinal);
             MappingEnd mappingEnd;
             while (!parser.TryConsume<MappingEnd>(out mappingEnd!))
             {
@@ -84,7 +85,7 @@ internal static class YamlOutline
                 }
 
                 // Tools disagree on which of two equal keys wins, so Tenet could add to the one that is ignored.
-                if (entries.Any(entry => entry.Key.Value == keyScalar.Value))
+                if (!keys.Add(keyScalar.Value))
                 {
                     var shown = keyScalar.Value.Length <= 64 && !keyScalar.Value.Any(char.IsControl) ? $"'{keyScalar.Value}'" : "(a long or multi-line key)";
                     return (null, $"the key {shown} appears more than once in one mapping");
