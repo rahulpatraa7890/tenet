@@ -400,7 +400,36 @@ public sealed class ClaudeCodeTranscriptParserTests
         ("""{"type":"assistant","message":{"model":" ","content":[{"type":"text","text":"Hi."}]},"timestamp":"2026-11-25T10:00:01.000Z"}""", "first"),
         ("""{"type":"assistant","message":{"model":"malformed","content":"not an array"},"timestamp":"2026-11-25T10:00:01.000Z"}""", "first"),
         ("""{"type":"user","message":{"model":"user-line","content":"Hi."},"timestamp":"2026-11-25T10:00:01.000Z"}""", "first"),
+        ("""{"type":"assistant","message":{"model":"<synthetic>","content":[{"type":"text","text":"API Error: 529 overloaded."}]},"timestamp":"2026-11-25T10:00:01.000Z"}""", "first"),
     ];
+
+    // SPEC.md §7.9 step 3 counts only lines ingested in this call: a parse from an offset does not see earlier lines.
+    [Fact]
+    public async Task FR13_ParseFromAnOffsetAfterTheAssistantLine_NamesNoModel()
+    {
+        const string assistantLine =
+            """{"type":"assistant","message":{"model":"first","content":[{"type":"text","text":"Hi."}]},"timestamp":"2026-11-25T10:00:00.000Z"}""";
+        var bytes = Encoding.UTF8.GetBytes(assistantLine + "\n" + NextLine + "\n");
+
+        var result = await ParseAsync(bytes, Encoding.UTF8.GetByteCount(assistantLine + "\n"));
+
+        Assert.Null(result.NewestMainThreadModel);
+    }
+
+    // A half-written last line is left for the next call (SPEC.md §7.1 step 4), so its model is not ingested yet. The
+    // last line here is whole JSON without its line ending, so only the "complete lines only" rule keeps it out.
+    [Fact]
+    public async Task FR13_HalfWrittenLastAssistantLine_DoesNotNameItsModel()
+    {
+        const string firstLine =
+            """{"type":"assistant","message":{"model":"first","content":[{"type":"text","text":"Hi."}]},"timestamp":"2026-11-25T10:00:00.000Z"}""";
+        const string halfLine =
+            """{"type":"assistant","message":{"model":"second","content":[{"type":"text","text":"Hi."}]},"timestamp":"2026-11-25T10:00:01.000Z"}""";
+
+        var result = await ParseAsync(Encoding.UTF8.GetBytes(firstLine + "\n" + halfLine), 0);
+
+        Assert.Equal("first", result.NewestMainThreadModel);
+    }
 
     [Theory]
     [MemberData(nameof(SecondAssistantLines))]

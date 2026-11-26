@@ -15,6 +15,9 @@ internal static class ClaudeCodeLineMapper
     private const string UserLine = "user";
     private const string AssistantLine = "assistant";
 
+    // The model Claude Code writes on notices it makes itself (API errors, login and limit messages), not a real model.
+    private const string SyntheticModel = "<synthetic>";
+
     // Line types Claude Code 2.1.332 writes that carry nothing Tenet uses (fixture README, SPEC.md §3.2). They are
     // skipped quietly; any type not listed here or above is new and is skipped with a warning (FR-3).
     private static readonly FrozenSet<string> KnownUnusedLineTypes = FrozenSet.Create(
@@ -82,7 +85,7 @@ internal static class ClaudeCodeLineMapper
 
     /// <summary>
     /// An assistant line's events, and the model it names (SPEC.md §7.9 step 3) unless it is a sub-agent
-    /// (<c>isSidechain</c>) line, it names no model, or it is malformed.
+    /// (<c>isSidechain</c>) line, it names no model or <c>&lt;synthetic&gt;</c>, or it is malformed.
     /// </summary>
     private static MappedLine MapAssistantLine(JsonElement root)
     {
@@ -91,7 +94,8 @@ internal static class ClaudeCodeLineMapper
             || IsTrue(root, "isSidechain")
             || !JsonText.TryGetProperty(root, "message", out var message)
             || StringProperty(message, "model") is not { } model
-            || string.IsNullOrWhiteSpace(model))
+            || string.IsNullOrWhiteSpace(model)
+            || model == SyntheticModel)
         {
             return mapped;
         }
