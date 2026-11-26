@@ -52,6 +52,7 @@ These were proposed on branch `docs/v1-features` and approved by the owner when 
 
 | Date | Decision | By | Recorded in |
 |---|---|---|---|
+| 2026-11-26 | Correction to the RedactEachString rule (T1.8 re-review found a leak: secrets stored as a JSON name + value were missed): each value is also redacted together with its property name; RedactedJson field names must be fixed identifiers | Owner | SPEC §6 |
 | 2026-11-26 | `RedactedJson.RedactEachString`: tool-input JSON is redacted string by string after decoding (a YAML `password:` line inside a shell command would otherwise be missed, because JSON escapes its line break) | Owner | SPEC §6 |
 | 2026-11-26 | Model resolution skips transcript lines whose model is `<synthetic>` (Claude Code's own notices; found in real transcripts by the T1.12 review). The resolver is a first-match list of single-source steps (`IModelResolver` = one step), close to Chain of responsibility | Owner | SPEC §7.9 |
 | 2026-11-26 | T1.15 security review: Tenet's line goes right after the `#!` line of an existing hook script, never appended (appending switched off a failing hook in a reproduced attack); pre-commit line adds `|| exit $?`. R-SEC-15 wording covers the JSON marker (the exact command string); R-SEC-6 names `.gitignore` and the user config | Owner | SPEC §7.11; RULES R-SEC-6, R-SEC-15 |
