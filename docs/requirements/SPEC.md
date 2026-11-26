@@ -375,6 +375,7 @@ All defined in Core; implemented elsewhere; wired only in `Tenet.Cli` (R-ARCH-3)
 | `IRulePackStore` | Write and read rule packs (§5.8, §7.20) | Repository |
 | `IModelScorecard` | Compute the model scorecard (§7.21) | — |
 | `ICaptureBatchStore` | Save one ingest batch in a single short `BEGIN IMMEDIATE` transaction: the new events and AI edits of a session and its new `read_offset` (§7.1 steps 6–7), so a line is never stored twice; accepts only redacted records (owner decision 2026-11-25, T1.8) | Repository |
+| `RedactedJson` | Builds a JSON object only from `Redacted<string>` fields and returns it as `Redacted<string>` without a second redaction pass (owner decision 2026-11-26, T1.8) | Builder |
 | `IClaudeHome` | The Claude Code data folder: `CLAUDE_CONFIG_DIR`, else `~/.claude`; injected so tests use a fixture folder (R-TEST-4) | — |
 
 Expected failures return `Result<T>` with an `ErrorCode` (R-PAT-9). All async members take a `CancellationToken`.
@@ -387,10 +388,10 @@ Expected failures return `Result<T>` with an `ErrorCode` (R-PAT-9). All async me
 
 1. The hook adapter yields `session_id`, `transcript_path`, `cwd`.
 2. Find the repo root from `cwd`. If it has no `.tenet/`, exit 0 and do nothing.
-3. If the transcript file is missing, record that once in the log and continue with the rest of the hook (checks still run). If it is present but has no new complete lines yet, do nothing; the next hook call or `tenet sync` reads them.
+3. If the transcript file is missing, record that once per session in the log (the session remembers that it was noted; migration 002) and continue with the rest of the hook (checks still run). If it is present but has no new complete lines yet, do nothing; the next hook call or `tenet sync` reads them.
 4. Read the transcript from `sessions.read_offset` to the end. Only complete lines are consumed; a half-written last line waits for the next call. A stored offset beyond the end of the file means the transcript was replaced: reading restarts at 0 with a warning, and events already stored are not stored twice: the database keys each event and AI edit by (session, line_offset, seq) and skips a duplicate (ingest, T1.8).
 5. The parser maps each line to zero or more events. Unknown fields are ignored; an unknown event kind or a malformed line is skipped with a warning (R-ERR-2).
-6. Each event is redacted, then stored. Edit tool calls also produce an `ai_edits` row (file, model, before hash, after text).
+6. Each event is redacted field by field, then stored; the event payload JSON is assembled from the redacted fields by `RedactedJson` (Tenet.Core/Redaction) and is never redacted a second time, because a pattern could match across field borders and corrupt the JSON. An AI edit to a file outside the repository root is not stored as an AI edit; only a tool-call event without the file path is kept. `before_hash` is the SHA-256 of the redacted replaced text, so silent-correction matching (§7.2) hashes redacted text too. Edit tool calls also produce an `ai_edits` row (file, model, before hash, after text).
 7. `read_offset` is advanced in the same transaction as the inserts, so a line is never stored twice.
 
 Capture never depends on old transcript files: the AI tool may delete them (Claude Code deletes after 30 days by default).
