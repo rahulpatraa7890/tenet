@@ -17,9 +17,15 @@ internal sealed class LinkRefusingLogSink : ILogSink
     private readonly Lazy<bool> refused;
 
     public LinkRefusingLogSink(string repoRoot, ILogSink inner)
+        : this(repoRoot, inner, AnyLink)
+    {
+    }
+
+    // Tests pass a check that wraps AnyLink, to count how often it runs.
+    internal LinkRefusingLogSink(string repoRoot, ILogSink inner, Func<string, bool> anyLink)
     {
         this.inner = inner;
-        refused = new Lazy<bool>(() => AnyLink(repoRoot));
+        refused = new Lazy<bool>(() => anyLink(repoRoot));
     }
 
     public void Write(Redacted<string> line)
@@ -33,7 +39,7 @@ internal sealed class LinkRefusingLogSink : ILogSink
     public void Dispose() => inner.Dispose();
 
     // Any entry at all, not only names matching the log pattern, so no name or letter case slips past.
-    private static bool AnyLink(string repoRoot)
+    internal static bool AnyLink(string repoRoot)
     {
         var logs = new DirectoryInfo(LogFiles.LogsPath(repoRoot));
         return IsLink(new DirectoryInfo(Path.Combine(repoRoot, LogFiles.TenetFolder)))

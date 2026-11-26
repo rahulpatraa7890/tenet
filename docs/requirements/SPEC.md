@@ -298,6 +298,7 @@ A field with no data is written as `—`. A session is dropped from the file 7 d
 ### 5.7 Other
 
 - `.tenet/tenet.db` and `.tenet/logs/` are git-ignored. Schema: ARCHITECTURE.md §5.
+- A `.tenet/tenet.db` (or its `-wal`, `-shm`, `-journal` file) that git tracks or that is a link is refused: a repository could commit its own database. Every connection sets `trusted_schema=OFF`, so a trigger or view in a planted database cannot call functions (owner decision 2026-11-26, T1.13).
 - Database connection: `journal_mode=WAL`, `busy_timeout=5000`, `foreign_keys=ON`. Hook connections use `busy_timeout=250`. Microsoft.Data.Sqlite adds its own retry on top, and T1.4 measured about 1.5 s of waiting for one locked statement, so a hook runs ast-grep and every read outside any transaction, then writes in short transactions (capture inserts with the offset; violations), each started with `BEGIN IMMEDIATE` so the lock is taken before its first statement (R-PERF-5); it stays inside the 2 s limit of §3.3 and fails open with a warning when the database stays locked (§4.2). Every timestamp stored in the database is ISO 8601 text in UTC (the "O" format); rule files and packs use plain dates. Migrations are numbered SQL scripts embedded as resources, applied in order, tracked in `schema_version`.
 
 ### 5.8 Rule pack file (FR-25)
@@ -332,6 +333,7 @@ rules:
 - Every message is redacted (§8) before it reaches the file: Tenet's logger hands the sink only `Redacted<string>`.
 - Logging never breaks the caller: any failure while producing or writing a log line (including an exception whose text cannot be produced) is caught inside the logger and that line is dropped (RULES R-CODE-6 names this exception). Only the levels Information to Critical are written.
 - **Links are refused:** if `.tenet`, `.tenet/logs` or any `tenet-*.log` is a symbolic link, junction or other reparse point, Tenet writes no log and deletes no file (fail open), because a link in a repository could otherwise redirect writes and old-log deletion outside it (found in the T1.14 review).
+- **A crowded logs folder is refused:** Tenet keeps at most 7 log files, so a `.tenet/logs` with more than 32 entries is abnormal (a repository may commit thousands to slow every hook): Tenet writes no log. The link check uses the attributes returned by the folder listing, without opening each entry (owner decision 2026-11-26).
 - Line breaks (``, `
 `) in a message are escaped so text from a repository cannot forge log lines; the exception block keeps its line breaks.
 - The date in the file name is the local date (Serilog's rolling); the timestamps inside are UTC. A file may pass 1 MiB by the one line that reaches the limit.
@@ -395,6 +397,14 @@ Expected failures return `Result<T>` with an `ErrorCode` (R-PAT-9). All async me
 7. `read_offset` is advanced in the same transaction as the inserts, so a line is never stored twice.
 
 Capture never depends on old transcript files: the AI tool may delete them (Claude Code deletes after 30 days by default).
+
+Sessions and hooks (owner decisions 2026-11-26, T1.13):
+
+- `session-start` registers the session and reads its transcript; it runs no git command. Commits are recorded only by the `post-commit` hook and by `tenet sync`.
+- `stop` marks the session ended; Claude Code fires Stop after every turn, so any later hook call of that session marks it active again.
+- A repository with no commit yet has nothing to record: `post-commit` and `sync` succeed quietly (a hardened `IGitClient` check for HEAD).
+- A hook that stops early writes one line to stderr: `tenet: hook stopped: <reason>`.
+- `tenet sync` exit codes: 0 done; 1 the database stayed locked or a git call failed; 2 not set up (`.tenet/` missing), an invalid config, or a database newer than Tenet; 3 an internal failure. Output is plain text.
 
 Commits: post-commit (and `sync`) records `sha`, `patch_id` (from `git patch-id --stable`), time, author, message, files. A `patch_id` already present is not recorded again; the first commit recorded with it is kept. A merge or empty commit has no `patch_id` and is de-duplicated by `sha` only. Plain `tenet sync` walks back from HEAD, newest first, until the first commit whose `sha` is already stored, at most 500 commits (when the limit is reached the log says so); on an empty database it records HEAD only (older history is `--history`). The commits found are recorded oldest first, so an original commit wins over a cherry-picked or rebased copy, as the post-commit hook would have recorded them (owner decision 2026-11-26).
 
@@ -502,7 +512,7 @@ Rewritten at the end of every `post-tool-use` hook from stored state only, using
 - Git hooks: if `core.hooksPath`, husky, lefthook or the pre-commit framework is in use, add Tenet's call to that setup; otherwise write `.git/hooks/pre-commit` and `post-commit`. An existing hook script is kept and Tenet's call is inserted right after its `#!` line (at the top when it has none), never appended: a shell script exits with its last command's status, so an appended line could switch an existing failing hook off, and a script ending in `exit` or `exec` would never reach it. In `pre-commit` the line is `tenet hook git pre-commit || exit $? # tenet`, so a block from Tenet stops the commit and otherwise the original script runs and keeps its own status (owner decision 2026-11-26, T1.15 security review). Every Tenet line carries a `# tenet` marker so a second run, `doctor` and `uninstall` find it. Hook scripts are written with LF line endings.
 - Tool hooks: merged into the tool's existing hook config; existing entries are kept. Each entry is exactly `tenet hook <tool> <event>` with `timeout` set; nothing else is ever written as a command.
 - The AI tool may ask the developer to trust or review the new hooks (Claude Code workspace trust, Codex hook review). `init` ends by telling the developer this, and that a company policy such as managed-hooks-only can prevent the hooks from running.
-- `.gitignore` gains `.tenet/tenet.db*`, `.tenet/logs/`, `.tenet/installed.yml` and (unless `handoff.commit`) `.tenet/HANDOFF.md`.
+- `.gitignore` gains `.tenet/tenet.db*`, `.tenet/logs/`, `.tenet/installed.yml`, `.tenet/empty-attributes` and (unless `handoff.commit`) `.tenet/HANDOFF.md`.
 - `init` records what it created in `.tenet/installed.yml` (git-ignored; `version: 1`): yes/no flags for a fixed list only (`claude_settings_file`, `claude_folder`, `git_pre_commit`, `git_post_commit`, `husky_pre_commit`, `husky_post_commit`), never free paths. `tenet uninstall` treats the file as untrusted: it maps each flag to its fixed path, resolves and link-checks it, and deletes a file only when nothing but Tenet's own content is left in it, and a folder only when it is empty. The user config is never listed or deleted. A file created but not yet recorded is not deleted (owner decision 2026-11-26, T1.15-j).
 - If no user config exists, `init` creates one with `provider: none` and says how to set a provider.
 
@@ -528,7 +538,7 @@ A repository can come from anyone. Tenet treats everything in it as data.
 
 - **LLM settings** come only from the user config and environment (§5.1). Nothing in the repository can change the provider, endpoint, models or key source.
 - **Git calls.** Every call goes through `IGitClient`, the only builder of git command lines. A repository's own config, attributes, submodules and remotes are untrusted, so every call adds:
-  - `-c core.fsmonitor=false -c core.pager=cat`, `--no-lazy-fetch` (no fetch from a promisor remote, so no `core.sshCommand` and no network), `-c core.attributesFile=<an empty file Tenet owns>`, and `-c filter.<name>.clean= -c filter.<name>.process= -c filter.<name>.smudge=` for every filter driver named in the repository's config (listed first with `git config --get-regexp`, read as raw bytes), so no filter from `.gitattributes`, `.git/info/attributes` or `core.attributesFile` runs. An empty driver name (`[filter ""]`, chosen by `filter=`), a name outside `[A-Za-z0-9._-]`, a name longer than 128 characters, or more than 64 drivers in all, cannot be blanked safely, so the call is refused (fail closed: `GitFailed` with a clear message; a hook then fails open). A filter marked `required` makes a diff fail rather than run; that is expected;
+  - `-c core.fsmonitor=false -c core.pager=cat`, `--no-lazy-fetch` (no fetch from a promisor remote, so no `core.sshCommand` and no network), `-c core.attributesFile=.tenet/empty-attributes` (created empty by Tenet before use, refused if it is a link), and `-c filter.<name>.clean= -c filter.<name>.process= -c filter.<name>.smudge=` for every filter driver named in the repository's config (listed first with `git config --get-regexp`, read as raw bytes), so no filter from `.gitattributes`, `.git/info/attributes` or `core.attributesFile` runs. An empty driver name (`[filter ""]`, chosen by `filter=`), a name outside `[A-Za-z0-9._-]`, a name longer than 128 characters, or more than 64 drivers in all, cannot be blanked safely, so the call is refused (fail closed: `GitFailed` with a clear message; a hook then fails open). A filter marked `required` makes a diff fail rather than run; that is expected;
   - `--work-tree=<repository root>`, so `core.worktree` cannot point Tenet's diffs outside the repository;
   - on diff-producing commands, `--no-ext-diff --no-textconv`, `--attr-source=<empty tree>` (the SHA-1 or SHA-256 empty tree, by the repository's object format), and pinned output: `--no-color`, `a/` and `b/` prefixes, `-U3` where patch ids are computed, `--no-renames`, `--diff-algorithm=myers`;
   - on diffs, `--ignore-submodules=all`; on `log` and `show`, `--submodule=short`, `--no-show-signature` and `--encoding=UTF-8`.

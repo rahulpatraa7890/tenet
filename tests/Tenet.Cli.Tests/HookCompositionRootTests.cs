@@ -14,6 +14,8 @@ public sealed class HookCompositionRootTests
     private static readonly TimeSpan ProcessTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan BehaviourWorkBudget = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan BehaviourWatchdogLimit = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan SpecBudget = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan TimerMargin = TimeSpan.FromMilliseconds(500);
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -271,11 +273,18 @@ public sealed class HookCompositionRootTests
     // SPEC.md §3.3: the AI tool never closes stdin; Tenet still stops on its own and fails open. With exit 1 the work's
     // budget (1.8 s) ran out and its warning was written; on a loaded machine the main-thread watchdog (1.9 s) may end the
     // JIT build first, with exit 0 (its warning may or may not be written yet). Both are correct fail-open outcomes; exit 2 never is.
-    // This runs the JIT build, whose runtime start-up and JIT fall outside the program's own clock, so the wall-time bound
-    // here is loose (3 s). The strict under-2 s wall-time check belongs to the AOT timing test of T4.12 (R-PERF-1).
+    // This runs the JIT build, whose runtime start-up, JIT and exit fall outside the program's own clock and vary with the
+    // machine: a fresh build's first start (binaries loaded and scanned) took 3.5 s here. So the stuck call is compared
+    // with a quick hook call started just before and just after it, which pays the same start-up and exit: the stuck call
+    // may take at most the 2 s budget of SPEC.md §3.3, plus a margin for timers on a loaded machine, longer than the
+    // faster of them. A first, unmeasured quick call absorbs the cost of the first start. The strict under-2 s wall-time
+    // check belongs to the AOT timing test of T4.12 (R-PERF-1).
     [Fact(Timeout = TestTimeoutMs)]
     public async Task TenetExecutable_StdinNeverCloses_StopsOnItsOwn_FailingOpen()
     {
+        await TimeQuickHookCallAsync();
+        var quickBefore = await TimeQuickHookCallAsync();
+
         var clock = Stopwatch.StartNew();
         using var process = StartTenet(["hook", "claude-code", "stop"]);
         await process.StandardInput.WriteAsync("{\"session_id\":".AsMemory(), Token);
@@ -285,13 +294,19 @@ public sealed class HookCompositionRootTests
         clock.Stop();
         process.StandardInput.Close();
 
+        var quickAfter = await TimeQuickHookCallAsync();
+
         AssertFailOpenOutcome(process.ExitCode, await error, adapterExitCode: 1);
         if (process.ExitCode == 1)
         {
             Assert.Contains("did not finish within", await error, StringComparison.Ordinal);
         }
 
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"tenet hook took {clock.Elapsed.TotalMilliseconds:0} ms.");
+        var quick = quickBefore < quickAfter ? quickBefore : quickAfter;
+        var allowed = SpecBudget + TimerMargin;
+        Assert.True(
+            clock.Elapsed - quick < allowed,
+            $"tenet hook took {clock.Elapsed.TotalMilliseconds:0} ms; a quick hook call took {quick.TotalMilliseconds:0} ms.");
     }
 
     /// <summary>
@@ -329,6 +344,23 @@ public sealed class HookCompositionRootTests
         var exitCode = HookCompositionRoot.Run(args, BehaviourWorkBudget, BehaviourWatchdogLimit, () => stdin, stdout, stderr, Path.GetTempPath);
 
         return (exitCode, stdout.ToString(), stderr.ToString());
+    }
+
+    // A hook call that ends at once (git post-commit, stdin closed): the same start-up and exit as the stuck call, with
+    // almost no work in between.
+    private static async Task<TimeSpan> TimeQuickHookCallAsync()
+    {
+        var clock = Stopwatch.StartNew();
+        using var process = StartTenet(["hook", "git", "post-commit"]);
+        process.StandardInput.Close();
+        var output = process.StandardOutput.ReadToEndAsync(Token);
+        var error = process.StandardError.ReadToEndAsync(Token);
+        await process.WaitForExitAsync(Token);
+        clock.Stop();
+
+        Assert.Equal("", await output);
+        AssertFailOpenOutcome(process.ExitCode, await error, adapterExitCode: 0);
+        return clock.Elapsed;
     }
 
     private static Process StartTenet(IEnumerable<string> args)

@@ -57,7 +57,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [x] **T1.12** `IModelResolver` per SPEC.md §7.9 (model-switch, session-start, transcript, unknown).
 - [ ] **T1.13** Verbs: `tenet hook claude-code session-start|model-switch|post-tool-use|stop` (capture only), `tenet hook git post-commit`, `tenet sync`. Capture one real `PostModelSwitch` payload from an interactive `/model` switch and confirm SPEC.md §3.1 (deferred from T0.8).
 - [x] **T1.14** Logging to `.tenet/logs/` (rolling file); no secrets in logs (test).
-- [ ] **T1.15** `tenet init` per SPEC.md §7.11: husky, lefthook, pre-commit framework, `core.hooksPath` and existing-script cases; every hook entry has a timeout; LF hook scripts; trust notice (FR-16).
+- [x] **T1.15** `tenet init` per SPEC.md §7.11: husky, lefthook, pre-commit framework, `core.hooksPath` and existing-script cases; every hook entry has a timeout; LF hook scripts; trust notice (FR-16).
 - [ ] **T1.16** `IDiagnostic` set and `tenet doctor` per SPEC.md §7.14 (checks for parts not built yet are added in their own phases) (FR-20).
 - [ ] **T1.17** `tenet uninstall` per SPEC.md §7.15. *Done when:* hook configs and git hooks are byte-for-byte as before `init` (FR-20).
 
