@@ -75,7 +75,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [ ] **T2.6** Call C1 and `ChatCorrectionDetector` per SPEC.md §7.3, with the C1 pre-filter of §9.1 (FR-5).
 - [ ] **T2.7** Call C2 and `IClusterer`; cluster lifecycle transitions; independent size per SPEC.md §7.4 (FR-6).
 - [ ] **T2.8** `tenet learn` (find + cluster only) and `--detach`, ending with the cost line of SPEC.md §9.1; Stop and post-commit hooks start it when `learning.auto` is on.
-- [ ] **T2.9** `IHistoryImporter` and `tenet sync --history` per SPEC.md §7.18: the existing Claude Code transcripts of the repository (fixture home folder in tests) and the commits of the last `learning.history_days` days; a second run stores nothing new. Adds `IClaudeHome` (fixture folder in tests), the repo config key `learning.history_days`; history edits are stored with `ai_edits.source = history` (FR-23).
+- [ ] **T2.9** `IHistoryImporter` and `tenet sync --history` per SPEC.md §7.18: the existing Claude Code transcripts of the repository (fixture home folder in tests) and the commits of the last `learning.history_days` days; a second run stores nothing new. Uses `IClaudeHome` (added in T1.13; fixture folder in tests), the repo config key `learning.history_days`; history edits are stored with `ai_edits.source = history` (FR-23).
 
 **Gate 2:** acceptance rows FR-4, FR-5, FR-6 pass, and the history-import part of FR-23. **Dogfood starts here:** install the build on the two test projects and leave it running.
 
