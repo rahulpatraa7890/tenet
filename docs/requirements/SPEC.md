@@ -513,7 +513,7 @@ Rewritten at the end of every `post-tool-use` hook from stored state only, using
 - Tool hooks: merged into the tool's existing hook config; existing entries are kept. Each entry is exactly `tenet hook <tool> <event>` with `timeout` set; nothing else is ever written as a command.
 - The AI tool may ask the developer to trust or review the new hooks (Claude Code workspace trust, Codex hook review). `init` ends by telling the developer this, and that a company policy such as managed-hooks-only can prevent the hooks from running.
 - `.gitignore` gains `.tenet/tenet.db*`, `.tenet/logs/`, `.tenet/installed.yml` and (unless `handoff.commit`) `.tenet/HANDOFF.md`.
-- `init` records what it created in `.tenet/installed.yml` (git-ignored; `version: 1`): yes/no flags for a fixed list only (`claude_settings_file`, `claude_folder`, `git_pre_commit`, `git_post_commit`, `husky_pre_commit`, `husky_post_commit`), never free paths. `tenet uninstall` treats the file as untrusted: it maps each flag to its fixed path, resolves and link-checks it, and deletes a file only when nothing but Tenet's own content is left in it, and a folder only when it is empty. The user config is never listed or deleted. A file created but not yet recorded is not deleted (owner decision 2026-11-26, T1.15-j).
+- `init` records what it created in `.tenet/installed.yml` (git-ignored; `version: 1`): yes/no flags for a fixed list only (`claude_settings_file`, `claude_folder`, `git_pre_commit`, `git_post_commit`, `husky_pre_commit`, `husky_post_commit`, and for `.claude/settings.json` whether init created the `hooks` object and each event list: `claude_hooks_object`, `claude_session_start_list`, `claude_post_model_switch_list`, `claude_post_tool_use_list`, `claude_stop_list`), never free paths. `tenet uninstall` treats the file as untrusted: it maps each flag to its fixed path, resolves and link-checks it, and deletes a file only when nothing but Tenet's own content is left in it, and a folder only when it is empty. The user config is never listed or deleted. A file created but not yet recorded is not deleted (owner decision 2026-11-26, T1.15-j).
 - If no user config exists, `init` creates one with `provider: none` and says how to set a provider.
 
 ### 7.12 Rule health and demotion (FR-17)
@@ -574,7 +574,7 @@ Uninstall rules (owner decisions 2026-11-26, T1.17 security review):
 - It cleans every hook setup that holds Tenet's exact line or entry (`.git/hooks`, husky, lefthook, the pre-commit framework, a `core.hooksPath` folder), not only the one in use now.
 - In a `core.hooksPath` folder it never deletes a file: it removes Tenet's line and keeps the file, with a note. Each `installed.yml` flag maps to exactly one fixed path.
 - `installed.yml` is refused when git tracks it, or when `.tenet` is a submodule or nested repository (a gitlink in the index or a `.tenet/.git`). Lines and entries are still removed; no file is deleted.
-- When several removal plans give back the current file, the one that removes least is used.
+- In `.claude/settings.json`, the `hooks` object or an event list is removed only when its `installed.yml` flag says init created it (and it is empty after Tenet's entries are removed); otherwise it is kept, so an empty one the developer had before init comes back byte for byte.
 - `--purge` deletes only Tenet's own files: `.tenet/tenet.db*`, `tenet-*.log` in `.tenet/logs/`, never through a link.
 - The `.gitignore` entries, the `CLAUDE.md` include line and `installed.yml` are kept; `AGENTS.md` is never deleted.
 
