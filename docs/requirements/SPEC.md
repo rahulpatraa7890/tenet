@@ -64,7 +64,7 @@ Output formats: `text` is for people; `json` is a stable, source-generated schem
 
 | Command | Called by | Does |
 |---|---|---|
-| `tenet hook claude-code session-start` | Claude Code SessionStart | Registers the session and its model when the payload has one; reads its transcript; runs no git (§7.1) |
+| `tenet hook claude-code session-start` | Claude Code SessionStart | Registers the session and its model when the payload has one; reads its transcript; records no commits (§7.1) |
 | `tenet hook claude-code model-switch` | Claude Code PostModelSwitch (documented, payload `from_model`, `to_model`; a headless run cannot switch model, so the live payload is captured in T1.13 from an interactive `/model` switch) | Updates the session's current model |
 | `tenet hook claude-code pre-tool-use` | Claude Code PreToolUse, matcher `Bash\|Edit\|Write` | For `Bash`: bypass guard (§7.16), denies a `git commit` or `git push` that skips hooks. For an edit: pre-edit warnings (§7.22), a note on the rules for that file through `additionalContext`; never returns a permission decision for an edit |
 | `tenet hook claude-code post-tool-use` | Claude Code PostToolUse, matcher `Edit\|Write` | Ingests new transcript lines; runs checks on the edited file, changed lines only; updates the handoff |
@@ -400,7 +400,7 @@ Capture never depends on old transcript files: the AI tool may delete them (Clau
 
 Sessions and hooks (owner decisions 2026-11-26, T1.13):
 
-- `session-start` registers the session and reads its transcript; it runs no git command. Commits are recorded only by the `post-commit` hook and by `tenet sync`.
+- `session-start` registers the session and reads its transcript; it records no commits, and its only git calls are the tracked-database checks of §5.7. Commits are recorded only by the `post-commit` hook and by `tenet sync`.
 - `stop` marks the session ended; Claude Code fires Stop after every turn, so any later hook call of that session marks it active again.
 - A repository with no commit yet has nothing to record: `post-commit` and `sync` succeed quietly (a hardened `IGitClient` check for HEAD).
 - A hook that stops early writes one line to stderr: `tenet: hook stopped: <reason>`.
