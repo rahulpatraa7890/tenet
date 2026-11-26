@@ -375,7 +375,7 @@ All defined in Core; implemented elsewhere; wired only in `Tenet.Cli` (R-ARCH-3)
 | `IRulePackStore` | Write and read rule packs (§5.8, §7.20) | Repository |
 | `IModelScorecard` | Compute the model scorecard (§7.21) | — |
 | `ICaptureBatchStore` | Save one ingest batch in a single short `BEGIN IMMEDIATE` transaction: the new events and AI edits of a session and its new `read_offset` (§7.1 steps 6–7), so a line is never stored twice; accepts only redacted records (owner decision 2026-11-25, T1.8) | Repository |
-| `RedactedJson` | Builds a JSON object only from `Redacted<string>` fields and returns it as `Redacted<string>` without a second redaction pass (owner decision 2026-11-26, T1.8) | Builder |
+| `RedactedJson` | Builds a JSON object only from `Redacted<string>` fields and returns it as `Redacted<string>` without a second redaction pass (owner decision 2026-11-26, T1.8). `RedactEachString` redacts a tool's input JSON after decoding it: each property name is redacted, and each string value is redacted both on its own (so a secret on its own line inside a command is caught although JSON escapes its line breaks) and together with its property name (so `{"api_key": "…"}` or an `env` entry `DB_PASSWORD` is caught); when the combined check finds a secret, the whole value is replaced by its marker. Numbers, booleans and null are copied. Text that is not JSON is redacted as a whole. Field names passed to `RedactedJson` must be fixed identifiers (`^[a-z][a-z_]{0,31}$`), never data | Builder |
 | `IClaudeHome` | The Claude Code data folder: `CLAUDE_CONFIG_DIR`, else `~/.claude`; injected so tests use a fixture folder (R-TEST-4) | — |
 
 Expected failures return `Result<T>` with an `ErrorCode` (R-PAT-9). All async members take a `CancellationToken`.
@@ -479,7 +479,7 @@ Claude Code does not send the model with each edit. Every hook is its own proces
 
 1. in a `model-switch` hook call, the model named in its payload;
 2. in a `session-start` hook call, the payload's `model` field when present (it was absent in the T0.8 capture, and a resume with a new model sends no model at all);
-3. in any call, the newest model named on a main-thread AI line ingested in this call: `message.model` on `type: "assistant"` lines (confirmed in T0.8). Sub-agent (`isSidechain: true`) lines and lines without a model are skipped. This overrides the stored model, so a resume or a `/model` switch shows up at the next assistant line;
+3. in any call, the newest model named on a main-thread AI line ingested in this call: `message.model` on `type: "assistant"` lines (confirmed in T0.8). Sub-agent (`isSidechain: true`) lines, lines without a model, and lines whose model is `<synthetic>` (notices Claude Code writes itself: API errors, login and limit messages) are skipped. This overrides the stored model, so a resume or a `/model` switch shows up at the next assistant line;
 4. otherwise the model already stored on the session;
 5. otherwise `unknown`.
 
@@ -502,7 +502,8 @@ Rewritten at the end of every `post-tool-use` hook from stored state only, using
 - Git hooks: if `core.hooksPath`, husky, lefthook or the pre-commit framework is in use, add Tenet's call to that setup; otherwise write `.git/hooks/pre-commit` and `post-commit`. An existing hook script is kept and Tenet's call is inserted right after its `#!` line (at the top when it has none), never appended: a shell script exits with its last command's status, so an appended line could switch an existing failing hook off, and a script ending in `exit` or `exec` would never reach it. In `pre-commit` the line is `tenet hook git pre-commit || exit $? # tenet`, so a block from Tenet stops the commit and otherwise the original script runs and keeps its own status (owner decision 2026-11-26, T1.15 security review). Every Tenet line carries a `# tenet` marker so a second run, `doctor` and `uninstall` find it. Hook scripts are written with LF line endings.
 - Tool hooks: merged into the tool's existing hook config; existing entries are kept. Each entry is exactly `tenet hook <tool> <event>` with `timeout` set; nothing else is ever written as a command.
 - The AI tool may ask the developer to trust or review the new hooks (Claude Code workspace trust, Codex hook review). `init` ends by telling the developer this, and that a company policy such as managed-hooks-only can prevent the hooks from running.
-- `.gitignore` gains `.tenet/tenet.db*`, `.tenet/logs/` and (unless `handoff.commit`) `.tenet/HANDOFF.md`.
+- `.gitignore` gains `.tenet/tenet.db*`, `.tenet/logs/`, `.tenet/installed.yml` and (unless `handoff.commit`) `.tenet/HANDOFF.md`.
+- `init` records what it created in `.tenet/installed.yml` (git-ignored; `version: 1`): yes/no flags for a fixed list only (`claude_settings_file`, `claude_folder`, `git_pre_commit`, `git_post_commit`, `husky_pre_commit`, `husky_post_commit`), never free paths. `tenet uninstall` treats the file as untrusted: it maps each flag to its fixed path, resolves and link-checks it, and deletes a file only when nothing but Tenet's own content is left in it, and a folder only when it is empty. The user config is never listed or deleted. A file created but not yet recorded is not deleted (owner decision 2026-11-26, T1.15-j).
 - If no user config exists, `init` creates one with `provider: none` and says how to set a provider.
 
 ### 7.12 Rule health and demotion (FR-17)
