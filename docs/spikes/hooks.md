@@ -9,6 +9,23 @@ which a headless run cannot trigger (a resumed session with another model fired 
 `source: "resume"` and no `model`); its live capture moved to T1.13. Cursor is documentation-only because Cursor is
 not installed on the dev machine; its live capture moved to T4.8, before release.
 
+**Update 2026-11-26 (T1.13): `PostModelSwitch` confirmed live.** The owner ran an interactive session in a throw-away
+project whose `.claude/settings.json` saved every hook payload, and switched model once with `/model` (the picker).
+Redacted samples (user name `user`, ids replaced by fixed placeholder UUIDs): `PreModelSwitch.json`,
+`PostModelSwitch.json`, `SessionStart-with-model.json`, `Stop-after-model-switch.json`, `Stop-after-model-switch-2.json`
+in `docs/spikes/payloads/claude-code/`.
+
+- `/model` fires `PreModelSwitch`, then `PostModelSwitch`, with the same fields: the common ones (`session_id`,
+  `transcript_path`, a fully qualified `cwd`, `hook_event_name`, `prompt_id`, `scratchpad_dir`), `from_model`
+  (`claude-sonnet-5-5`), `to_model` (the full id, `claude-fable-5-2`), `requested_model` (what was typed, `fable`),
+  `source: "picker"`, and cost fields (`context_tokens`, `prompt_cache_warm`, `cache_ttl`, `estimated_cache_write_usd`,
+  `pricing`). Tenet reads only `to_model` (SPEC.md §7.9 step 1) and ignores the rest.
+- `SessionStart` with `source: "startup"` carried `model: "claude-sonnet-5-5"` this time (absent in the T0.8 capture), so
+  SPEC.md §7.9 step 2 applies when it is present.
+- `Stop` carried the T0.8 fields plus `permission_mode`, `effort`, `scratchpad_dir`, `prompt_id`; all are ignored.
+- The transcript's assistant lines named `claude-sonnet-5-5` twice and then `claude-fable-5-2` after the switch, so
+  SPEC.md §7.9 step 3 also sees the new model at the next assistant line.
+
 ## How the Claude Code capture was made
 
 A throw-away project with a `.claude/settings.json` that registers one command hook per event (SessionStart,
@@ -28,8 +45,8 @@ and reported what it saw.
 | Payload field names | common: `session_id`, `transcript_path`, `cwd`, `hook_event_name`, `prompt_id`, `permission_mode`, `effort`; tool events: `tool_name`, `tool_input`, `tool_use_id`; PostToolUse: `tool_response` | identical; PostToolUse also `duration_ms` |
 | `tool_input.file_path` | absolute | absolute, Windows backslashes |
 | `timeout` of a hook entry | seconds; command default 600 (30 for model-switch events) | `"timeout": 2` accepted, all hooks ran |
-| Model in SessionStart | optional `model` field | **absent** (only `source: "startup"`) |
-| Model-switch event | `PreModelSwitch` / `PostModelSwitch`, payload `from_model`, `to_model` | not captured (a headless run cannot switch model) |
+| Model in SessionStart | optional `model` field | **absent** (only `source: "startup"`); **present** (`model: "claude-sonnet-5-5"`) in the 2026-11-26 capture |
+| Model-switch event | `PreModelSwitch` / `PostModelSwitch`, payload `from_model`, `to_model` | not captured headless; **confirmed 2026-11-26** with an interactive `/model` switch (see below) |
 | Model in transcript | — | `message.model` on `type: "assistant"` lines (`claude-haiku-5-5`) |
 | PreToolUse deny | `hookSpecificOutput.permissionDecision: "deny"` + `permissionDecisionReason` | worked; the model quoted the reason and did not retry or work around it |
 | PostToolUse feedback | exit 2 shows stderr to the model; exit 0 never does | the model received the whole message (labelled "PostToolUse:Write hook blocking error from command: …") |
