@@ -77,6 +77,69 @@ public sealed class RedactedJsonTests
         using var document = JsonDocument.Parse(redacted.Value);
     }
 
+    // Re-review of T1.8 (B2): a secret written as a JSON name and value is a secret only with its name, so each value is
+    // also redacted together with its name, and when that finds a secret the whole value becomes the marker.
+    [Theory]
+    [InlineData("""{"api_key":"Zq8xVb2nKp4abcd"}""", """{"api_key":"[REDACTED:assignment]"}""")]
+    [InlineData("""{"password":"Zq8xVb2nKp4abcd","user":"ann"}""", """{"password":"[REDACTED:assignment]","user":"ann"}""")]
+    [InlineData("""{"password":"correcthorse"}""", """{"password":"[REDACTED:assignment]"}""")]
+    [InlineData("""{"env":{"DB_PASSWORD":"Zq8xVb2nKp4abcd","PORT":"8080"}}""", """{"env":{"DB_PASSWORD":"[REDACTED:assignment]","PORT":"8080"}}""")]
+    [InlineData("""{"env":{"SERVICE_CREDENTIALS":"Zq8xVb2nKp4abcd"}}""", """{"env":{"SERVICE_CREDENTIALS":"[REDACTED:assignment]"}}""")]
+    [InlineData("""{"items":[{"name":"a","token":"Zq8xVb2nKp4abcd"}]}""", """{"items":[{"name":"a","token":"[REDACTED:assignment]"}]}""")]
+    [InlineData("""{"passwords":["Zq8xVb2nKp4abcd",["Zq8xVb2nKp4efgh"]],"n":1}""", """{"passwords":["[REDACTED:assignment]",["[REDACTED:assignment]"]],"n":1}""")]
+    [InlineData("""{"env":{"SIGNING_SALT":"Zq8xVb2nKp4abcd"}}""", """{"env":{"SIGNING_SALT":"[REDACTED:env-value]"}}""")]
+    [InlineData("""{"list":[{"token":"Zq8xVb2nKp4abcd"},"plainword"]}""", """{"list":[{"token":"[REDACTED:assignment]"},"plainword"]}""")]
+    public void FR15_RedactEachString_RedactsAValueThatIsASecretByItsName(string inputJson, string expected)
+    {
+        var redacted = RedactedJson.RedactEachString(redactor, inputJson);
+
+        Assert.Equal(expected, redacted.Value);
+    }
+
+    [Theory]
+    [InlineData("""{"command":"npm test","description":"Run the tests"}""")]
+    [InlineData("""{"file_path":"C:/repo/src/a.ts","old_string":"var a;","new_string":"let a;"}""")]
+    [InlineData("""{"pattern":"password","path":"src"}""")]
+    [InlineData("""{"args":["--verbose","ls"],"token_count":{"value":"many"},"after":"done"}""")]
+    public void RedactEachString_KeepsANormalValueUnderANormalNameReadable(string inputJson)
+    {
+        Assert.Equal(inputJson, RedactedJson.RedactEachString(redactor, inputJson).Value);
+    }
+
+    // Only the part a secret was found in by its own is replaced; the rest of a command stays readable.
+    [Fact]
+    public void RedactEachString_ASecretFoundInTheValueAlone_ReplacesOnlyThatSecret()
+    {
+        var key = "sk-" + "ant-api03-" + new string('Q', 40);
+
+        var redacted = RedactedJson.RedactEachString(redactor, "{\"command\":\"curl -H 'x: " + key + "' https://x.invalid\"}");
+
+        Assert.Equal("""{"command":"curl -H 'x: [REDACTED:anthropic-key]' https://x.invalid"}""", redacted.Value);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Text")]
+    [InlineData("1text")]
+    [InlineData("file-path")]
+    [InlineData("a b")]
+    [InlineData("\"x\"")]
+    [InlineData("abcdefghijklmnopqrstuvwxyzabcdefg")]
+    public void Add_ANameThatIsNotAFixedIdentifier_IsABug(string name)
+    {
+        Assert.ThrowsAny<ArgumentException>(() => new RedactedJson().Add(name, redactor.Redact("x")));
+    }
+
+    [Theory]
+    [InlineData("a")]
+    [InlineData("replaced")]
+    [InlineData("before_hash")]
+    [InlineData("abcdefghijklmnopqrstuvwxyzabcdef")]
+    public void Add_AFixedIdentifier_IsAccepted(string name)
+    {
+        Assert.Equal($"{{\"{name}\":\"x\"}}", new RedactedJson().Add(name, redactor.Redact("x")).Build().Value);
+    }
+
     [Fact]
     public void RedactEachString_KeepsTheShapeAndEveryNonStringValue()
     {
