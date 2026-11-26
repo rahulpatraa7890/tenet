@@ -75,14 +75,8 @@ internal sealed class RepositoryGraph : IDisposable
             return Result<RepositoryGraph>.Failure(database.Error);
         }
 
-        var attributes = TenetFolder.EnsureEmptyAttributesFile(repoRoot);
-        if (!attributes.IsSuccess)
-        {
-            return Result<RepositoryGraph>.Failure(attributes.Error);
-        }
-
         // SPEC.md §5.7: a database a repository committed is refused before any connection opens it.
-        var git = new GitClient(new TimeoutProcessRunner(new SystemProcessRunner(), gitTimeout), repoRoot, attributes.Value);
+        var git = new GitClient(new TimeoutProcessRunner(new SystemProcessRunner(), gitTimeout), repoRoot);
         var tracked = await AnyDatabaseFileTrackedAsync(git, repoRoot, cancellationToken).ConfigureAwait(false);
         if (!tracked.IsSuccess || tracked.Value)
         {

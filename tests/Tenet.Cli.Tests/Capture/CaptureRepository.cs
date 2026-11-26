@@ -17,6 +17,9 @@ internal sealed class CaptureRepository : IDisposable
 {
     public const string SessionId = "8506cba0-dc2b-4887-9581-6f49ac931a35";
 
+    // How often a hook call that stopped early is made again (see Hook).
+    private const int Attempts = 5;
+
     private static readonly TimeSpan WorkBudget = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan WatchdogLimit = TimeSpan.FromSeconds(30);
 
@@ -98,8 +101,29 @@ internal sealed class CaptureRepository : IDisposable
         return Encoding.UTF8.GetBytes(payload.ToJsonString());
     }
 
-    /// <summary>Runs <c>tenet hook &lt;tool&gt; &lt;event&gt;</c> in process with <paramref name="payload"/> on stdin.</summary>
-    public (int ExitCode, string Stdout, string Stderr) Hook(string tool, string hookEvent, byte[] payload, string? workingDirectory = null)
+    /// <summary>
+    /// Runs <c>tenet hook &lt;tool&gt; &lt;event&gt;</c> in process with <paramref name="payload"/> on stdin. A hook runs git
+    /// within its 2 s budget, so on a slow or loaded machine it may stop early and fail open (SPEC.md §3.3, §4.2); in use
+    /// the next hook call or <c>tenet sync</c> then catches up, and every capture step is idempotent. These tests check
+    /// what capture stores, not timing, so a call that stopped early (budget or lock) is repeated, as the next call would
+    /// be, up to <see cref="Attempts"/> times. Tests of those outcomes pass <paramref name="repeatWhenStopped"/> false.
+    /// </summary>
+    public (int ExitCode, string Stdout, string Stderr) Hook(
+        string tool, string hookEvent, byte[] payload, string? workingDirectory = null, bool repeatWhenStopped = true)
+    {
+        var result = HookOnce(tool, hookEvent, payload, workingDirectory);
+        for (var attempt = 1; repeatWhenStopped && attempt < Attempts && StoppedEarly(result.Stderr); attempt++)
+        {
+            result = HookOnce(tool, hookEvent, payload, workingDirectory);
+        }
+
+        return result;
+    }
+
+    private static bool StoppedEarly(string stderr) =>
+        stderr.Contains("did not finish within", StringComparison.Ordinal) || stderr.Contains("locked", StringComparison.Ordinal);
+
+    private (int ExitCode, string Stdout, string Stderr) HookOnce(string tool, string hookEvent, byte[] payload, string? workingDirectory)
     {
         using var stdin = new MemoryStream(payload);
         using var stdout = new StringWriter();

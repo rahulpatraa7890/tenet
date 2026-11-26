@@ -44,7 +44,7 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   else the one stored, else `unknown`. `checks.timeout_ms` lowers the hook budget. A locked database, an invalid
   `.tenet/config.yml`, a link at `.tenet/` or the database, or a database file that git tracks fails the hook open
   with one line `tenet: hook stopped: <reason>`. Every database connection runs with `trusted_schema=OFF`. Git calls
-  use an empty attributes file Tenet keeps at `.tenet/empty-attributes`, which `tenet init` now adds to `.gitignore`.
+  use `core.attributesFile=/dev/null`, so no attributes file from the user or the repository names a filter.
 - A `.tenet/logs` folder with more than 32 entries, or with a link in it, gets no log.
 - `tenet sync` reads the unread transcript lines of every recorded session and the commits made since the last one
   recorded (at most 500, newest back to the first recorded one; only HEAD when none is recorded yet; nothing in a

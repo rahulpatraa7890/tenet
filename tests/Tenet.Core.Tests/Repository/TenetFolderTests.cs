@@ -6,7 +6,7 @@ namespace Tenet.Core.Tests.Repository;
 
 // SPEC.md §7.1 step 2: the repository root is found from the hook's cwd, and a repository without .tenet/ is left alone.
 // R-SEC-6: Tenet writes inside .tenet/ only and never through a link; a repository is untrusted, so a link it commits at
-// .tenet, the database or the empty attributes file must not redirect a write outside it (R-TEST-11).
+// .tenet or the database must not redirect a write outside it (R-TEST-11).
 public sealed class TenetFolderTests : IDisposable
 {
     private readonly string temp = Directory.CreateDirectory(
@@ -106,63 +106,12 @@ public sealed class TenetFolderTests : IDisposable
         Assert.Equal(ErrorCode.ConfigInvalid, TenetFolder.DatabasePath(Repo).Error.Code);
     }
 
-    // SPEC.md §7.13: core.attributesFile names an empty file Tenet owns, so no global or repository attributes apply.
-    [Fact]
-    public void RSec10_EmptyAttributesFile_IsCreatedEmptyInsideDotTenet()
-    {
-        MakeRepo(Repo, withTenet: true);
-
-        var file = TenetFolder.EnsureEmptyAttributesFile(Repo);
-
-        Assert.Equal(Path.Combine(Repo, ".tenet", "empty-attributes"), file.Value);
-        Assert.Equal(0, new FileInfo(file.Value).Length);
-    }
-
-    // tenet init runs git before it creates .tenet/, so the folder is created when missing.
-    [Fact]
-    public void RSec10_EmptyAttributesFile_CreatesDotTenetWhenMissing()
-    {
-        MakeRepo(Repo, withTenet: false);
-
-        var file = TenetFolder.EnsureEmptyAttributesFile(Repo);
-
-        Assert.Equal(0, new FileInfo(file.Value).Length);
-    }
-
     [Fact]
     public void DatabaseFiles_AreTheDatabaseAndItsJournals_RepositoryRelative()
     {
         Assert.Equal(
             [".tenet/tenet.db", ".tenet/tenet.db-wal", ".tenet/tenet.db-shm", ".tenet/tenet.db-journal"],
             TenetFolder.DatabaseFiles);
-    }
-
-    // A repository can commit that file with a filter in it; Tenet empties it before git reads it.
-    [Fact]
-    public void RSec10_EmptyAttributesFile_WithContentFromTheRepository_IsEmptied()
-    {
-        MakeRepo(Repo, withTenet: true);
-        var path = Path.Combine(Repo, ".tenet", "empty-attributes");
-        File.WriteAllText(path, "* filter=evil\n");
-
-        var file = TenetFolder.EnsureEmptyAttributesFile(Repo);
-
-        Assert.Equal(0, new FileInfo(file.Value).Length);
-    }
-
-    [Fact]
-    public void RSec6_EmptyAttributesFile_ThatIsALink_IsRefused_AndNothingIsWrittenOutside()
-    {
-        MakeRepo(Repo, withTenet: true);
-        var outside = Path.Combine(temp, "outside-attributes");
-        File.WriteAllText(outside, "keep me");
-        CreateFileLinkOrSkip(Path.Combine(Repo, ".tenet", "empty-attributes"), outside);
-
-        var file = TenetFolder.EnsureEmptyAttributesFile(Repo);
-
-        Assert.False(file.IsSuccess);
-        Assert.Equal(ErrorCode.GitFailed, file.Error.Code);
-        Assert.Equal("keep me", File.ReadAllText(outside));
     }
 
     private static void MakeRepo(string root, bool withTenet)

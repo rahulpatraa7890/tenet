@@ -315,7 +315,7 @@ public sealed class HookCaptureTests : IDisposable
     {
         using var hurried = CaptureRepository.Create(config: "version: 1\nchecks:\n  timeout_ms: 100\n");
 
-        var (exitCode, _, stderr) = hurried.Hook("claude-code", "post-tool-use", hurried.Payload("PostToolUse"));
+        var (exitCode, _, stderr) = hurried.Hook("claude-code", "post-tool-use", hurried.Payload("PostToolUse"), repeatWhenStopped: false);
 
         Assert.Equal(1, exitCode);
         Assert.Contains("checks.timeout_ms (100 ms)", stderr, StringComparison.Ordinal);
@@ -332,12 +332,12 @@ public sealed class HookCaptureTests : IDisposable
         await using (var holder = await repository.Connections.OpenAsync(Token))
         await using (holder.BeginTransaction(deferred: false))
         {
-            result = repository.Hook("claude-code", "post-tool-use", repository.Payload("PostToolUse"));
+            result = repository.Hook("claude-code", "post-tool-use", repository.Payload("PostToolUse"), repeatWhenStopped: false);
         }
 
         // SQLite waits about 1.5 s for the lock (SPEC.md §5.7); with the tracked-database git check before it, a slow or
         // loaded machine may reach the hook budget first. Either way the hook fails open and stores nothing.
-        Assert.Equal(1, result.ExitCode);
+        Assert.True(result.ExitCode == 1, $"exit {result.ExitCode}, stderr: {result.Stderr}");
         Assert.StartsWith("tenet: hook stopped: ", result.Stderr, StringComparison.Ordinal);
         Assert.True(
             result.Stderr.Contains("locked", StringComparison.Ordinal) || result.Stderr.Contains("did not finish within", StringComparison.Ordinal),
@@ -345,13 +345,13 @@ public sealed class HookCaptureTests : IDisposable
         Assert.Equal(0L, await repository.ScalarAsync("SELECT COUNT(*) FROM events;"));
     }
 
-    // R-SEC-6, SPEC.md §7.13: git calls use an empty attributes file Tenet owns inside .tenet/.
+    // SPEC.md §7.13 (owner decision 2026-11-26): git calls use core.attributesFile=/dev/null; no attributes file is created.
     [Fact]
-    public void PostCommit_CreatesTheEmptyAttributesFile()
+    public void PostCommit_CreatesNoAttributesFile()
     {
         repository.Hook("git", "post-commit", []);
 
-        Assert.Equal(0, new FileInfo(Path.Combine(repository.Root, ".tenet", "empty-attributes")).Length);
+        Assert.False(File.Exists(Path.Combine(repository.Root, ".tenet", "empty-attributes")));
     }
 
     private static string JsonOf(string value) =>

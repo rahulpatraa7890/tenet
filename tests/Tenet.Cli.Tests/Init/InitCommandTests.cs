@@ -28,26 +28,16 @@ public sealed class InitCommandTests : IAsyncLifetime
         Assert.False(Directory.Exists(Path.Combine(subfolder, ".tenet")));
     }
 
-    // SPEC.md §7.13 (owner decision 2026-11-26, T1.13): git calls use .tenet/empty-attributes, which Tenet keeps empty.
+    // SPEC.md §7.13 (owner decision 2026-11-26): git calls use core.attributesFile=/dev/null, so init creates no
+    // attributes file and adds none to .gitignore.
     [Fact]
-    public void FR19_Init_UsesTheEmptyAttributesFileInsideDotTenet()
+    public void FR19_Init_CreatesNoAttributesFile()
     {
         var (exitCode, output, error) = Run(["init"], repository.Root);
 
         Assert.True(exitCode == 0, output + error);
-        Assert.Equal(0, new FileInfo(repository.PathOf(Path.Combine(".tenet", "empty-attributes"))).Length);
-    }
-
-    // A repository that committed content into that file cannot name a filter through it: init empties it first.
-    [Fact]
-    public void FR19_Init_EmptiesACommittedAttributesFile()
-    {
-        Directory.CreateDirectory(repository.PathOf(".tenet"));
-        File.WriteAllText(repository.PathOf(Path.Combine(".tenet", "empty-attributes")), "* filter=evil\n");
-
-        Run(["init"], repository.Root);
-
-        Assert.Equal(0, new FileInfo(repository.PathOf(Path.Combine(".tenet", "empty-attributes"))).Length);
+        Assert.False(repository.Exists(".tenet/empty-attributes"));
+        Assert.DoesNotContain("attributes", repository.Read(".gitignore"), StringComparison.Ordinal);
     }
 
     [Fact]

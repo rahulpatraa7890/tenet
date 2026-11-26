@@ -7,8 +7,8 @@ namespace Tenet.Core.Git;
 /// <summary>
 /// <see cref="IGitClient"/> over the git CLI (R-PAT-2, Adapter). Each operation first lists the repository's filter
 /// drivers and object format with a hardened <c>git config</c>, then runs its commands with every flag of SPEC.md
-/// §7.13. The runner it is given carries the time limit (R-PERF-4); the repository root and the empty attributes file
-/// come from Tenet, never from repository content.
+/// §7.13. The runner it is given carries the time limit (R-PERF-4); the repository root comes from Tenet, never from
+/// repository content.
 /// </summary>
 public sealed class GitClient : IGitClient
 {
@@ -24,20 +24,17 @@ public sealed class GitClient : IGitClient
 
     private readonly IProcessRunner runner;
     private readonly string repositoryRoot;
-    private readonly string emptyAttributesFile;
 
     /// <summary>
-    /// Runs git in <paramref name="repositoryRoot"/> through <paramref name="runner"/>. <paramref name="emptyAttributesFile"/>
-    /// is an empty file Tenet owns, used as <c>core.attributesFile</c> so the user's global attributes name no filter.
+    /// Runs git in <paramref name="repositoryRoot"/> through <paramref name="runner"/>. Every call sets
+    /// <c>core.attributesFile=/dev/null</c>, so the user's global attributes name no filter (SPEC.md §7.13).
     /// </summary>
-    public GitClient(IProcessRunner runner, string repositoryRoot, string emptyAttributesFile)
+    public GitClient(IProcessRunner runner, string repositoryRoot)
     {
         ArgumentNullException.ThrowIfNull(runner);
         ArgumentException.ThrowIfNullOrWhiteSpace(repositoryRoot);
-        ArgumentException.ThrowIfNullOrWhiteSpace(emptyAttributesFile);
         this.runner = runner;
         this.repositoryRoot = Path.GetFullPath(repositoryRoot);
-        this.emptyAttributesFile = emptyAttributesFile;
     }
 
     /// <inheritdoc />
@@ -221,7 +218,7 @@ public sealed class GitClient : IGitClient
     // Listed again for every operation, so a filter driver added since the last call is still blanked.
     private async Task<Result<GitSafety>> SafetyAsync(CancellationToken cancellationToken)
     {
-        var query = GitCommandLine.SafetyQuery(repositoryRoot, emptyAttributesFile);
+        var query = GitCommandLine.SafetyQuery(repositoryRoot);
         var run = await runner.RunAsync(query.Request, cancellationToken).ConfigureAwait(false);
         if (!run.IsSuccess)
         {
@@ -229,7 +226,7 @@ public sealed class GitClient : IGitClient
         }
 
         return run.Value.ExitCode is 0 or ConfigNoMatchExitCode
-            ? GitSafetyParser.Parse(run.Value.ExitCode == 0 ? run.Value.StandardOutputBytes : [], repositoryRoot, emptyAttributesFile)
+            ? GitSafetyParser.Parse(run.Value.ExitCode == 0 ? run.Value.StandardOutputBytes : [], repositoryRoot)
             : Result<GitSafety>.Failure(Failed(query, run.Value));
     }
 

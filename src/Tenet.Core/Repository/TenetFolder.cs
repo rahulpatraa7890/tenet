@@ -13,7 +13,6 @@ public static class TenetFolder
     public const string Name = ".tenet";
 
     private const string DatabaseFile = "tenet.db";
-    private const string AttributesFile = "empty-attributes";
 
     // SQLite writes these next to the database; any of them as a link would redirect a write.
     private static readonly string[] DatabaseCompanions = ["", "-wal", "-shm", "-journal"];
@@ -60,46 +59,8 @@ public static class TenetFolder
             : Result<string>.Success(path);
     }
 
-    /// <summary>
-    /// The empty file <c>.tenet/empty-attributes</c> that git calls use as <c>core.attributesFile</c> (SPEC.md §7.13),
-    /// created (with <c>.tenet/</c> when missing) or emptied now, so neither the user's global attributes nor content a
-    /// repository committed there name a filter. A link there, or a file that cannot be written, is GitFailed: git is not
-    /// run (fail closed).
-    /// </summary>
-    public static Result<string> EnsureEmptyAttributesFile(string repoRoot)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(repoRoot);
-        var folder = Path.Combine(repoRoot, Name);
-        var path = Path.Combine(folder, AttributesFile);
-        if (IsLink(new DirectoryInfo(folder)) || IsLink(new FileInfo(path)))
-        {
-            return AttributesFailure("it is a link. A repository is untrusted, so Tenet does not write through it.");
-        }
-
-        try
-        {
-            // tenet init runs git before it has created .tenet/; a folder that is not there yet is no link.
-            Directory.CreateDirectory(folder);
-            var file = new FileInfo(path);
-            if (!file.Exists || file.Length != 0)
-            {
-                // CreateNew refuses a file created meanwhile (it could be a link); the next call checks again.
-                using var stream = new FileStream(path, file.Exists ? FileMode.Truncate : FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            }
-
-            return Result<string>.Success(path);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return AttributesFailure("it cannot be written.");
-        }
-    }
-
     // LinkTarget also catches a dangling link; a path that does not exist reports every attribute bit, so the
     // attribute is read only for one that exists.
     private static bool IsLink(FileSystemInfo entry) =>
         entry.LinkTarget is not null || (entry.Exists && entry.Attributes.HasFlag(FileAttributes.ReparsePoint));
-
-    private static Result<string> AttributesFailure(string reason) =>
-        Result<string>.Failure(new Error(ErrorCode.GitFailed, $"git was not run: Tenet's empty attributes file .tenet/{AttributesFile} is unusable: {reason}"));
 }
