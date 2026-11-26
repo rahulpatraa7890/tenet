@@ -5,12 +5,12 @@ using Tenet.Core.Results;
 namespace Tenet.Core.Git;
 
 /// <summary>
-/// <see cref="IGitClient"/> over the git CLI (R-PAT-2, Adapter). Each operation first lists the repository's filter
-/// drivers and object format with a hardened <c>git config</c>, then runs its commands with every flag of SPEC.md
-/// §7.13. The runner it is given carries the time limit (R-PERF-4); the repository root comes from Tenet, never from
+/// <see cref="IGitClient"/> and <see cref="IGitIndex"/> over the git CLI (R-PAT-2, Adapter). Each operation first lists
+/// the repository's filter drivers and object format with a hardened <c>git config</c>, then runs its commands with
+/// every flag of SPEC.md §7.13. The runner it is given carries the time limit (R-PERF-4); the repository root comes from Tenet, never from
 /// repository content.
 /// </summary>
-public sealed class GitClient : IGitClient
+public sealed class GitClient : IGitClient, IGitIndex
 {
     // %x00 before each record: an empty field marks where the next commit starts, since a file name is never empty.
     private const string LogFormat = "--format=%x00%H%x00%cI%x00%an%x00%B";
@@ -178,41 +178,46 @@ public sealed class GitClient : IGitClient
     }
 
     /// <inheritdoc />
-    public async Task<Result<bool>> IsGitlinkAsync(string path, CancellationToken cancellationToken)
+    public async Task<Result<IReadOnlyList<GitIndexEntry>>> EntriesAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken)
     {
-        ArgumentException.ThrowIfNullOrEmpty(path);
+        ArgumentNullException.ThrowIfNull(paths);
+        if (paths.Count == 0)
+        {
+            return Result<IReadOnlyList<GitIndexEntry>>.Success([]);
+        }
+
         var safety = await SafetyAsync(cancellationToken).ConfigureAwait(false);
         if (!safety.IsSuccess)
         {
-            return Result<bool>.Failure(safety.Error);
+            return Result<IReadOnlyList<GitIndexEntry>>.Failure(safety.Error);
         }
 
-        // Each NUL-ended record is "<mode> <object> <stage>\t<path>"; a gitlink (submodule) has mode 160000.
+        // ls-files reads the index only. `literal` makes a glob character in a path plain text; `icase` counts a file
+        // committed as `.Tenet/TENET.db`, which a case-insensitive file system checks out as the same file.
         var listed = await RunAsync(
-            GitCommandLine.Plain(safety.Value, "ls-files", ["-z", "--stage", "--", ":(literal,icase)" + path]),
+            GitCommandLine.Plain(safety.Value, "ls-files", ["-z", "--stage", "--", .. paths.Select(path => ":(literal,icase)" + path)]),
             cancellationToken).ConfigureAwait(false);
-        return listed.IsSuccess
-            ? Result<bool>.Success(listed.Value.StandardOutput.Split('\0').Any(entry => entry.StartsWith(GitlinkMode, StringComparison.Ordinal)
-                && entry[(entry.IndexOf('\t', StringComparison.Ordinal) + 1)..].Equals(path, StringComparison.OrdinalIgnoreCase)))
-            : Result<bool>.Failure(listed.Error);
+        return listed.IsSuccess ? IndexEntries(listed.Value.StandardOutput) : Result<IReadOnlyList<GitIndexEntry>>.Failure(listed.Error);
     }
 
-    /// <inheritdoc />
-    public async Task<Result<bool>> IsTrackedAsync(string path, CancellationToken cancellationToken)
+    // Each NUL-ended record is "<mode> <object> <stage>\t<path>"; a gitlink (submodule) has mode 160000. Output in any
+    // other shape is refused rather than guessed at.
+    private static Result<IReadOnlyList<GitIndexEntry>> IndexEntries(string output)
     {
-        ArgumentException.ThrowIfNullOrEmpty(path);
-        var safety = await SafetyAsync(cancellationToken).ConfigureAwait(false);
-        if (!safety.IsSuccess)
+        var entries = new List<GitIndexEntry>();
+        foreach (var record in output.Split('\0', StringSplitOptions.RemoveEmptyEntries))
         {
-            return Result<bool>.Failure(safety.Error);
+            var tab = record.IndexOf('\t', StringComparison.Ordinal);
+            if (tab <= 0 || tab == record.Length - 1)
+            {
+                return Result<IReadOnlyList<GitIndexEntry>>.Failure(
+                    new Error(ErrorCode.GitFailed, "git ls-files returned an index entry Tenet cannot read."));
+            }
+
+            entries.Add(new GitIndexEntry(record[(tab + 1)..], record.StartsWith(GitlinkMode, StringComparison.Ordinal)));
         }
 
-        // ls-files reads the index only. `literal` makes a glob character in the path plain text; `icase` counts a
-        // file committed as `.Tenet/INSTALLED.yml`, which a case-insensitive file system checks out as the same file.
-        var listed = await RunAsync(
-            GitCommandLine.Plain(safety.Value, "ls-files", ["-z", "--cached", "--", ":(literal,icase)" + path]),
-            cancellationToken).ConfigureAwait(false);
-        return listed.IsSuccess ? Result<bool>.Success(listed.Value.StandardOutputBytes.Length > 0) : Result<bool>.Failure(listed.Error);
+        return Result<IReadOnlyList<GitIndexEntry>>.Success(entries);
     }
 
     // One line of output with its line break removed; null when there are more lines or a NUL, which no path has.

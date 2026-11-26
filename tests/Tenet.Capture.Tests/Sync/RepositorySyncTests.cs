@@ -136,6 +136,32 @@ public sealed class RepositorySyncTests : IAsyncLifetime
         Assert.Equal(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? 2 : 1, report.Value.SessionsRead);
     }
 
+    // A verbatim \\?\ CLAUDE_CONFIG_DIR is not normalised by GetFullPath, so a "." or ".." segment stays in the stored
+    // path; any such segment is refused (T1.13 re-review).
+    [Theory]
+    [InlineData("..")]
+    [InlineData(".")]
+    public async Task RSec9_Sync_RefusesADotSegment_UnderAVerbatimClaudeFolder(string segment)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), @"Verbatim \\?\ paths are Windows paths.");
+        var verbatim = @"\\?\" + workspace.ClaudeFolder;
+        var stored = segment == ".."
+            ? Path.Combine(verbatim, "projects", "repo", "..", "..", "..", "secrets", OtherSession + ".jsonl")
+            : Path.Combine(verbatim, "projects", ".", "repo", OtherSession + ".jsonl");
+        var written = Path.GetFullPath(stored[4..]);
+        Directory.CreateDirectory(Path.GetDirectoryName(written)!);
+        await File.WriteAllBytesAsync(written, Bytes(User("Never use var.")), Token);
+        await Sessions.AddAsync(new NewSession(OtherSession, AiTool.ClaudeCode, workspace.Redactor.Redact("m"), stored, Now), Token);
+        var log = new RecordingLogger<RepositorySync>();
+
+        var report = await CreateSync(log, new ClaudeHome(verbatim, null)).RunAsync(workspace.RepoRoot, Token);
+
+        Assert.Empty((await new SqliteEventStore(workspace.Connections).ListBySessionAsync(OtherSession, Token)).Value);
+        Assert.Contains(log.Warnings, warning => warning.Contains(OtherSession, StringComparison.Ordinal));
+        Assert.DoesNotContain(workspace.Log.Warnings, warning => warning.Contains(OtherSession, StringComparison.Ordinal));
+        Assert.True(report.IsSuccess);
+    }
+
     // With no known Claude Code folder (no CLAUDE_CONFIG_DIR and no home folder), no stored transcript is opened.
     [Fact]
     public async Task RSec9_Sync_WithoutAClaudeFolder_OpensNoTranscript()
@@ -191,11 +217,5 @@ public sealed class RepositorySyncTests : IAsyncLifetime
             throw new InvalidOperationException("Sync does not look for hooks.");
 
         public Task<Result<bool>> HasHeadCommitAsync(CancellationToken cancellationToken) => Task.FromResult(Result<bool>.Success(true));
-
-        public Task<Result<bool>> IsTrackedAsync(string path, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("Sync does not ask what git tracks.");
-
-        public Task<Result<bool>> IsGitlinkAsync(string path, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("Sync does not ask about submodules.");
     }
 }

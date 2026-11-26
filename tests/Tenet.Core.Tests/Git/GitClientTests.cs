@@ -386,82 +386,80 @@ public sealed class GitClientTests : IAsyncLifetime
         Assert.True(after.Value);
     }
 
-    // SPEC.md §5.7 (owner decision 2026-11-26): a tenet.db that git tracks is refused, so tracking is read from the index.
+    // SPEC.md §5.7, §6 IGitIndex (owner decisions 2026-11-26): a tenet.db that git tracks is refused, so tracking is read
+    // from the index: staged and committed paths are listed, untracked ones are not.
     [Fact]
-    public async Task IsTracked_SeesStagedAndCommittedPaths_NotUntrackedOnes()
+    public async Task IndexEntries_SeeStagedAndCommittedPaths_NotUntrackedOnes()
     {
         repository.Write(".tenet/tenet.db", "x");
         repository.Write(".tenet/tenet.db-wal", "x");
-        var untracked = await client.IsTrackedAsync(".tenet/tenet.db-wal", Token);
+        var untracked = await EntriesAsync(".tenet/tenet.db-wal");
 
         await repository.GitAsync("add", "--", ".tenet/tenet.db-wal");
-        var staged = await client.IsTrackedAsync(".tenet/tenet.db-wal", Token);
-        var stillUntracked = await client.IsTrackedAsync(".tenet/tenet.db", Token);
+        var staged = await EntriesAsync(".tenet/tenet.db-wal", ".tenet/tenet.db");
         await repository.CommitAllAsync("plant");
-        var committed = await client.IsTrackedAsync(".tenet/tenet.db", Token);
+        var committed = await EntriesAsync(".tenet/tenet.db", ".tenet/tenet.db-wal");
 
-        Assert.False(untracked.Value);
-        Assert.True(staged.Value);
-        Assert.False(stillUntracked.Value);
-        Assert.True(committed.Value);
+        Assert.Empty(untracked);
+        Assert.Equal([new GitIndexEntry(".tenet/tenet.db-wal", false)], staged);
+        Assert.Equal([new GitIndexEntry(".tenet/tenet.db", false), new GitIndexEntry(".tenet/tenet.db-wal", false)], committed);
     }
 
-    // A path is literal: a glob or magic pathspec in it matches nothing else; letter case does not matter.
+    // A path is literal: a glob or magic pathspec in it matches nothing else; letter case does not matter, and the entry
+    // comes back spelled as git has it.
     [Fact]
-    public async Task IsTracked_MatchesPathsLiterally_InAnyCase()
+    public async Task IndexEntries_MatchPathsLiterally_InAnyCase_AsGitSpellsThem()
     {
         repository.Write(".Tenet/TENET.db", "x");
         await repository.CommitAllAsync("plant");
 
-        var glob = await client.IsTrackedAsync(".tenet/tenet.d*", Token);
-        var magic = await client.IsTrackedAsync(":(glob).tenet/*", Token);
-        var otherCase = await client.IsTrackedAsync(".tenet/tenet.db", Token);
+        var glob = await EntriesAsync(".tenet/tenet.d*");
+        var magic = await EntriesAsync(":(glob).tenet/*");
+        var otherCase = await EntriesAsync(".tenet/tenet.db");
 
-        Assert.False(glob.Value);
-        Assert.False(magic.Value);
-        Assert.True(otherCase.Value);
+        Assert.Empty(glob);
+        Assert.Empty(magic);
+        Assert.Equal([new GitIndexEntry(".Tenet/TENET.db", false)], otherCase);
     }
 
-    // SPEC.md §5.7 (owner decision 2026-11-26, T1.13 security review): git lists no file inside a submodule, so a
-    // submodule at .tenet (a gitlink in the index, mode 160000) is asked about on its own.
+    // SPEC.md §5.7 (T1.13 security review): git lists no file inside a submodule, so a gitlink (mode 160000) is marked.
     [Fact]
-    public async Task IsGitlink_SubmoduleEntryInTheIndex_IsTrue_InAnyCase()
-    {
-        repository.Write("seed.txt", "x\n");
-        var head = await repository.CommitAllAsync("seed");
-        await repository.GitAsync("update-index", "--add", "--cacheinfo", $"160000,{head},.Tenet");
-
-        var result = await client.IsGitlinkAsync(".tenet", Token);
-
-        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
-        Assert.True(result.Value);
-    }
-
-    // Files tracked under a plain .tenet folder are not a gitlink, and neither is a gitlink deeper inside it.
-    [Fact]
-    public async Task IsGitlink_PlainFolderWithTrackedFiles_IsFalse()
+    public async Task IndexEntries_MarkASubmoduleEntry_AsAGitlink()
     {
         repository.Write(".tenet/config.yml", "version: 1\n");
-        var head = await repository.CommitAllAsync("config");
+        var head = await repository.CommitAllAsync("seed");
         await repository.GitAsync("update-index", "--add", "--cacheinfo", $"160000,{head},.tenet/rules/vendor");
+        await repository.GitAsync("update-index", "--add", "--cacheinfo", $"160000,{head},TENET~1");
 
-        var result = await client.IsGitlinkAsync(".tenet", Token);
+        var entries = await EntriesAsync(".tenet", "tenet~1");
 
-        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
-        Assert.False(result.Value);
+        Assert.Equal(
+            [new GitIndexEntry(".tenet/config.yml", false), new GitIndexEntry(".tenet/rules/vendor", true), new GitIndexEntry("TENET~1", true)],
+            entries.OrderBy(entry => entry.Path, StringComparer.Ordinal));
     }
 
+    // One hardened ls-files call answers every path of the question (SPEC.md §6: fewer git processes per hook).
     [Fact]
-    public async Task IsGitlink_RunsHardenedLsFilesWithStages_AndALiteralPath()
+    public async Task IndexEntries_RunOneHardenedLsFilesWithStages_AndALiteralPathspecPerPath()
     {
         var real = new SystemProcessRunner();
         var recording = new RecordingProcessRunner(request => real.RunAsync(request, Token).GetAwaiter().GetResult());
-        var hardened = new GitClient(recording, repository.Root);
+        IGitIndex hardened = new GitClient(recording, repository.Root);
 
-        var result = await hardened.IsGitlinkAsync(".tenet", Token);
+        var result = await hardened.EntriesAsync([".tenet", "TENET~1/tenet.db"], Token);
 
         Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
+        Assert.Equal(2, recording.Requests.Count);
         Assert.All(recording.Requests, request => Assert.Contains("core.attributesFile=/dev/null", request.Arguments));
-        Assert.Equal(["ls-files", "-z", "--stage", "--", ":(literal,icase).tenet"], recording.Requests[1].Arguments.SkipWhile(argument => argument != "ls-files"));
+        Assert.Equal(
+            ["ls-files", "-z", "--stage", "--", ":(literal,icase).tenet", ":(literal,icase)TENET~1/tenet.db"],
+            recording.Requests[1].Arguments.SkipWhile(argument => argument != "ls-files"));
+    }
+
+    private async Task<IReadOnlyList<GitIndexEntry>> EntriesAsync(params string[] paths)
+    {
+        var result = await client.EntriesAsync(paths, Token);
+        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
+        return result.Value;
     }
 }

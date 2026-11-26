@@ -79,7 +79,8 @@ internal sealed class RepositoryGraph : IDisposable
         var git = new GitClient(gitRunner, repoRoot);
         if (checkTracked)
         {
-            var committed = await new CommittedFileGuard(git, repoRoot).CheckAsync(TenetFolder.DatabaseFiles, cancellationToken).ConfigureAwait(false);
+            var committed = await new CommittedFileGuard(git, new Win32ShortNames(), repoRoot)
+                .CheckAsync(TenetFolder.DatabaseFiles, cancellationToken).ConfigureAwait(false);
             if (!committed.IsSuccess)
             {
                 return Result<RepositoryGraph>.Failure(committed.Error);

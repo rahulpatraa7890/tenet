@@ -195,12 +195,6 @@ public sealed class CommitSyncTests
         public bool HasHead { get; set; } = true;
 
         public Task<Result<bool>> HasHeadCommitAsync(CancellationToken cancellationToken) => Task.FromResult(Result<bool>.Success(HasHead));
-
-        public Task<Result<bool>> IsTrackedAsync(string path, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("Commit capture does not ask what git tracks.");
-
-        public Task<Result<bool>> IsGitlinkAsync(string path, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("Commit capture does not ask about submodules.");
     }
 
     /// <summary>An in-memory commits table with the store's de-duplication by sha and by patch id.</summary>

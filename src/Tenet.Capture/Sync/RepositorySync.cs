@@ -68,7 +68,13 @@ public sealed class RepositorySync
         var sessionsRead = 0;
         foreach (var session in stored.Value)
         {
-            if (session.TranscriptPath is not { } path || !TranscriptLocation.IsUnderProjects(claudeHome.Folder, path))
+            // The store lists only sessions with a transcript path; one without has nothing to read and nothing to report.
+            if (session.TranscriptPath is not { } path)
+            {
+                continue;
+            }
+
+            if (!TranscriptLocation.IsUnderProjects(claudeHome.Folder, path))
             {
                 SyncLog.TranscriptOutsideProjects(logger, session.Id);
                 continue;

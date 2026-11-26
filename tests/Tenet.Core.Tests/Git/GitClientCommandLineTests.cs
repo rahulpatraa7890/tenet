@@ -25,7 +25,7 @@ public sealed class GitClientCommandLineTests
     public static TheoryData<string> Operations => ["log", "show", "diff", "staged diff"];
 
     // Every operation, including those that produce no diff.
-    public static TheoryData<string> AllOperations => ["log", "show", "diff", "staged diff", "hooks location", "has head", "is tracked"];
+    public static TheoryData<string> AllOperations => ["log", "show", "diff", "staged diff", "hooks location", "has head", "index entries"];
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -285,14 +285,14 @@ public sealed class GitClientCommandLineTests
 
     // The path is matched literally in any case (no glob, no magic pathspec), only against the index; -z output.
     [Fact]
-    public async Task IsTracked_IsLsFilesOfTheIndex_WithALiteralCaseInsensitivePathspecAfterTheDoubleDash()
+    public async Task IndexEntries_AreOneLsFilesOfTheIndex_WithALiteralCaseInsensitivePathspecPerPathAfterTheDoubleDash()
     {
         var runner = Scripted(TwoFilters);
 
-        await Client(runner).IsTrackedAsync(".tenet/tenet.db", Token);
+        await Client(runner).EntriesAsync([".tenet", ".tenet/tenet.db"], Token);
 
         var lsFiles = Assert.Single(runner.Requests, request => Subcommand(request) == "ls-files");
-        Assert.Equal(["-z", "--cached", "--", ":(literal,icase).tenet/tenet.db"], After(lsFiles, "ls-files"));
+        Assert.Equal(["-z", "--stage", "--", ":(literal,icase).tenet", ":(literal,icase).tenet/tenet.db"], After(lsFiles, "ls-files"));
     }
 
     private static GitClient Client(RecordingProcessRunner runner) => new(runner, Root);
@@ -312,7 +312,7 @@ public sealed class GitClientCommandLineTests
     private static List<string> After(ProcessRequest request, string subcommand) =>
         request.Arguments.SkipWhile(a => a != subcommand).Skip(1).ToList();
 
-    private static Task RunAsync(IGitClient client, string operation) => operation switch
+    private static Task RunAsync(GitClient client, string operation) => operation switch
     {
         "log" => client.LogAsync("HEAD", 10, Token),
         "show" => client.ShowFileAsync("HEAD", "f.txt", Token),
@@ -320,7 +320,7 @@ public sealed class GitClientCommandLineTests
         "staged diff" => client.StagedDiffAsync(Token),
         "hooks location" => client.HooksLocationAsync(Token),
         "has head" => client.HasHeadCommitAsync(Token),
-        "is tracked" => client.IsTrackedAsync(".tenet/tenet.db", Token),
+        "index entries" => client.EntriesAsync([".tenet/tenet.db"], Token),
         _ => throw new ArgumentOutOfRangeException(nameof(operation)),
     };
 }

@@ -84,6 +84,36 @@ internal sealed class CaptureRepository : IDisposable
         return victim;
     }
 
+    /// <summary>
+    /// A hostile repository (R-TEST-11, T1.13 re-review): it commits <c>.tenet/config.yml</c> and a database as
+    /// <c>TENET~1/tenet.db</c>, and this clone of it, on a volume with 8.3 names, has git write the database through the
+    /// short name of <c>.tenet</c> into <c>.tenet/tenet.db</c>. The index lists no <c>.tenet/tenet.db</c>.
+    /// </summary>
+    public static CaptureRepository CloneOfAShortNameDatabase()
+    {
+        using var planted = Create();
+        planted.Git("add", "--", ".tenet/config.yml");
+        var hash = new ProcessStartInfo("git") { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true };
+        foreach (var argument in new[] { "-C", planted.Root, "hash-object", "-w", "--stdin" })
+        {
+            hash.ArgumentList.Add(argument);
+        }
+
+        using (var process = Process.Start(hash) ?? throw new InvalidOperationException("git did not start."))
+        {
+            process.StandardInput.Write("planted database");
+            process.StandardInput.Close();
+            var blob = process.StandardOutput.ReadToEnd().Trim();
+            process.WaitForExit();
+            planted.Git("update-index", "--add", "--cacheinfo", $"100644,{blob},TENET~1/tenet.db");
+        }
+
+        planted.Git("commit", "--quiet", "-m", "plant a database through the short name");
+        var clone = new CaptureRepository();
+        clone.Git("clone", "--quiet", planted.Root.Replace('\\', '/'), ".");
+        return clone;
+    }
+
     /// <summary>Writes a file and commits it; returns the new sha.</summary>
     public string Commit(string relativePath, string content, string message)
     {

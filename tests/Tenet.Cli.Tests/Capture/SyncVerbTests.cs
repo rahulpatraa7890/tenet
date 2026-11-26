@@ -105,6 +105,27 @@ public sealed class SyncVerbTests : IDisposable
         Assert.Equal(planted, File.ReadAllBytes(victim.DatabasePath));
     }
 
+    // Exit 2 (SPEC.md §5.7, T1.13 re-review, reproduced with git 2.54.0.windows.1): a database committed as
+    // TENET~1/tenet.db lands in .tenet/tenet.db through the 8.3 short name; it is refused and left as it was. Skipped
+    // where the test volume gives no 8.3 short names.
+    [Fact]
+    public void RSec9_Sync_WithADatabaseCommittedThroughTheShortNameOfDotTenet_ExitsTwo()
+    {
+        var probe = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "tenet-tests-a-long-probe-" + Guid.NewGuid().ToString("N")));
+        var shortNamesOn = new Tenet.Core.Repository.Win32ShortNames().Of(probe.FullName) is not null;
+        probe.Delete();
+        Assert.SkipUnless(shortNamesOn, "This volume gives no 8.3 short names (or this is not Windows).");
+        using var victim = CaptureRepository.CloneOfAShortNameDatabase();
+        Assert.True(File.Exists(victim.DatabasePath), "git must write the database through the short name");
+        var planted = File.ReadAllBytes(victim.DatabasePath);
+
+        var (exitCode, stdout, stderr) = Sync(victim);
+
+        Assert.Equal((2, ""), (exitCode, stdout));
+        Assert.Contains("TENET~1/tenet.db is tracked by git", stderr, StringComparison.Ordinal);
+        Assert.Equal(planted, File.ReadAllBytes(victim.DatabasePath));
+    }
+
     // Exit 2: a nested repository at .tenet (a .git folder), or a submodule's checkout (a .git file), with a database.
     [Theory]
     [InlineData(true)]

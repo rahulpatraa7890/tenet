@@ -42,8 +42,9 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   `git post-commit` records the commit, and records nothing, quietly, in a repository with no commit yet. The
   session's model is taken from the model-switch or session-start payload, else the newest model in the transcript,
   else the one stored, else `unknown`. `checks.timeout_ms` lowers the hook budget. A locked database, an invalid
-  `.tenet/config.yml`, a link at `.tenet/` or the database, or a database file that git tracks or that lies in a
-  `.tenet` that is a git submodule or nested repository (checked at session-start and post-commit only, so
+  `.tenet/config.yml`, a link at `.tenet/` or the database, or a database file that git tracks (on Windows also
+  under the 8.3 short name of `.tenet` or of the file, such as `TENET~1/tenet.db`) or that lies in a `.tenet` that is
+  a git submodule or nested repository (checked at session-start and post-commit only, so
   post-tool-use, stop and model-switch start no git process) fails the hook open with one line
   `tenet: hook stopped: <reason>`. Every database connection runs with `trusted_schema=OFF`. Git calls
   use `core.attributesFile=/dev/null`, so no attributes file from the user or the repository names a filter.
@@ -51,8 +52,8 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
 - `tenet sync` reads the unread transcript lines of every recorded session and the commits made since the last one
   recorded (at most 500, newest back to the first recorded one; only HEAD when none is recorded yet; nothing in a
   repository with no commit), and prints how many it stored. It reopens a recorded transcript only when it lies under
-  the Claude Code projects folder (`CLAUDE_CONFIG_DIR` or `~/.claude`, then `projects`; no `..` escape and no link
+  the Claude Code projects folder (`CLAUDE_CONFIG_DIR` or `~/.claude`, then `projects`; no `.` or `..` segment and no link
   below it); any other is skipped and logged. Exit 0 on success, 1 when it could not be done (a locked database, a git
   error), 2 outside a Tenet repository, on a config error, a database newer than Tenet, or a refused database (git
-  tracks it, it is a link, or `.tenet` is a submodule or nested repository), 3 on an internal failure. `--history` is
+  tracks it, also under an 8.3 short name on Windows; it is a link, or `.tenet` is a submodule or nested repository), 3 on an internal failure. `--history` is
   not available yet.
