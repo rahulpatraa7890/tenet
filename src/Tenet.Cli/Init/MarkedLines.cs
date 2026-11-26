@@ -106,6 +106,48 @@ internal static class MarkedLines
         return PosixShells.Contains(program, StringComparer.Ordinal);
     }
 
+    /// <summary>
+    /// Removes every line that is exactly <paramref name="line"/>, with its LF (<c>tenet uninstall</c>, SPEC.md §7.15). Such
+    /// a line at the end with no line break takes the LF before it, which <see cref="Insert"/> added. A line that differs in
+    /// any byte (indentation, a CR, other text) stays.
+    /// </summary>
+    public static string RemoveLine(string text, string line) => RemoveLines(text, content => content == line, crlfBeforeLast: false);
+
+    /// <summary>
+    /// Removes every line that ends with Tenet's marker, with its line break; a marked last line with no line break takes
+    /// the line break before it (CRLF when the text has one there). The inverse of what <see cref="YamlInsertions"/> adds.
+    /// </summary>
+    public static string RemoveMarkedLines(string text) =>
+        RemoveLines(text, content => IsMarked(content.TrimEnd('\r')), crlfBeforeLast: true);
+
+    /// <summary>Every line that ends with Tenet's marker, without its line break.</summary>
+    public static IReadOnlyList<string> MarkedLinesOf(string text) =>
+        [.. text.Split('\n').Select(line => line.TrimEnd('\r')).Where(line => IsMarked(line.TrimEnd()))];
+
+    private static bool IsMarked(string line) => line.EndsWith(" " + Core.Hooks.HookCommand.Marker, StringComparison.Ordinal);
+
+    private static string RemoveLines(string text, Func<string, bool> remove, bool crlfBeforeLast)
+    {
+        var kept = new System.Text.StringBuilder(text.Length);
+        for (var start = 0; start < text.Length;)
+        {
+            var lineBreak = text.IndexOf('\n', start);
+            var end = lineBreak < 0 ? text.Length : lineBreak + 1;
+            if (!remove(text[start..(lineBreak < 0 ? text.Length : lineBreak)]))
+            {
+                kept.Append(text, start, end - start);
+            }
+            else if (lineBreak < 0 && kept.Length > 0 && kept[^1] == '\n')
+            {
+                kept.Length -= crlfBeforeLast && kept.Length > 1 && kept[^2] == '\r' ? 2 : 1;
+            }
+
+            start = end;
+        }
+
+        return kept.ToString();
+    }
+
     // husky 8's loader sources its own runner in the generated folder: `. "$(dirname -- "$0")/_/husky.sh"` and similar.
     // Only a line that sources a path ending in `/_/husky.sh` (quoted or not) counts; any other sourced script does not.
     private static bool IsHuskyLoaderLine(string trimmed)

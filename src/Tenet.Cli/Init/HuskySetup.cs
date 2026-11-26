@@ -32,9 +32,7 @@ internal sealed class HuskySetup(HookScripts scripts) : IGitHookSetup
     public IReadOnlyList<InitMessage> Install(GitHookSite site, IReadOnlyList<string> hookNames)
     {
         var messages = hookNames
-            .Select(hook => scripts.Add(
-                site.RepositoryRoot, Path.Combine(site.RepositoryRoot, Folder, hook), $"{Folder}/{hook}", hook, afterHuskyLoader: true,
-                hook == GitHooksStep.PreCommit ? InstalledItem.HuskyPreCommit : InstalledItem.HuskyPostCommit))
+            .Select(hook => scripts.Add(site.RepositoryRoot, ScriptPath(site, hook), $"{Folder}/{hook}", hook, afterHuskyLoader: true, Item(hook)))
             .ToList();
         if (site.Location.ConfiguredPath is null)
         {
@@ -46,4 +44,12 @@ internal sealed class HuskySetup(HookScripts scripts) : IGitHookSetup
 
         return messages;
     }
+
+    /// <inheritdoc />
+    public IReadOnlyList<InitMessage> Remove(GitHookSite site, IReadOnlyList<string> hookNames, IReadOnlySet<InstalledItem> installed) =>
+        [.. hookNames.SelectMany(hook => scripts.Remove(site.RepositoryRoot, ScriptPath(site, hook), $"{Folder}/{hook}", hook, Item(hook), installed))];
+
+    private static string ScriptPath(GitHookSite site, string hook) => Path.Combine(site.RepositoryRoot, Folder, hook);
+
+    private static InstalledItem Item(string hook) => hook == GitHooksStep.PreCommit ? InstalledItem.HuskyPreCommit : InstalledItem.HuskyPostCommit;
 }

@@ -1,4 +1,5 @@
 using Tenet.Core.Init;
+using Tenet.Core.Results;
 using YamlDotNet.Core;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
@@ -13,9 +14,34 @@ namespace Tenet.Cli.Init;
 /// </summary>
 internal sealed class InstalledRecord(GuardedFiles files)
 {
-    private const string Label = ".tenet/installed.yml";
+    /// <summary>Where the record is, relative to the repository root, with <c>/</c> separators.</summary>
+    public const string Label = ".tenet/installed.yml";
+
     private const int SupportedVersion = 1;
     private const int MaxLength = 64 * 1024;
+
+    /// <summary>
+    /// The items the record in <paramref name="repositoryRoot"/> lists: none when there is no record; a failure when it is
+    /// a link or not a record Tenet wrote. Each flag only names an item; its path is fixed by the code that removes it.
+    /// </summary>
+    public Result<IReadOnlySet<InstalledItem>> Read(string repositoryRoot)
+    {
+        var read = files.ReadText(repositoryRoot, Path.Combine(repositoryRoot, ".tenet", "installed.yml"));
+        if (!read.IsSuccess)
+        {
+            return Result<IReadOnlySet<InstalledItem>>.Failure(read.Error);
+        }
+
+        if (read.Value is not { } text)
+        {
+            return Result<IReadOnlySet<InstalledItem>>.Success(new HashSet<InstalledItem>());
+        }
+
+        return Parse(text) is { } document
+            ? Result<IReadOnlySet<InstalledItem>>.Success(Enum.GetValues<InstalledItem>().Where(item => IsSet(document, item)).ToHashSet())
+            : Result<IReadOnlySet<InstalledItem>>.Failure(new Error(
+                ErrorCode.FileNotEditable, $"{Label} is not a record Tenet wrote (version {SupportedVersion}, yes/no flags only)."));
+    }
 
     /// <summary>Adds <paramref name="created"/> to the record in <paramref name="repositoryRoot"/>, keeping every flag already set.</summary>
     public InitMessage Update(string repositoryRoot, IReadOnlyCollection<InstalledItem> created)
@@ -81,7 +107,7 @@ internal sealed class InstalledRecord(GuardedFiles files)
             .ConfigureDefaultValuesHandling(DefaultValuesHandling.Preserve)
             .Build();
 
-    // The one place an item is mapped to its flag.
+    // Set and IsSet are the one place an item is mapped to its flag.
     private static void Set(InstalledDocument document, InstalledItem item)
     {
         switch (item)
@@ -108,4 +134,16 @@ internal sealed class InstalledRecord(GuardedFiles files)
                 throw new ArgumentOutOfRangeException(nameof(item), item, "Unknown installed item.");
         }
     }
+
+    // The reverse of Set: whether the record lists the item.
+    private static bool IsSet(InstalledDocument document, InstalledItem item) => item switch
+    {
+        InstalledItem.ClaudeSettingsFile => document.ClaudeSettingsFile,
+        InstalledItem.ClaudeFolder => document.ClaudeFolder,
+        InstalledItem.GitPreCommit => document.GitPreCommit,
+        InstalledItem.GitPostCommit => document.GitPostCommit,
+        InstalledItem.HuskyPreCommit => document.HuskyPreCommit,
+        InstalledItem.HuskyPostCommit => document.HuskyPostCommit,
+        _ => throw new ArgumentOutOfRangeException(nameof(item), item, "Unknown installed item."),
+    };
 }

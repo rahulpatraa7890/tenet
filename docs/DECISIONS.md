@@ -6,6 +6,22 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Proposed on branch `task/T1.17` (`tenet uninstall`): T1.17-a … T1.17-h
+
+The documents are silent or not exact on these points; branch `task/T1.17` implements them as written here, waiting
+for the owner's review (R-REV-4).
+
+| # | Proposal | Would be recorded in |
+|---|---|---|
+| T1.17-a | `.tenet/installed.yml` is trusted only when git does not track it, in any upper or lower case (new `IGitClient.IsTrackedAsync`: `git ls-files -z --cached -- :(literal,icase)<path>` with every §7.13 flag). A record that is tracked, cannot be checked, is a link or is not one Tenet wrote is reported (exit 1) and then no file is deleted on its say; Tenet's lines and entries are still removed | SPEC §7.11, §7.15; SPEC §6 (`IGitClient`) |
+| T1.17-b | A script `init` creates in a `core.hooksPath` folder inside the repository is recorded as `git_pre_commit` / `git_post_commit` (that folder is git's hooks folder). Without it FR-20 cannot hold there, because uninstall may not delete an unrecorded file | SPEC §7.11 |
+| T1.17-c | Removal is checked against init itself. Hook scripts: only a line exactly equal to the line init writes is removed. YAML (lefthook, pre-commit framework): the lines ending in ` # tenet` are removed only if init's own insertion on the result gives the current file back; otherwise the file is left alone and reported. `.claude/settings.json`: only a group exactly as init writes it (matcher, one handler with type, command and timeout only) is removed; the `hooks` object or an event list init created goes with it when init's insertion on the result gives the current file back; when the file changed since init, Tenet's groups (and lists or objects holding nothing else) are removed and the layout may differ (said so). A comment next to an entry makes the file be left alone | SPEC §7.15 |
+| T1.17-d | An entry or line that carries Tenet's marker (or, in JSON, runs `tenet hook …`) but is not exactly what init writes is reported and kept (exit 1), not removed. This narrows §7.15's "every line and entry carrying the Tenet marker" to what init writes; until T4.7 a PreToolUse entry is such an entry | SPEC §7.15 |
+| T1.17-e | Uninstall keeps the `.gitignore` entries, the CLAUDE.md `@AGENTS.md` line and `.tenet/installed.yml` (§7.15 names none of them) and says so. AGENTS.md is never deleted (not in the fixed list): one init created is left empty, with a note. A pre-init AGENTS.md without a final line break gets one back, because `Merge`'s separator cannot tell the two cases apart (AGENTS.md is not part of FR-20's byte-for-byte promise) | SPEC §7.15 |
+| T1.17-f | Uninstall cleans both git hooks whatever the repo config says now, through the first `IGitHookSetup` that applies (the interface gains `Remove`), the same one init uses; it does not load the repo config. A hook manager changed between init and uninstall leaves the old place uncleaned | SPEC §7.15 |
+| T1.17-g | Exit codes: 0 done; 1 something refused or kept for the developer (reported on stderr), or not in a git repository; 2 usage error; 3 internal failure. `--purge` deletes `.tenet/tenet.db`, `-wal`, `-shm`, `-journal` and the plain files in `.tenet/logs/`, then the empty folder; a link anywhere there, or a folder inside the logs folder, means nothing there is deleted | SPEC §4, §7.15 |
+| T1.17-h | New abstractions in `Tenet.Core/Init/`: `IUninstallStep` (the steps of uninstall, R-PAT-6) and `UninstallContext`; the report reuses `InitMessage` / `InitOutcome` | SPEC §6 |
+
 ## Decided by the owner on 2026-11-25 ("merge docs and go"): P1–P24
 
 These were proposed on branch `docs/v1-features` and approved by the owner when it was merged into `main`. Nothing is Proposed now.

@@ -149,6 +149,24 @@ public sealed class GitClient : IGitClient
             Path.GetFullPath(Path.Combine(repositoryRoot, hooksDirectory))));
     }
 
+    /// <inheritdoc />
+    public async Task<Result<bool>> IsTrackedAsync(string path, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        var safety = await SafetyAsync(cancellationToken).ConfigureAwait(false);
+        if (!safety.IsSuccess)
+        {
+            return Result<bool>.Failure(safety.Error);
+        }
+
+        // ls-files reads the index only. `literal` makes a glob character in the path plain text; `icase` counts a
+        // file committed as `.Tenet/INSTALLED.yml`, which a case-insensitive file system checks out as the same file.
+        var listed = await RunAsync(
+            GitCommandLine.Plain(safety.Value, "ls-files", ["-z", "--cached", "--", ":(literal,icase)" + path]),
+            cancellationToken).ConfigureAwait(false);
+        return listed.IsSuccess ? Result<bool>.Success(listed.Value.StandardOutputBytes.Length > 0) : Result<bool>.Failure(listed.Error);
+    }
+
     // One line of output with its line break removed; null when there are more lines or a NUL, which no path has.
     private static string? SingleLine(string output)
     {

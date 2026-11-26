@@ -1,12 +1,13 @@
 using Tenet.Core.Hooks;
 using Tenet.Core.Init;
+using Tenet.Core.Results;
 
 namespace Tenet.Cli.Init;
 
 /// <summary>
 /// lefthook (SPEC.md §7.11): its config file lists the commands of each git hook, and the scripts it installs in the
 /// hooks folder run them. Tenet adds a <c>tenet</c> command to <c>pre-commit</c> and <c>post-commit</c> in the YAML
-/// config, keeping every other line as it is.
+/// config, keeping every other line as it is; <c>uninstall</c> takes those lines out again (§7.15).
 /// </summary>
 internal sealed class LefthookSetup(GuardedFiles files) : IGitHookSetup
 {
@@ -22,8 +23,7 @@ internal sealed class LefthookSetup(GuardedFiles files) : IGitHookSetup
     /// <inheritdoc />
     public IReadOnlyList<InitMessage> Install(GitHookSite site, IReadOnlyList<string> hookNames)
     {
-        var name = YamlNames.FirstOrDefault(candidate => File.Exists(Path.Combine(site.RepositoryRoot, candidate)));
-        if (name is null)
+        if (YamlName(site) is not { } name)
         {
             return [Refused("Your lefthook config is not YAML, so Tenet did not change it", hookNames)];
         }
@@ -54,21 +54,59 @@ internal sealed class LefthookSetup(GuardedFiles files) : IGitHookSetup
             return messages;
         }
 
+        var added = AddCommands(text, name, missing);
+        if (!added.IsSuccess)
+        {
+            return [.. messages, Refused(added.Error.Message, missing)];
+        }
+
+        var written = files.WriteText(site.RepositoryRoot, path, added.Value.Text, executable: false);
+        if (!written.IsSuccess)
+        {
+            return [.. messages, new InitMessage(InitOutcome.Refused, written.Error.Message)];
+        }
+
+        messages.AddRange(missing.Select(hook =>
+            new InitMessage(InitOutcome.Changed, $"Added a `{CommandName}` command that runs `{HookCommand.For(HookToolName.Git, hook)}` to {name}.")));
+        messages.AddRange(added.Value.NewHooks.Select(hook =>
+            new InitMessage(InitOutcome.Note, $"Run `lefthook install` so git runs the new {hook} hook of {name}.")));
+        return messages;
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyList<InitMessage> Remove(GitHookSite site, IReadOnlyList<string> hookNames, IReadOnlySet<InstalledItem> installed)
+    {
+        if (YamlName(site) is not { } name)
+        {
+            return [new InitMessage(InitOutcome.Note, "Your lefthook config is not YAML, so Tenet never changed it; if you added Tenet's commands yourself, remove them.")];
+        }
+
+        return MarkedYamlRemoval.Remove(
+            files, site.RepositoryRoot, Path.Combine(site.RepositoryRoot, name), name, hookNames,
+            (text, hooks) => AddCommands(text, name, hooks) is { IsSuccess: true } added ? added.Value.Text : null);
+    }
+
+    private static string? YamlName(GitHookSite site) => YamlNames.FirstOrDefault(candidate => File.Exists(Path.Combine(site.RepositoryRoot, candidate)));
+
+    // The config with a `tenet` command for each of `hooks`, and the hooks added as new top-level keys; or why Tenet does
+    // not edit it. Lines are only added, never changed.
+    private static Result<(string Text, IReadOnlyList<string> NewHooks)> AddCommands(string text, string name, IReadOnlyList<string> hooks)
+    {
         var outline = YamlOutline.Parse(text, name);
         if (!outline.IsSuccess)
         {
-            return [.. messages, Refused(outline.Error.Message, missing)];
+            return Problem(outline.Error.Message);
         }
 
         if (outline.Value is not (null or YamlOutlineMapping { IsBlock: true }))
         {
-            return [.. messages, Refused($"{name} is not a YAML mapping, so Tenet did not change it", missing)];
+            return Problem($"{name} is not a YAML mapping, so Tenet did not change it");
         }
 
         var root = outline.Value as YamlOutlineMapping;
         var insertions = new YamlInsertions();
         var newHooks = new List<string>();
-        foreach (var hook in missing)
+        foreach (var hook in hooks)
         {
             if (root?.Find(hook) is not { } entry)
             {
@@ -78,29 +116,19 @@ internal sealed class LefthookSetup(GuardedFiles files) : IGitHookSetup
 
             if (Plan(text, entry, hook, insertions) is { } problem)
             {
-                return [.. messages, Refused($"{name}: {problem}, so Tenet did not change it", missing)];
+                return Problem($"{name}: {problem}, so Tenet did not change it");
             }
         }
 
         // A merge key at the top could already bring in the hook Tenet would add, which a new key would then replace.
         if (newHooks.Count > 0 && root is { SharesContent: true })
         {
-            return [.. messages, Refused($"{name}: its top level uses a YAML merge key, anchor or alias, so Tenet did not change it", missing)];
+            return Problem($"{name}: its top level uses a YAML merge key, anchor or alias, so Tenet did not change it");
         }
 
         // New hooks go at the end of the file, after any line added inside an existing hook at the same place.
         insertions.Add(text.Length, newHooks.SelectMany(NewHook));
-        var written = files.WriteText(site.RepositoryRoot, path, insertions.ApplyTo(text), executable: false);
-        if (!written.IsSuccess)
-        {
-            return [.. messages, new InitMessage(InitOutcome.Refused, written.Error.Message)];
-        }
-
-        messages.AddRange(missing.Select(hook =>
-            new InitMessage(InitOutcome.Changed, $"Added a `{CommandName}` command that runs `{HookCommand.For(HookToolName.Git, hook)}` to {name}.")));
-        messages.AddRange(newHooks.Select(hook =>
-            new InitMessage(InitOutcome.Note, $"Run `lefthook install` so git runs the new {hook} hook of {name}.")));
-        return messages;
+        return Result<(string Text, IReadOnlyList<string> NewHooks)>.Success((insertions.ApplyTo(text), newHooks));
     }
 
     // Adds the command inside an existing hook entry; returns a problem when its shape is not one Tenet edits.
@@ -166,6 +194,9 @@ internal sealed class LefthookSetup(GuardedFiles files) : IGitHookSetup
     ];
 
     private static int Step(int step) => step > 0 ? step : DefaultIndent;
+
+    private static Result<(string Text, IReadOnlyList<string> NewHooks)> Problem(string reason) =>
+        Result<(string Text, IReadOnlyList<string> NewHooks)>.Failure(new Error(ErrorCode.FileNotEditable, reason));
 
     private static InitMessage Refused(string reason, IEnumerable<string> hooks) =>
         new(InitOutcome.Refused,

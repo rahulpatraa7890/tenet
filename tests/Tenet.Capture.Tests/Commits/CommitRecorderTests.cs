@@ -148,6 +148,9 @@ public sealed class CommitRecorderTests
 
         public Task<Result<GitHooksLocation>> HooksLocationAsync(CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Commit capture does not look for hooks.");
+
+        public Task<Result<bool>> IsTrackedAsync(string path, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Commit capture does not ask whether a file is tracked.");
     }
 
     private sealed class FakeCommitStore : ICommitStore
