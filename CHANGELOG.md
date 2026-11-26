@@ -28,19 +28,21 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   may ask you to trust the new hooks. Exit 0 when done, 1 when a part could not be written (reported on stderr), 2
   for an invalid repo config.
 - `tenet uninstall [--purge]` removes what `tenet init` added: Tenet's Claude Code hook entries in
-  `.claude/settings.json`, Tenet's line in the git pre-commit and post-commit hooks (plain `.git/hooks`, husky, a
-  `core.hooksPath` inside the repository) or Tenet's lines in the lefthook or pre-commit framework config, and the
-  AGENTS.md block. When nothing else changed in a file since init, it is restored byte for byte. Files and folders
-  that `.tenet/installed.yml` says init created are deleted when nothing but Tenet's content is left in them; a file
-  the developer has written into since is kept and reported. The record is not trusted when git tracks it (it could
-  come from someone else's commit), when it is a link or when Tenet did not write it: then no file is deleted. An
-  entry or line that looks like Tenet's but is not exactly what init writes is reported and kept; so is a YAML config
-  whose Tenet lines changed since init. Nothing is written or deleted through a link. `.tenet/rules/`, the repo
-  config, the user config, the `.gitignore` entries and the CLAUDE.md include line are kept. `--purge` also deletes
-  `.tenet/tenet.db` and `.tenet/logs/`. Running it twice changes nothing the second time. Exit 0 when done, 1 when
+  `.claude/settings.json`, Tenet's line in the git pre-commit and post-commit hooks and Tenet's lines in the lefthook
+  or pre-commit framework config, in every hook setup that has them (`.git/hooks`, husky, lefthook, the pre-commit
+  framework, a `core.hooksPath` folder), not only the one in use now; and the AGENTS.md block. When nothing else
+  changed in a file since init, it is restored byte for byte. Files and folders that `.tenet/installed.yml` says init
+  created are deleted when nothing but Tenet's content is left in them; a file the developer has written into since
+  is kept and reported. In a `core.hooksPath` folder no file is ever deleted: Tenet's line is removed and the file
+  kept, with a note. The record is not trusted when git tracks it (it could come from someone else's commit), when
+  `.tenet` is a submodule or nested repository, when it is a link or when Tenet did not write it: then no file is
+  deleted. An entry or line that looks like Tenet's but is not exactly what init writes is reported and kept; so is a
+  YAML config whose Tenet lines changed since init, and a settings file with more Tenet entries than init writes.
+  Nothing is written or deleted through a link. `.tenet/rules/`, the repo config, the user config, the `.gitignore`
+  entries and the CLAUDE.md include line are kept. `--purge` also deletes Tenet's own files only: `.tenet/tenet.db*`
+  and `tenet-*.log` in `.tenet/logs/`. Running it twice changes nothing the second time. Exit 0 when done, 1 when
   something was refused or kept for you to handle (reported on stderr), 2 for a usage error.
-- `tenet init` now also records a hook script it creates in a `core.hooksPath` folder inside the repository
-  (`git_pre_commit` / `git_post_commit` in `.tenet/installed.yml`), so `tenet uninstall` can delete it again.
+- Git is run with `core.attributesFile=/dev/null`; Tenet no longer creates a temporary empty attributes file.
 - A command-line usage error (an unknown verb or option) exits 2.
 - `tenet hook claude-code session-start|model-switch|post-tool-use|stop` and `tenet hook git pre-commit|post-commit`
   read the hook call and do no work yet. A hook never breaks the AI tool or blocks a commit by failing: an unreadable

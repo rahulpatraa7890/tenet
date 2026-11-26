@@ -19,22 +19,22 @@ public sealed class GitClient : IGitClient
     // git config exits with 1 when no key matches: the repository simply names no filter driver.
     private const int ConfigNoMatchExitCode = 1;
 
+    // The index mode of a gitlink: a submodule's commit recorded in place of a folder.
+    private const string GitlinkMode = "160000 ";
+
     private readonly IProcessRunner runner;
     private readonly string repositoryRoot;
-    private readonly string emptyAttributesFile;
 
     /// <summary>
-    /// Runs git in <paramref name="repositoryRoot"/> through <paramref name="runner"/>. <paramref name="emptyAttributesFile"/>
-    /// is an empty file Tenet owns, used as <c>core.attributesFile</c> so the user's global attributes name no filter.
+    /// Runs git in <paramref name="repositoryRoot"/> through <paramref name="runner"/>. Every call sets
+    /// <c>core.attributesFile=/dev/null</c>, so the user's global attributes name no filter (SPEC.md §7.13).
     /// </summary>
-    public GitClient(IProcessRunner runner, string repositoryRoot, string emptyAttributesFile)
+    public GitClient(IProcessRunner runner, string repositoryRoot)
     {
         ArgumentNullException.ThrowIfNull(runner);
         ArgumentException.ThrowIfNullOrWhiteSpace(repositoryRoot);
-        ArgumentException.ThrowIfNullOrWhiteSpace(emptyAttributesFile);
         this.runner = runner;
         this.repositoryRoot = Path.GetFullPath(repositoryRoot);
-        this.emptyAttributesFile = emptyAttributesFile;
     }
 
     /// <inheritdoc />
@@ -129,24 +129,48 @@ public sealed class GitClient : IGitClient
             return Result<GitHooksLocation>.Failure(Failed(configQuery, configured.Value));
         }
 
-        // --git-path resolves core.hooksPath (also one set outside the repository) and linked worktrees the way git does.
+        // --git-path resolves core.hooksPath (also one set outside the repository) and linked worktrees the way git does;
+        // --git-common-dir is the git directory whose own hooks folder git uses when core.hooksPath is not set.
         var directory = await RunAsync(
-            GitCommandLine.Plain(safety.Value, "rev-parse", ["--git-path", "hooks"]), cancellationToken).ConfigureAwait(false);
+            GitCommandLine.Plain(safety.Value, "rev-parse", ["--git-path", "hooks", "--git-common-dir"]), cancellationToken).ConfigureAwait(false);
         if (!directory.IsSuccess)
         {
             return Result<GitHooksLocation>.Failure(directory.Error);
         }
 
         var configuredPath = configured.Value.ExitCode == 0 ? SingleLine(configured.Value.StandardOutput) : null;
-        var hooksDirectory = SingleLine(directory.Value.StandardOutput);
-        if (string.IsNullOrEmpty(hooksDirectory) || (configured.Value.ExitCode == 0 && configuredPath is null))
+        var lines = directory.Value.StandardOutput.Split('\n', 3);
+        var hooksDirectory = lines.Length == 3 && lines[2].Length == 0 ? SingleLine(lines[0]) : null;
+        var commonDirectory = lines.Length == 3 && lines[2].Length == 0 ? SingleLine(lines[1]) : null;
+        if (string.IsNullOrEmpty(hooksDirectory) || string.IsNullOrEmpty(commonDirectory) || (configured.Value.ExitCode == 0 && configuredPath is null))
         {
             return Result<GitHooksLocation>.Failure(new Error(ErrorCode.GitFailed, "git returned no usable hooks folder."));
         }
 
         return Result<GitHooksLocation>.Success(new GitHooksLocation(
             configuredPath?.Length > 0 ? configuredPath : null,
-            Path.GetFullPath(Path.Combine(repositoryRoot, hooksDirectory))));
+            Path.GetFullPath(Path.Combine(repositoryRoot, hooksDirectory)),
+            Path.GetFullPath(Path.Combine(repositoryRoot, commonDirectory, "hooks"))));
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<bool>> IsGitlinkAsync(string path, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        var safety = await SafetyAsync(cancellationToken).ConfigureAwait(false);
+        if (!safety.IsSuccess)
+        {
+            return Result<bool>.Failure(safety.Error);
+        }
+
+        // Each NUL-ended record is "<mode> <object> <stage>\t<path>"; a gitlink (submodule) has mode 160000.
+        var listed = await RunAsync(
+            GitCommandLine.Plain(safety.Value, "ls-files", ["-z", "--stage", "--", ":(literal,icase)" + path]),
+            cancellationToken).ConfigureAwait(false);
+        return listed.IsSuccess
+            ? Result<bool>.Success(listed.Value.StandardOutput.Split('\0').Any(entry => entry.StartsWith(GitlinkMode, StringComparison.Ordinal)
+                && entry[(entry.IndexOf('\t', StringComparison.Ordinal) + 1)..].Equals(path, StringComparison.OrdinalIgnoreCase)))
+            : Result<bool>.Failure(listed.Error);
     }
 
     /// <inheritdoc />
@@ -193,7 +217,7 @@ public sealed class GitClient : IGitClient
     // Listed again for every operation, so a filter driver added since the last call is still blanked.
     private async Task<Result<GitSafety>> SafetyAsync(CancellationToken cancellationToken)
     {
-        var query = GitCommandLine.SafetyQuery(repositoryRoot, emptyAttributesFile);
+        var query = GitCommandLine.SafetyQuery(repositoryRoot);
         var run = await runner.RunAsync(query.Request, cancellationToken).ConfigureAwait(false);
         if (!run.IsSuccess)
         {
@@ -201,7 +225,7 @@ public sealed class GitClient : IGitClient
         }
 
         return run.Value.ExitCode is 0 or ConfigNoMatchExitCode
-            ? GitSafetyParser.Parse(run.Value.ExitCode == 0 ? run.Value.StandardOutputBytes : [], repositoryRoot, emptyAttributesFile)
+            ? GitSafetyParser.Parse(run.Value.ExitCode == 0 ? run.Value.StandardOutputBytes : [], repositoryRoot)
             : Result<GitSafety>.Failure(Failed(query, run.Value));
     }
 

@@ -24,6 +24,12 @@ internal sealed class GuardedDeletions
                 return Result.Failure(GuardedFiles.NotEditable(path, "it is a folder"));
             }
 
+            // Checked once more right before the delete: a link made since the first check is refused.
+            if (GuardedFiles.Refuse(baseFolder, path) is { } link)
+            {
+                return Result.Failure(link);
+            }
+
             File.Delete(path);
             return Result.Success();
         }

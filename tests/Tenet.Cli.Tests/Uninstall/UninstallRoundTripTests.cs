@@ -44,6 +44,8 @@ public sealed class UninstallRoundTripTests : IAsyncLifetime
         "﻿{\n  // team settings\n  \"outputStyle\": \"Erklärend\",\n  \"hooks\": {}\n}\n",
         "{}",
         "{\n}\n",
+        // An event list that was empty before init stays.
+        "{\n  \"hooks\": {\n    \"Stop\": [\n    ]\n  }\n}\n",
         // An event Tenet uses already has another hook; another event with an empty list.
         "{\n  \"hooks\": {\n    \"Stop\": [\n      { \"hooks\": [ { \"type\": \"command\", \"command\": \"say done\" } ] }\n    ],\n    \"SessionStart\": []\n  }\n}\n",
         // A byte order mark, CRLF, tabs and a comment, with hooks of another tool on two of Tenet's events.
@@ -137,14 +139,59 @@ public sealed class UninstallRoundTripTests : IAsyncLifetime
         await AssertRoundTripAsync();
     }
 
+    // In a core.hooksPath folder uninstall never deletes a file (SPEC.md §7.15): the script init created stays, with
+    // only its #! line left, and the output says so.
     [Fact]
-    public async Task FR20_CoreHooksPathInsideTheRepository_ScriptsAreRestoredAndTheCreatedOneIsGone()
+    public async Task FR20_CoreHooksPathInsideTheRepository_ScriptsAreRestoredAndNoFileIsDeleted()
     {
         await repository.GitAsync("config", "core.hooksPath", "tools/githooks");
-        repository.Write("tools/githooks/pre-commit", "#!/usr/bin/env bash\nset -e\n./tools/check.sh\n");
+        const string existing = "#!/usr/bin/env bash\nset -e\n./tools/check.sh\n";
+        repository.Write("tools/githooks/pre-commit", existing);
 
-        await AssertRoundTripAsync();
-        Assert.False(repository.Exists("tools/githooks/post-commit"));
+        var run = await InitThenUninstallAsync();
+
+        Assert.Equal(existing, repository.Read("tools/githooks/pre-commit"));
+        Assert.Equal("#!/bin/sh\n", repository.Read("tools/githooks/post-commit"));
+        Assert.Contains("Kept tools/githooks/post-commit", run.Output, StringComparison.Ordinal);
+    }
+
+    // init writes into the setup in use at the time; uninstall cleans every setup that holds Tenet's lines (SPEC.md
+    // §7.15), so a hook manager added after init does not leave a line that calls a missing `tenet`.
+    [Fact]
+    public async Task FR20_HuskyAddedAfterInit_GitHooksAreStillCleaned()
+    {
+        var before = RepositoryState.Capture(repository);
+        await InitRun.RunAsync(repository);
+        repository.Write(".husky/pre-commit", "npm test\n");
+
+        var run = await UninstallRun.RunAsync(repository);
+
+        Assert.True(run.ExitCode == 0, run.ToString());
+        Assert.False(repository.Exists(".git/hooks/pre-commit"));
+        Assert.False(repository.Exists(".git/hooks/post-commit"));
+        Assert.Equal("npm test\n", repository.Read(".husky/pre-commit"));
+        File.Delete(repository.PathOf(".husky/pre-commit"));
+        Directory.Delete(repository.PathOf(".husky"));
+        Assert.Equal(before, RepositoryState.Capture(repository));
+    }
+
+    [Fact]
+    public async Task FR20_TwoManagersEachWithTenetsLines_BothAreRestored()
+    {
+        const string preCommitConfig = "repos:\n  - repo: https://example.invalid/hooks\n    rev: v1.0.0\n    hooks:\n      - id: end-of-file-fixer\n";
+        const string lefthookConfig = "pre-commit:\n  commands:\n    lint:\n      run: x\n";
+        repository.Write(".pre-commit-config.yaml", preCommitConfig);
+        await InitRun.RunAsync(repository);
+        repository.Write("lefthook.yml", lefthookConfig);
+        await InitRun.RunAsync(repository);
+        Assert.NotEqual(preCommitConfig, repository.Read(".pre-commit-config.yaml"));
+        Assert.NotEqual(lefthookConfig, repository.Read("lefthook.yml"));
+
+        var run = await UninstallRun.RunAsync(repository);
+
+        Assert.True(run.ExitCode == 0, run.ToString());
+        Assert.Equal(preCommitConfig, repository.Read(".pre-commit-config.yaml"));
+        Assert.Equal(lefthookConfig, repository.Read("lefthook.yml"));
     }
 
     [Theory]

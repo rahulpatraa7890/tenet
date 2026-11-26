@@ -66,6 +66,17 @@ internal sealed class ClaudeCodeHooksRemovalStep(GuardedFiles files, GuardedDele
         messages.AddRange(LooseEntries(settings.Value.Hooks).Select(command => new InitMessage(
             InitOutcome.Refused,
             $"{Label}: an entry running `{command}` is not exactly what Tenet writes, so Tenet kept it. Remove it yourself.")));
+
+        // init writes one group per entry; more is not init's file, and is left as it is before any work grows with it.
+        if (entries.FirstOrDefault(entry => Groups(settings.Value.Hooks, entry).Skip(1).Any()) is { } repeated)
+        {
+            messages.Add(new InitMessage(
+                InitOutcome.Refused,
+                $"{Label} has more Tenet entries than tenet init writes ({repeated.Event} runs `{repeated.Command}` more than once), "
+                + "so Tenet did not change it. Remove the extra entries yourself."));
+            return null;
+        }
+
         var found = entries.Where(entry => Groups(settings.Value.Hooks, entry).Any()).ToList();
         if (found.Count == 0)
         {
@@ -73,12 +84,16 @@ internal sealed class ClaudeCodeHooksRemovalStep(GuardedFiles files, GuardedDele
             return text;
         }
 
-        var candidates = Plans(settings.Value).Select(plan => Apply(text, plan)).OfType<string>().ToList();
-        var exact = candidates.FirstOrDefault(candidate =>
+        // Of the plans that give init's file back, the one that removes most is used: an event list or hooks object init
+        // created looks byte for byte like an empty one init added to, and the created one is far more common (a fresh
+        // repository, settings without hooks). SPEC.md §7.15 says the least; that conflicts with FR-20 and waits for the owner
+        // (T1.17 re-review). When no plan gives the file back (it changed since init), the one that removes most as well.
+        var candidates = Plans(settings.Value).Select(plan => Apply(settings.Value, plan)).OfType<string>().ToList();
+        var exact = candidates.LastOrDefault(candidate =>
             ClaudeCodeSettings.Parse(candidate) is { IsSuccess: true } parsed
             && ClaudeCodeSettings.Insert(parsed.Value, found) is { IsSuccess: true } again
             && again.Value == text);
-        var result = exact ?? candidates.FirstOrDefault();
+        var result = exact ?? candidates.LastOrDefault();
         if (result is null)
         {
             messages.Add(new InitMessage(
@@ -95,84 +110,74 @@ internal sealed class ClaudeCodeHooksRemovalStep(GuardedFiles files, GuardedDele
         return written.IsSuccess ? result : null;
     }
 
-    // What init may have created as a whole: the hooks object, when it holds only events with only Tenet's groups, then
-    // each such set of events, largest first; the last plan removes the groups alone. When no plan gives init's file
-    // back, the first that applies is used, so a list or object holding nothing but Tenet's entries still goes with them.
+    // From least to most removed: Tenet's groups alone; then also each set of event lists that hold nothing but Tenet's
+    // groups, smallest first; last, the whole hooks object when it holds nothing but such lists.
     private IEnumerable<Plan> Plans(SettingsOutline settings)
     {
         var events = settings.Hooks?.Members
             .Where(member => member.Value is JsonOutlineArray { Items.Count: > 0 } groups
-                             && entries.FirstOrDefault(entry => entry.Event == member.Name) is { } entry
+                             && Entry(member.Name) is { } entry
                              && groups.Items.All(group => ClaudeCodeSettings.IsTenetGroup(group, entry)))
             .Select(member => member.Name)
             .ToList() ?? [];
+        foreach (var mask in Enumerable.Range(0, 1 << events.Count).OrderBy(mask => int.PopCount(mask)))
+        {
+            yield return new Plan(WholeHooks: false, WholeEvents: [.. events.Where((_, index) => (mask & (1 << index)) != 0)]);
+        }
+
         if (settings.Hooks is { Members.Count: > 0 } hooks && events.Count == hooks.Members.Count)
         {
             yield return new Plan(WholeHooks: true, WholeEvents: []);
         }
-
-        foreach (var mask in Enumerable.Range(0, 1 << events.Count).OrderByDescending(mask => int.PopCount(mask)))
-        {
-            yield return new Plan(WholeHooks: false, WholeEvents: [.. events.Where((_, index) => (mask & (1 << index)) != 0)]);
-        }
     }
 
-    // The text with the plan applied, one node at a time from the end; null when a node cannot be removed cleanly.
-    private string? Apply(string text, Plan plan)
+    // The text with the plan applied, every range taken from this one outline; null when a node cannot be removed cleanly.
+    private string? Apply(SettingsOutline settings, Plan plan)
     {
-        var utf8 = Encoding.UTF8.GetBytes(text);
-        while (ClaudeCodeSettings.Parse(Encoding.UTF8.GetString(utf8)) is { IsSuccess: true } parsed)
+        if (settings.Hooks is not { } hooks)
         {
-            var (root, hooks) = (parsed.Value.Root, parsed.Value.Hooks);
-            if (hooks is null)
-            {
-                return Encoding.UTF8.GetString(utf8);
-            }
-
-            if (plan.WholeHooks)
-            {
-                return JsonRemovals.RemoveMember(utf8, root, root.Members.ToList().FindIndex(member => member.Name == "hooks")) is { } without
-                    ? Encoding.UTF8.GetString(without)
-                    : null;
-            }
-
-            var (found, removed) = Next(utf8, hooks, plan);
-            if (!found)
-            {
-                return Encoding.UTF8.GetString(utf8);
-            }
-
-            if (removed is null)
-            {
-                return null;
-            }
-
-            utf8 = removed;
+            return null;
         }
 
-        return null;
-    }
+        var ranges = new List<(int From, int To)>();
+        if (plan.WholeHooks)
+        {
+            var index = settings.Root.Members.ToList().FindIndex(member => member.Name == "hooks");
+            return JsonRemovals.Members(settings.Utf8, settings.Root, new HashSet<int> { index }) is { } whole
+                ? Encoding.UTF8.GetString(JsonRemovals.Cut(settings.Utf8, whole))
+                : null;
+        }
 
-    // The bytes with the last node of the plan removed (null when it cannot be removed cleanly); Found is false when none is left.
-    private (bool Found, byte[]? Removed) Next(byte[] utf8, JsonOutlineObject hooks, Plan plan)
-    {
-        for (var index = hooks.Members.Count - 1; index >= 0; index--)
+        var wholeEvents = new HashSet<int>();
+        for (var index = 0; index < hooks.Members.Count; index++)
         {
             var member = hooks.Members[index];
             if (plan.WholeEvents.Contains(member.Name))
             {
-                return (true, JsonRemovals.RemoveMember(utf8, hooks, index));
+                wholeEvents.Add(index);
             }
-
-            if (member.Value is JsonOutlineArray groups && entries.FirstOrDefault(entry => entry.Event == member.Name) is { } entry
-                && groups.Items.ToList().FindLastIndex(group => ClaudeCodeSettings.IsTenetGroup(group, entry)) is >= 0 and var last)
+            else if (member.Value is JsonOutlineArray groups && Entry(member.Name) is { } entry)
             {
-                return (true, JsonRemovals.RemoveItem(utf8, groups, last));
+                var tenet = Enumerable.Range(0, groups.Items.Count).Where(item => ClaudeCodeSettings.IsTenetGroup(groups.Items[item], entry)).ToHashSet();
+                if (JsonRemovals.Items(settings.Utf8, groups, tenet) is not { } items)
+                {
+                    return null;
+                }
+
+                ranges.AddRange(items);
             }
         }
 
-        return (false, null);
+        if (JsonRemovals.Members(settings.Utf8, hooks, wholeEvents) is not { } members)
+        {
+            return null;
+        }
+
+        ranges.AddRange(members);
+        return Encoding.UTF8.GetString(JsonRemovals.Cut(settings.Utf8, ranges));
     }
+
+    private ClaudeCodeHookEntry? Entry(string hookEvent) => entries.FirstOrDefault(entry => entry.Event == hookEvent);
 
     private IEnumerable<JsonOutlineNode> Groups(JsonOutlineObject? hooks, ClaudeCodeHookEntry entry) =>
         hooks?.Find(entry.Event)?.Value is JsonOutlineArray groups ? groups.Items.Where(group => ClaudeCodeSettings.IsTenetGroup(group, entry)) : [];

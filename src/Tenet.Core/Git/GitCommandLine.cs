@@ -25,9 +25,9 @@ internal static class GitCommandLine
     /// <c>git config -z --get-regexp</c> for <see cref="SafetyKeys"/>. It runs before the filter drivers are known, with
     /// every other safe option; listing config runs no filter.
     /// </summary>
-    public static GitInvocation SafetyQuery(string repositoryRoot, string emptyAttributesFile) =>
+    public static GitInvocation SafetyQuery(string repositoryRoot) =>
         new("config", new ProcessRequest(
-            Executable, [.. Global(repositoryRoot, emptyAttributesFile), "config", "-z", "--get-regexp", SafetyKeys]));
+            Executable, [.. Global(repositoryRoot), "config", "-z", "--get-regexp", SafetyKeys]));
 
     /// <summary>A command whose output is not a diff (patch-id).</summary>
     public static GitInvocation Plain(GitSafety safety, string subcommand, IEnumerable<string> arguments, byte[]? standardInput = null) =>
@@ -47,12 +47,12 @@ internal static class GitCommandLine
             [.. Safe(safety), "--attr-source=" + safety.EmptyTree, subcommand, .. DiffOptions, .. arguments]));
 
     private static IEnumerable<string> Safe(GitSafety safety) =>
-        Global(safety.RepositoryRoot, safety.EmptyAttributesFile).Concat(BlankFilters(safety.FilterDrivers));
+        Global(safety.RepositoryRoot).Concat(BlankFilters(safety.FilterDrivers));
 
-    private static string[] Global(string repositoryRoot, string emptyAttributesFile) =>
+    private static string[] Global(string repositoryRoot) =>
     [
         "-C", repositoryRoot, "--no-lazy-fetch", "--work-tree=" + repositoryRoot,
-        "-c", "core.fsmonitor=false", "-c", "core.pager=cat", "-c", "core.attributesFile=" + emptyAttributesFile,
+        "-c", "core.fsmonitor=false", "-c", "core.pager=cat", "-c", "core.attributesFile=/dev/null",
     ];
 
     private static IEnumerable<string> BlankFilters(IEnumerable<string> drivers) =>

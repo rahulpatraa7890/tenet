@@ -34,4 +34,10 @@ public interface IGitClient
     /// the repository tracks it. The path is matched literally, never as a pattern.
     /// </summary>
     Task<Result<bool>> IsTrackedAsync(string path, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// True when git's index has a gitlink (a submodule) at the repository-relative <paramref name="path"/>, in any upper or
+    /// lower case. The path is matched literally, never as a pattern.
+    /// </summary>
+    Task<Result<bool>> IsGitlinkAsync(string path, CancellationToken cancellationToken);
 }

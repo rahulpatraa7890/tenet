@@ -71,7 +71,7 @@ internal static class CompositionRoot
     }
 
     /// <summary>The object graph of <c>tenet init</c> for the repository at <paramref name="repositoryRoot"/>.</summary>
-    internal static InitService CreateInitService(string repositoryRoot, ConfigFolders configFolders, string emptyAttributesFile)
+    internal static InitService CreateInitService(string repositoryRoot, ConfigFolders configFolders)
     {
         var files = new GuardedFiles();
         IInitStep[] steps =
@@ -81,18 +81,18 @@ internal static class CompositionRoot
             new AgentsBlockStep(files),
             new ClaudeIncludeStep(files),
             new ClaudeCodeHooksStep(files, ClaudeCodeHookEntry.All),
-            new GitHooksStep(CreateGitClient(repositoryRoot, emptyAttributesFile), CreateGitHookSetups(files, new GuardedDeletions())),
+            new GitHooksStep(CreateGitClient(repositoryRoot), CreateGitHookSetups(files, new GuardedDeletions())),
         ];
         return new InitService(
             repositoryRoot, new RepoConfigFile(files), new YamlRepoConfig(repositoryRoot), steps, new InstalledRecord(files), new TrustNoticeStep());
     }
 
     /// <summary>The object graph of <c>tenet uninstall</c> for the repository at <paramref name="repositoryRoot"/>.</summary>
-    internal static UninstallService CreateUninstallService(string repositoryRoot, string emptyAttributesFile, bool purge)
+    internal static UninstallService CreateUninstallService(string repositoryRoot, bool purge)
     {
         var files = new GuardedFiles();
         var deletions = new GuardedDeletions();
-        var git = CreateGitClient(repositoryRoot, emptyAttributesFile);
+        var git = CreateGitClient(repositoryRoot);
         IUninstallStep[] steps =
         [
             new ClaudeCodeHooksRemovalStep(files, deletions, ClaudeCodeHookEntry.All),
@@ -103,8 +103,7 @@ internal static class CompositionRoot
         return new UninstallService(repositoryRoot, git, new InstalledRecord(files), steps);
     }
 
-    private static GitClient CreateGitClient(string repositoryRoot, string emptyAttributesFile) =>
-        new(new TimeoutProcessRunner(new SystemProcessRunner(), GitTimeout), repositoryRoot, emptyAttributesFile);
+    private static GitClient CreateGitClient(string repositoryRoot) => new(new TimeoutProcessRunner(new SystemProcessRunner(), GitTimeout), repositoryRoot);
 
     // The first setup that applies is used: the managers first, plain .git/hooks last (SPEC.md §7.11).
     private static IGitHookSetup[] CreateGitHookSetups(GuardedFiles files, GuardedDeletions deletions)
@@ -121,17 +120,17 @@ internal static class CompositionRoot
     }
 
     private static Task<int> RunInitAsync(CliEnvironment environment, bool noHooks, CancellationToken cancellationToken) =>
-        RunInRepositoryAsync(environment, "init", (repositoryRoot, emptyAttributesFile) =>
-            new InitHandler(CreateInitService(repositoryRoot, environment.ConfigFolders, emptyAttributesFile), environment.Output, environment.Error)
+        RunInRepositoryAsync(environment, "init", repositoryRoot =>
+            new InitHandler(CreateInitService(repositoryRoot, environment.ConfigFolders), environment.Output, environment.Error)
                 .RunAsync(noHooks, cancellationToken));
 
     private static Task<int> RunUninstallAsync(CliEnvironment environment, bool purge, CancellationToken cancellationToken) =>
-        RunInRepositoryAsync(environment, "uninstall", (repositoryRoot, emptyAttributesFile) =>
-            new UninstallHandler(CreateUninstallService(repositoryRoot, emptyAttributesFile, purge), environment.Output, environment.Error)
+        RunInRepositoryAsync(environment, "uninstall", repositoryRoot =>
+            new UninstallHandler(CreateUninstallService(repositoryRoot, purge), environment.Output, environment.Error)
                 .RunAsync(cancellationToken));
 
-    // Finds the repository and gives the verb an empty attributes file for GitClient; outside a repository it is exit 1.
-    private static async Task<int> RunInRepositoryAsync(CliEnvironment environment, string verb, Func<string, string, Task<int>> run)
+    // Finds the repository the verb runs in; outside a repository it is exit 1.
+    private static async Task<int> RunInRepositoryAsync(CliEnvironment environment, string verb, Func<string, Task<int>> run)
     {
         if (RepositoryRootFinder.Find(environment.WorkingDirectory) is not { } repositoryRoot)
         {
@@ -140,15 +139,6 @@ internal static class CompositionRoot
             return NotInRepositoryExitCode;
         }
 
-        // GitClient needs an empty attributes file Tenet owns (SPEC.md §7.13); a new temp file is empty and Tenet's.
-        var emptyAttributesFile = Path.GetTempFileName();
-        try
-        {
-            return await run(repositoryRoot, emptyAttributesFile).ConfigureAwait(false);
-        }
-        finally
-        {
-            File.Delete(emptyAttributesFile);
-        }
+        return await run(repositoryRoot).ConfigureAwait(false);
     }
 }

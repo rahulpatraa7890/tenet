@@ -80,10 +80,10 @@ public sealed class InstalledRecordTests : IAsyncLifetime
         Assert.Equal("false", Flags()["git_pre_commit"]);
     }
 
-    // A core.hooksPath inside the repository is git's hooks folder, so a script init creates there is a git hook script
-    // (T1.17: uninstall can then delete it again).
+    // Each flag maps to one fixed path (SPEC.md §7.15): a script init creates in a core.hooksPath folder is not recorded,
+    // so uninstall never deletes a file there (T1.17 security review).
     [Fact]
-    public async Task FR16_ScriptCreatedInCoreHooksPathInsideTheRepository_IsRecordedAsAGitHook()
+    public async Task FR16_ScriptCreatedInCoreHooksPath_IsNotRecorded()
     {
         await repository.GitAsync("config", "core.hooksPath", "tools/githooks");
         repository.Write("tools/githooks/pre-commit", "#!/bin/sh\necho hi\n");
@@ -91,7 +91,7 @@ public sealed class InstalledRecordTests : IAsyncLifetime
         await InitRun.RunAsync(repository);
 
         Assert.Equal("false", Flags()["git_pre_commit"]);
-        Assert.Equal("true", Flags()["git_post_commit"]);
+        Assert.Equal("false", Flags()["git_post_commit"]);
     }
 
     [Fact]

@@ -26,15 +26,12 @@ internal sealed class TempRepository : IDisposable
     /// <summary>The user config file Tenet would create under <see cref="ConfigHome"/>.</summary>
     public string UserConfigFile => Path.Combine(ConfigHome, "tenet", "config.yml");
 
-    /// <summary>The empty attributes file the composition root gives GitClient.</summary>
-    public string EmptyAttributesFile => Path.Combine(Outside, "empty-attributes");
 
     public static async Task<TempRepository> CreateAsync()
     {
         var root = Path.Combine(Path.GetTempPath(), "tenet-tests-init-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         Directory.CreateDirectory(root + "-outside");
-        File.WriteAllBytes(Path.Combine(root + "-outside", "empty-attributes"), []);
         var repository = new TempRepository(root);
         await repository.GitAsync("init", "--quiet");
         return repository;
@@ -42,7 +39,7 @@ internal sealed class TempRepository : IDisposable
 
     /// <summary>A hardened GitClient on this repository with a generous time limit.</summary>
     public GitClient Client() =>
-        new(new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(60)), Root, EmptyAttributesFile);
+        new(new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(60)), Root);
 
     public string PathOf(string relativePath) => Path.Combine(Root, relativePath);
 

@@ -6,11 +6,14 @@ namespace Tenet.Cli.Init;
 /// <summary>
 /// A <c>core.hooksPath</c> that no other hook manager owns (SPEC.md §7.11). Tenet adds its line to the scripts there,
 /// but only when the folder is inside the repository: a hooks path elsewhere (a folder shared by all of the user's
-/// repositories, or one a repository's config points anywhere) is outside what Tenet may write (R-SEC-6). That folder is
-/// git's hooks folder, so a script init creates there is recorded as the git pre-commit or post-commit script.
+/// repositories, or one a repository's config points anywhere) is outside what Tenet may write (R-SEC-6). A script there
+/// may be committed and shared, so no <c>installed.yml</c> flag names it: uninstall takes Tenet's line out and never
+/// deletes the file (§7.15).
 /// </summary>
 internal sealed class HooksPathSetup(HookScripts scripts) : IGitHookSetup
 {
+    private static readonly string[] HuskyFolders = [".husky", Path.Combine(".husky", "_")];
+
     /// <inheritdoc />
     public bool Applies(GitHookSite site) => site.Location.ConfiguredPath is not null;
 
@@ -30,12 +33,17 @@ internal sealed class HooksPathSetup(HookScripts scripts) : IGitHookSetup
         }
 
         return [.. hookNames.Select(hook => scripts.Add(
-            site.RepositoryRoot, ScriptPath(site, hook), Display(relative, hook), hook, afterHuskyLoader: false, Item(hook)))];
+            site.RepositoryRoot, ScriptPath(site, hook), Display(relative, hook), hook, afterHuskyLoader: false, createdItem: null))];
     }
 
     /// <inheritdoc />
     public IReadOnlyList<InitMessage> Remove(GitHookSite site, IReadOnlyList<string> hookNames, IReadOnlySet<InstalledItem> installed)
     {
+        if (site.Location.ConfiguredPath is null || IsOtherSetupsFolder(site))
+        {
+            return [];
+        }
+
         if (RelativeFolder(site) is not { } relative)
         {
             return
@@ -47,8 +55,29 @@ internal sealed class HooksPathSetup(HookScripts scripts) : IGitHookSetup
             ];
         }
 
-        return [.. hookNames.SelectMany(hook => scripts.Remove(
-            site.RepositoryRoot, ScriptPath(site, hook), Display(relative, hook), hook, Item(hook), installed))];
+        var messages = new List<InitMessage>();
+        foreach (var hook in hookNames)
+        {
+            var removed = scripts.Remove(site.RepositoryRoot, ScriptPath(site, hook), Display(relative, hook), hook, createdItem: null, installed);
+            messages.AddRange(removed);
+            if (removed.Any(message => message.Outcome == InitOutcome.Changed))
+            {
+                messages.Add(new InitMessage(
+                    InitOutcome.Note,
+                    $"Kept {Display(relative, hook)}: Tenet never deletes a file in a core.hooksPath folder; delete it yourself if you do not need it."));
+            }
+        }
+
+        return messages;
+    }
+
+    // husky's folders and the git directory's own hooks folder are cleaned by their own setups, with their own flags.
+    private static bool IsOtherSetupsFolder(GitHookSite site)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(site.Location.Directory));
+        return string.Equals(folder, Path.TrimEndingDirectorySeparator(site.Location.GitDirectoryHooks), comparison)
+               || HuskyFolders.Any(husky => string.Equals(folder, Path.Combine(site.RepositoryRoot, husky), comparison));
     }
 
     // The hooks folder relative to the repository root, or null when it is the root itself or outside it.
@@ -63,6 +92,4 @@ internal sealed class HooksPathSetup(HookScripts scripts) : IGitHookSetup
     private static string ScriptPath(GitHookSite site, string hook) => Path.Combine(site.Location.Directory, hook);
 
     private static string Display(string relative, string hook) => Path.Combine(relative, hook).Replace(Path.DirectorySeparatorChar, '/');
-
-    private static InstalledItem Item(string hook) => hook == GitHooksStep.PreCommit ? InstalledItem.GitPreCommit : InstalledItem.GitPostCommit;
 }
