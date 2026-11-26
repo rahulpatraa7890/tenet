@@ -66,10 +66,11 @@ internal sealed class HookScripts(GuardedFiles files)
 
     /// <summary>
     /// Checks, reading only, that the script at <paramref name="scriptPath"/> has exactly the line <see cref="Add"/> writes
-    /// for <paramref name="hookName"/> and no other line carrying Tenet's marker (SPEC.md §7.13, §7.14). No line of the
+    /// for <paramref name="hookName"/>, once and where <see cref="Add"/> puts it (after husky 8's loader when
+    /// <paramref name="afterHuskyLoader"/>), and no other line carrying Tenet's marker (SPEC.md §7.13, §7.14). No line of the
     /// script is repeated in the result: it comes from the repository.
     /// </summary>
-    public DiagnosticResult Inspect(string baseFolder, string scriptPath, string displayPath, string hookName)
+    public DiagnosticResult Inspect(string baseFolder, string scriptPath, string displayPath, string hookName, bool afterHuskyLoader)
     {
         var command = HookCommand.For(HookToolName.Git, hookName);
         var line = HookCommand.ScriptLine(HookToolName.Git, hookName, stopsOnFailure: hookName == StoppingHook);
@@ -92,8 +93,22 @@ internal sealed class HookScripts(GuardedFiles files)
                 $"Change it back to `{line}`, or remove it and run `tenet init`.");
         }
 
-        return marked.Count == 0
-            ? DiagnosticResult.Fail($"{displayPath} does not run `{command}`.", "Run `tenet init`.")
-            : DiagnosticResult.Ok($"{displayPath} runs `{command}`.");
+        if (marked.Count == 0)
+        {
+            return DiagnosticResult.Fail($"{displayPath} does not run `{command}`.", "Run `tenet init`.");
+        }
+
+        // Where init puts the line: the script without it, given to init's own insertion, must give the script back.
+        // Anywhere later, an earlier `exit` or `exec` (or a failing command under `set -e`) would skip Tenet.
+        var withoutTenet = MarkedLines.RemoveLines(text, line);
+        var placed = afterHuskyLoader
+            ? MarkedLines.InsertAfterHuskyLoaderLine(withoutTenet, line)
+            : MarkedLines.InsertAfterInterpreterLine(withoutTenet, line);
+        var after = afterHuskyLoader ? "the #! line (or husky's loader line)" : "the #! line (or at the top when there is none)";
+        return placed == text
+            ? DiagnosticResult.Ok($"{displayPath} runs `{command}`.")
+            : DiagnosticResult.Fail(
+                $"{displayPath} runs `{command}`, but not once and right after {after}, so commands before it can skip Tenet.",
+                $"Move `{line}` to right after {after}, or remove it and run `tenet init`.");
     }
 }

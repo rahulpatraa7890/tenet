@@ -73,10 +73,10 @@ internal static class CompositionRoot
     }
 
     /// <summary>The object graph of <c>tenet init</c> for the repository at <paramref name="repositoryRoot"/>.</summary>
-    internal static InitService CreateInitService(string repositoryRoot, ConfigFolders configFolders, string emptyAttributesFile)
+    internal static InitService CreateInitService(string repositoryRoot, ConfigFolders configFolders)
     {
         var files = new GuardedFiles();
-        var git = CreateGitClient(repositoryRoot, emptyAttributesFile);
+        var git = CreateGitClient(repositoryRoot);
         var gitHookSetups = CreateGitHookSetups(files);
         IInitStep[] steps =
         [
@@ -95,12 +95,12 @@ internal static class CompositionRoot
     /// The checks of <c>tenet doctor</c> run in <paramref name="workingDirectory"/> (SPEC.md §7.14), in the order they are
     /// printed. Outside a repository only the checks that need none run.
     /// </summary>
-    internal static IReadOnlyList<IDiagnostic> CreateDiagnostics(string workingDirectory, ConfigFolders configFolders, string emptyAttributesFile)
+    internal static IReadOnlyList<IDiagnostic> CreateDiagnostics(string workingDirectory, ConfigFolders configFolders)
     {
         var repositoryRoot = RepositoryRootFinder.Find(workingDirectory);
 
         // `git --version` needs no repository; outside one, git runs in the working folder.
-        var git = CreateGitClient(repositoryRoot ?? Path.GetFullPath(workingDirectory), emptyAttributesFile);
+        var git = CreateGitClient(repositoryRoot ?? Path.GetFullPath(workingDirectory));
         var userConfig = new UserConfigDiagnostic(UserConfigPath.Resolve(configFolders), path => new YamlUserConfig(path));
         if (repositoryRoot is null)
         {
@@ -109,7 +109,8 @@ internal static class CompositionRoot
 
         var files = new GuardedFiles();
         var repoConfig = new YamlRepoConfig(repositoryRoot);
-        var database = new DatabaseInspector(new SqliteConnectionFactory(Path.Combine(repositoryRoot, ".tenet", "tenet.db")));
+        var databasePath = Path.Combine(repositoryRoot, ".tenet", "tenet.db");
+        var database = new DatabaseInspector(databasePath, new SqliteConnectionFactory(databasePath));
         return
         [
             new GitDiagnostic(git),
@@ -119,12 +120,12 @@ internal static class CompositionRoot
             new RepoConfigDiagnostic(repoConfig),
             new ClaudeCodeHooksDiagnostic(repositoryRoot, files, repoConfig, ClaudeCodeHookEntry.All),
             new GitHooksDiagnostic(repositoryRoot, git, repoConfig, CreateGitHookSetups(files)),
-            new DatabaseDiagnostic(repositoryRoot, database, TenetMigrations.CreateReader().Read().Count),
+            new DatabaseDiagnostic(repositoryRoot, git, database, TenetMigrations.CreateReader().Read().Count),
         ];
     }
 
-    private static GitClient CreateGitClient(string repositoryRoot, string emptyAttributesFile) =>
-        new(new TimeoutProcessRunner(new SystemProcessRunner(), GitTimeout), repositoryRoot, emptyAttributesFile);
+    private static GitClient CreateGitClient(string repositoryRoot) =>
+        new(new TimeoutProcessRunner(new SystemProcessRunner(), GitTimeout), repositoryRoot);
 
     // The first setup that applies is used: the managers first, plain .git/hooks last (SPEC.md §7.11).
     private static IGitHookSetup[] CreateGitHookSetups(GuardedFiles files)
@@ -141,21 +142,9 @@ internal static class CompositionRoot
         ];
     }
 
-    private static async Task<int> RunDoctorAsync(CliEnvironment environment, DoctorFormat format, CancellationToken cancellationToken)
-    {
-        // GitClient needs an empty attributes file Tenet owns (SPEC.md §7.13): a new temp file, outside the repository,
-        // deleted afterwards.
-        var emptyAttributesFile = Path.GetTempFileName();
-        try
-        {
-            var diagnostics = CreateDiagnostics(environment.WorkingDirectory, environment.ConfigFolders, emptyAttributesFile);
-            return await new DoctorHandler(new DoctorService(diagnostics), environment.Output).RunAsync(format, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            File.Delete(emptyAttributesFile);
-        }
-    }
+    private static Task<int> RunDoctorAsync(CliEnvironment environment, DoctorFormat format, CancellationToken cancellationToken) =>
+        new DoctorHandler(new DoctorService(CreateDiagnostics(environment.WorkingDirectory, environment.ConfigFolders)), environment.Output)
+            .RunAsync(format, cancellationToken);
 
     private static async Task<int> RunInitAsync(CliEnvironment environment, bool noHooks, CancellationToken cancellationToken)
     {
@@ -166,16 +155,7 @@ internal static class CompositionRoot
             return NotInRepositoryExitCode;
         }
 
-        // GitClient needs an empty attributes file Tenet owns (SPEC.md §7.13); a new temp file is empty and Tenet's.
-        var emptyAttributesFile = Path.GetTempFileName();
-        try
-        {
-            var service = CreateInitService(repositoryRoot, environment.ConfigFolders, emptyAttributesFile);
-            return await new InitHandler(service, environment.Output, environment.Error).RunAsync(noHooks, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            File.Delete(emptyAttributesFile);
-        }
+        var service = CreateInitService(repositoryRoot, environment.ConfigFolders);
+        return await new InitHandler(service, environment.Output, environment.Error).RunAsync(noHooks, cancellationToken).ConfigureAwait(false);
     }
 }

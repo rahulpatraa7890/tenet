@@ -8,7 +8,6 @@ namespace Tenet.Core.Tests.Git;
 public sealed class GitVersionTests
 {
     private static readonly string Root = Path.Combine(Path.GetTempPath(), "tenet-version-root");
-    private static readonly string EmptyAttributes = Path.Combine(Path.GetTempPath(), "tenet-empty-attributes");
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -30,7 +29,7 @@ public sealed class GitVersionTests
         Assert.Equal("git", request.FileName);
         Assert.Equal(
             ["-C", Root, "--no-lazy-fetch", "--work-tree=" + Root, "-c", "core.fsmonitor=false",
-             "-c", "core.pager=cat", "-c", "core.attributesFile=" + EmptyAttributes, "--version"],
+             "-c", "core.pager=cat", "-c", "core.attributesFile=/dev/null", "--version"],
             request.Arguments);
     }
 
@@ -95,7 +94,7 @@ public sealed class GitVersionTests
         Assert.True(result.Value >= GitVersion.Minimum, result.Value.ToString());
     }
 
-    private static GitClient Client(RecordingProcessRunner runner) => new(runner, Root, EmptyAttributes);
+    private static GitClient Client(RecordingProcessRunner runner) => new(runner, Root);
 
     private static RecordingProcessRunner Answering(int exitCode, string standardOutput, string standardError) =>
         new(Result<ProcessOutput>.Success(new ProcessOutput(exitCode, standardOutput, standardError)));

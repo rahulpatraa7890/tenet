@@ -12,6 +12,11 @@ internal static class GitCommandLine
     public const string SafetyKeys = @"^(filter\..*\.(clean|process|smudge)|extensions\.objectformat)$";
 
     private const string Executable = "git";
+
+    // SPEC.md §7.13: no global attributes file is read (Git for Windows maps /dev/null to NUL). No file is created, so
+    // nothing can be swapped or linked, and it works before init and in doctor.
+    private const string NoAttributesFile = "/dev/null";
+
     private static readonly string[] FilterCommands = ["clean", "process", "smudge"];
 
     // Pinned output: the user's or repository's diff settings must not change what Tenet parses or the patch ids.
@@ -25,16 +30,16 @@ internal static class GitCommandLine
     /// <c>git config -z --get-regexp</c> for <see cref="SafetyKeys"/>. It runs before the filter drivers are known, with
     /// every other safe option; listing config runs no filter.
     /// </summary>
-    public static GitInvocation SafetyQuery(string repositoryRoot, string emptyAttributesFile) =>
+    public static GitInvocation SafetyQuery(string repositoryRoot) =>
         new("config", new ProcessRequest(
-            Executable, [.. Global(repositoryRoot, emptyAttributesFile), "config", "-z", "--get-regexp", SafetyKeys]));
+            Executable, [.. Global(repositoryRoot), "config", "-z", "--get-regexp", SafetyKeys]));
 
     /// <summary>
     /// <c>git --version</c> with every safe global option. It needs no repository and reads no filter, so no config
     /// listing comes first. A git older than 2.45 does not know <c>--no-lazy-fetch</c> and stops; that shows it is too old.
     /// </summary>
-    public static GitInvocation VersionQuery(string repositoryRoot, string emptyAttributesFile) =>
-        new("--version", new ProcessRequest(Executable, [.. Global(repositoryRoot, emptyAttributesFile), "--version"]));
+    public static GitInvocation VersionQuery(string repositoryRoot) =>
+        new("--version", new ProcessRequest(Executable, [.. Global(repositoryRoot), "--version"]));
 
     /// <summary>A command whose output is not a diff (patch-id).</summary>
     public static GitInvocation Plain(GitSafety safety, string subcommand, IEnumerable<string> arguments, byte[]? standardInput = null) =>
@@ -54,12 +59,12 @@ internal static class GitCommandLine
             [.. Safe(safety), "--attr-source=" + safety.EmptyTree, subcommand, .. DiffOptions, .. arguments]));
 
     private static IEnumerable<string> Safe(GitSafety safety) =>
-        Global(safety.RepositoryRoot, safety.EmptyAttributesFile).Concat(BlankFilters(safety.FilterDrivers));
+        Global(safety.RepositoryRoot).Concat(BlankFilters(safety.FilterDrivers));
 
-    private static string[] Global(string repositoryRoot, string emptyAttributesFile) =>
+    private static string[] Global(string repositoryRoot) =>
     [
         "-C", repositoryRoot, "--no-lazy-fetch", "--work-tree=" + repositoryRoot,
-        "-c", "core.fsmonitor=false", "-c", "core.pager=cat", "-c", "core.attributesFile=" + emptyAttributesFile,
+        "-c", "core.fsmonitor=false", "-c", "core.pager=cat", "-c", "core.attributesFile=" + NoAttributesFile,
     ];
 
     private static IEnumerable<string> BlankFilters(IEnumerable<string> drivers) =>

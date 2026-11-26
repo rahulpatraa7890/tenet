@@ -12,7 +12,7 @@ public sealed class SqliteConnectionFactory : ISqliteConnectionFactory
     private const string WalPragma = "PRAGMA journal_mode=WAL;";
 
     private readonly string connectionString;
-    private readonly string existingConnectionString;
+    private readonly string immutableConnectionString;
     private readonly string connectionPragmas;
 
     /// <summary>Creates a factory for the database file at <paramref name="databasePath"/> with the SPEC busy timeout.</summary>
@@ -42,14 +42,19 @@ public sealed class SqliteConnectionFactory : ISqliteConnectionFactory
             DefaultTimeout = Math.Max(1, (int)Math.Ceiling(busyTimeout.TotalSeconds)),
         }.ToString();
 
-        // Opens only a file that exists. Not read-only on purpose: a read-only connection to a WAL database leaves its
-        // -wal and -shm files behind, because it cannot remove them on close; this one removes them, as every Tenet
-        // connection does.
-        existingConnectionString = new SqliteConnectionStringBuilder(connectionString) { Mode = SqliteOpenMode.ReadWrite }.ToString();
+        // immutable=1 (a URI parameter): SQLite reads only the main file, takes no lock, never reads, writes or deletes
+        // a -wal, -shm or -journal file, and creates none; with read-only mode it never creates the database either.
+        // A read-write open would checkpoint a hot WAL or roll back a hot journal into a planted database (T1.16 review).
+        immutableConnectionString = new SqliteConnectionStringBuilder(connectionString)
+        {
+            DataSource = new Uri(Path.GetFullPath(databasePath)).AbsoluteUri + "?immutable=1",
+            Mode = SqliteOpenMode.ReadOnly,
+        }.ToString();
 
+        // trusted_schema=OFF: a trigger or view in a planted database cannot call functions (SPEC.md §5.7).
         connectionPragmas = string.Create(
             CultureInfo.InvariantCulture,
-            $"PRAGMA busy_timeout={(long)busyTimeout.TotalMilliseconds}; PRAGMA foreign_keys=ON;");
+            $"PRAGMA busy_timeout={(long)busyTimeout.TotalMilliseconds}; PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF;");
     }
 
     /// <inheritdoc />
@@ -62,8 +67,8 @@ public sealed class SqliteConnectionFactory : ISqliteConnectionFactory
         OpenAsync(connectionString, connectionPragmas, cancellationToken);
 
     /// <inheritdoc />
-    public Task<SqliteConnection> OpenExistingAsync(CancellationToken cancellationToken) =>
-        OpenAsync(existingConnectionString, connectionPragmas, cancellationToken);
+    public Task<SqliteConnection> OpenImmutableAsync(CancellationToken cancellationToken) =>
+        OpenAsync(immutableConnectionString, connectionPragmas, cancellationToken);
 
     private static async Task<SqliteConnection> OpenAsync(string connectionString, string pragmas, CancellationToken cancellationToken)
     {

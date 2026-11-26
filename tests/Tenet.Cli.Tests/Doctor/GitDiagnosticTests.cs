@@ -61,5 +61,8 @@ public sealed class GitDiagnosticTests
         public Task<Result<IReadOnlyList<DiffHunk>>> StagedDiffAsync(CancellationToken cancellationToken) => throw new InvalidOperationException();
 
         public Task<Result<GitHooksLocation>> HooksLocationAsync(CancellationToken cancellationToken) => throw new InvalidOperationException();
+
+        public Task<Result<IReadOnlyList<string>>> TrackedFilesAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException();
     }
 }

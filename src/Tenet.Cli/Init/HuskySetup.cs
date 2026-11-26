@@ -33,7 +33,7 @@ internal sealed class HuskySetup(HookScripts scripts) : IGitHookSetup
     public DiagnosticResult Inspect(GitHookSite site, IReadOnlyList<string> hookNames)
     {
         var results = hookNames
-            .Select(hook => scripts.Inspect(site.RepositoryRoot, Path.Combine(site.RepositoryRoot, Folder, hook), $"{Folder}/{hook}", hook))
+            .Select(hook => scripts.Inspect(site.RepositoryRoot, Path.Combine(site.RepositoryRoot, Folder, hook), $"{Folder}/{hook}", hook, afterHuskyLoader: true))
             .ToList();
         if (site.Location.ConfiguredPath is null)
         {

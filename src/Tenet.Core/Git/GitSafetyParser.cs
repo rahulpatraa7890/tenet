@@ -22,7 +22,7 @@ internal static class GitSafetyParser
 
     private static ReadOnlySpan<byte> Sha256 => "sha256"u8;
 
-    public static Result<GitSafety> Parse(ReadOnlySpan<byte> output, string repositoryRoot, string emptyAttributesFile)
+    public static Result<GitSafety> Parse(ReadOnlySpan<byte> output, string repositoryRoot)
     {
         var drivers = new SortedSet<string>(StringComparer.Ordinal);
         var emptyTree = Sha1EmptyTree;
@@ -62,7 +62,7 @@ internal static class GitSafetyParser
             }
         }
 
-        return Result<GitSafety>.Success(new GitSafety(repositoryRoot, emptyAttributesFile, [.. drivers], emptyTree));
+        return Result<GitSafety>.Success(new GitSafety(repositoryRoot, [.. drivers], emptyTree));
     }
 
     // ASCII letters, digits, '.', '_' and '-' only: such a name is the same bytes in UTF-8, in argv, under any

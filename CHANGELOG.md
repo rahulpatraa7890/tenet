@@ -32,11 +32,14 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   there; the user config and the repo config load (a forbidden key such as an `llm` section fails, with the reason);
   each Claude Code hook entry `tenet init` writes is in `.claude/settings.json`, unchanged and with its timeout, and
   no other entry runs a `tenet hook` command; the git pre-commit and post-commit hooks run Tenet in the hook manager
-  in use (plain `.git/hooks`, `core.hooksPath`, husky, lefthook or the pre-commit framework), and no line marked
-  `# tenet` differs from what Tenet writes; the database opens, its schema is current and WAL mode is on. It only
-  reads: it writes nothing in the repository or the user config, only queries the database, follows no link and
-  opens no network connection. Exit 0 when no check fails, 1 otherwise, 2 for a usage error. The checks for ast-grep,
-  LLM settings, rule files and rule health come with those parts.
+  in use (plain `.git/hooks`, `core.hooksPath`, husky, lefthook or the pre-commit framework), no line marked `# tenet`
+  differs from what Tenet writes, and in a hook script Tenet's line sits right after `#!` (or husky's loader line);
+  the database opens, its schema is current and WAL mode is on. A database git tracks, or that is a link, fails; one
+  with a `-wal`, `-shm` or `-journal` file beside it is reported as in use or not closed cleanly and is not opened.
+  It only reads: it writes nothing in the repository or the user config, opens the database read-only and immutable
+  (a hot WAL or journal is never applied), follows no link and opens no network connection. Control characters in
+  its messages (and in `tenet init`'s) are printed as `\xHH`. Exit 0 when no check fails, 1 otherwise, 2 for a usage
+  error. The checks for ast-grep, LLM settings, rule files and rule health come with those parts.
 - A command-line usage error (an unknown verb or option) exits 2.
 - `tenet hook claude-code session-start|model-switch|post-tool-use|stop` and `tenet hook git pre-commit|post-commit`
   read the hook call and do no work yet. A hook never breaks the AI tool or blocks a commit by failing: an unreadable

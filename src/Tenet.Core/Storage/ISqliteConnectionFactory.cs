@@ -15,8 +15,9 @@ public interface ISqliteConnectionFactory
     Task<SqliteConnection> OpenWithoutJournalChangeAsync(CancellationToken cancellationToken);
 
     /// <summary>
-    /// Opens a database file that exists, with the busy timeout and the journal mode left as it is; it never creates
-    /// the file, and reading through it writes nothing. Used by <c>tenet doctor</c>, which writes nothing (SPEC.md §7.14).
+    /// Opens a database file that exists, read-only and immutable: SQLite reads only the main file, never touches a
+    /// -wal, -shm or -journal file (a hot one is neither applied nor rolled back) and creates no file. Used by
+    /// <c>tenet doctor</c>, which writes nothing (SPEC.md §7.14).
     /// </summary>
-    Task<SqliteConnection> OpenExistingAsync(CancellationToken cancellationToken);
+    Task<SqliteConnection> OpenImmutableAsync(CancellationToken cancellationToken);
 }

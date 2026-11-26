@@ -18,15 +18,14 @@ public sealed class GitClientCommandLineTests
     // git config -z --get-regexp: "<key>\n<value>\0" per entry. Two filter drivers, one with a dot in its name.
     private const string TwoFilters = "filter.evil.clean\n/x/clean.sh\0filter.a.b.process\n/x/process.sh\0";
 
-    private static readonly string[] Subcommands = ["config", "log", "show", "diff", "patch-id", "rev-parse"];
+    private static readonly string[] Subcommands = ["config", "log", "show", "diff", "patch-id", "rev-parse", "ls-files"];
 
     private static readonly string Root = Path.Combine(Path.GetTempPath(), "tenet-command-line-root");
-    private static readonly string EmptyAttributes = Path.Combine(Path.GetTempPath(), "tenet-empty-attributes");
 
     public static TheoryData<string> Operations => ["log", "show", "diff", "staged diff"];
 
     // Every operation, including those that produce no diff.
-    public static TheoryData<string> AllOperations => ["log", "show", "diff", "staged diff", "hooks location"];
+    public static TheoryData<string> AllOperations => ["log", "show", "diff", "staged diff", "hooks location", "tracked files"];
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -44,7 +43,7 @@ public sealed class GitClientCommandLineTests
             Assert.Equal("git", request.FileName);
             Assert.Equal(
                 ["-C", Root, "--no-lazy-fetch", "--work-tree=" + Root, "-c", "core.fsmonitor=false",
-                 "-c", "core.pager=cat", "-c", "core.attributesFile=" + EmptyAttributes],
+                 "-c", "core.pager=cat", "-c", "core.attributesFile=/dev/null"],
                 request.Arguments.Take(10));
         });
     }
@@ -258,9 +257,8 @@ public sealed class GitClientCommandLineTests
     public void Constructor_RejectsMissingArguments()
     {
         var runner = Scripted(string.Empty);
-        Assert.Throws<ArgumentNullException>(() => new GitClient(null!, Root, EmptyAttributes));
-        Assert.Throws<ArgumentException>(() => new GitClient(runner, " ", EmptyAttributes));
-        Assert.Throws<ArgumentException>(() => new GitClient(runner, Root, " "));
+        Assert.Throws<ArgumentNullException>(() => new GitClient(null!, Root));
+        Assert.Throws<ArgumentException>(() => new GitClient(runner, " "));
     }
 
     [Fact]
@@ -273,7 +271,7 @@ public sealed class GitClientCommandLineTests
         await Assert.ThrowsAsync<ArgumentException>(() => client.ShowFileAsync("HEAD", "", Token));
     }
 
-    private static GitClient Client(RecordingProcessRunner runner) => new(runner, Root, EmptyAttributes);
+    private static GitClient Client(RecordingProcessRunner runner) => new(runner, Root);
 
     // The config call gets the given config answer; every other call gets a one-commit log answer.
     private static RecordingProcessRunner Scripted(string configOutput) =>
@@ -297,6 +295,7 @@ public sealed class GitClientCommandLineTests
         "diff" => client.DiffAsync(Token),
         "staged diff" => client.StagedDiffAsync(Token),
         "hooks location" => client.HooksLocationAsync(Token),
+        "tracked files" => client.TrackedFilesAsync([".tenet/tenet.db"], Token),
         _ => throw new ArgumentOutOfRangeException(nameof(operation)),
     };
 }
