@@ -46,22 +46,37 @@ public sealed class HookCaptureTests : IDisposable
     }
 
     // SPEC.md §7.1 (owner decision 2026-11-26): a repository with no commit yet has nothing to record; quiet, exit 0.
-    // Finding that out takes four git processes (the log fails, then HEAD is checked), so on a slow or loaded machine
-    // the hook may reach its budget first and fail open with exit 0 and the budget warning (§3.3, §4.2); both are
-    // allowed, and nothing is recorded either way. The quiet outcome without a budget is tested in CommitRecorderTests
-    // and SyncVerbTests.
     [Fact]
     public async Task FR01_PostCommit_InARepositoryWithNoCommit_RecordsNothingQuietly()
     {
         using var empty = CaptureRepository.Create(withCommit: false);
 
-        var (exitCode, stdout, stderr) = empty.Hook("git", "post-commit", []);
+        var result = empty.Hook("git", "post-commit", []);
 
-        Assert.Equal((0, ""), (exitCode, stdout));
-        Assert.True(
-            stderr.Length == 0 || stderr.StartsWith("tenet: hook stopped: it did not finish within", StringComparison.Ordinal),
-            $"unexpected warning: {stderr}");
+        Assert.Equal((0, "", ""), result);
         Assert.Equal(0L, await empty.ScalarAsync("SELECT COUNT(*) FROM commits;"));
+    }
+
+    // SPEC.md §5.7 (owner decision 2026-11-26, hook budget): the git-tracked database check runs at session-start and
+    // post-commit only; the hooks during editing (post-tool-use, stop, model-switch) start no git process at all.
+    [Fact]
+    public void RSec9_EditTimeHooks_StartNoGitProcess_WhileSessionStartChecksTheDatabase()
+    {
+        repository.WriteFixtureTranscript();
+        repository.Hook("claude-code", "post-tool-use", repository.Payload("PostToolUse"));
+        Assert.True(File.Exists(repository.DatabasePath));
+        var before = repository.GitProcesses.Count;
+
+        Assert.Equal((0, "", ""), repository.Hook("claude-code", "post-tool-use", repository.Payload("PostToolUse")));
+        Assert.Equal((0, "", ""), repository.Hook("claude-code", "model-switch", repository.FixturePayload("PostModelSwitch.json")));
+        Assert.Equal((0, "", ""), repository.Hook("claude-code", "stop", repository.FixturePayload("Stop-after-model-switch.json")));
+        var editTime = repository.GitProcesses.Count - before;
+
+        repository.Hook("claude-code", "session-start", repository.FixturePayload("SessionStart-with-model.json"));
+        var sessionStart = repository.GitProcesses.Count - before - editTime;
+
+        Assert.Equal(0, editTime);
+        Assert.True(sessionStart > 0, "session-start must check that git does not track the database.");
     }
 
     // SPEC.md §5.7 (owner decision 2026-11-26): a tenet.db that git tracks was committed by the repository; it is refused
@@ -75,7 +90,7 @@ public sealed class HookCaptureTests : IDisposable
         var sessionsBefore = await repository.ScalarAsync("SELECT COUNT(*) FROM sessions;");
         repository.WriteFixtureTranscript();
 
-        var (exitCode, stdout, stderr) = repository.Hook("claude-code", "post-tool-use", repository.Payload("PostToolUse"));
+        var (exitCode, stdout, stderr) = repository.Hook("claude-code", "session-start", repository.Payload("SessionStart"));
 
         Assert.Equal(1, exitCode);
         Assert.Equal("", stdout);
@@ -315,7 +330,7 @@ public sealed class HookCaptureTests : IDisposable
     {
         using var hurried = CaptureRepository.Create(config: "version: 1\nchecks:\n  timeout_ms: 100\n");
 
-        var (exitCode, _, stderr) = hurried.Hook("claude-code", "post-tool-use", hurried.Payload("PostToolUse"), repeatWhenStopped: false);
+        var (exitCode, _, stderr) = hurried.Hook("claude-code", "post-tool-use", hurried.Payload("PostToolUse"));
 
         Assert.Equal(1, exitCode);
         Assert.Contains("checks.timeout_ms (100 ms)", stderr, StringComparison.Ordinal);
@@ -332,16 +347,12 @@ public sealed class HookCaptureTests : IDisposable
         await using (var holder = await repository.Connections.OpenAsync(Token))
         await using (holder.BeginTransaction(deferred: false))
         {
-            result = repository.Hook("claude-code", "post-tool-use", repository.Payload("PostToolUse"), repeatWhenStopped: false);
+            result = repository.Hook("claude-code", "post-tool-use", repository.Payload("PostToolUse"));
         }
 
-        // SQLite waits about 1.5 s for the lock (SPEC.md §5.7); with the tracked-database git check before it, a slow or
-        // loaded machine may reach the hook budget first. Either way the hook fails open and stores nothing.
         Assert.True(result.ExitCode == 1, $"exit {result.ExitCode}, stderr: {result.Stderr}");
         Assert.StartsWith("tenet: hook stopped: ", result.Stderr, StringComparison.Ordinal);
-        Assert.True(
-            result.Stderr.Contains("locked", StringComparison.Ordinal) || result.Stderr.Contains("did not finish within", StringComparison.Ordinal),
-            result.Stderr);
+        Assert.Contains("locked", result.Stderr, StringComparison.Ordinal);
         Assert.Equal(0L, await repository.ScalarAsync("SELECT COUNT(*) FROM events;"));
     }
 

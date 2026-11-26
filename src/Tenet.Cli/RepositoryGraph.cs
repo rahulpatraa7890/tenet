@@ -51,11 +51,14 @@ internal sealed class RepositoryGraph : IDisposable
 
     /// <summary>
     /// Builds the graph for the repository at <paramref name="repoRoot"/> (which has <c>.tenet/</c>): database
-    /// connections wait at most <paramref name="busyTimeout"/> for a lock (SPEC.md §5.7) and every git process at most
-    /// <paramref name="gitTimeout"/> (R-PERF-4). Fails with the config, link or database error; nothing is written then.
+    /// connections wait at most <paramref name="busyTimeout"/> for a lock (SPEC.md §5.7), and git runs through
+    /// <paramref name="gitRunner"/>, which carries the time limit (R-PERF-4). The database is refused when it or a journal
+    /// file is a link, and, when <paramref name="checkTracked"/>, when git tracks it (SPEC.md §5.7: session-start,
+    /// post-commit and sync only, so edit-time hooks start no git process). Fails with the config, link or database
+    /// error; nothing is written then.
     /// </summary>
     public static async Task<Result<RepositoryGraph>> OpenAsync(
-        string repoRoot, TimeSpan busyTimeout, TimeSpan gitTimeout, CancellationToken cancellationToken)
+        string repoRoot, TimeSpan busyTimeout, IProcessRunner gitRunner, bool checkTracked, CancellationToken cancellationToken)
     {
         var config = new YamlRepoConfig(repoRoot).Load();
         if (!config.IsSuccess)
@@ -76,11 +79,14 @@ internal sealed class RepositoryGraph : IDisposable
         }
 
         // SPEC.md §5.7: a database a repository committed is refused before any connection opens it.
-        var git = new GitClient(new TimeoutProcessRunner(new SystemProcessRunner(), gitTimeout), repoRoot);
-        var tracked = await AnyDatabaseFileTrackedAsync(git, repoRoot, cancellationToken).ConfigureAwait(false);
-        if (!tracked.IsSuccess || tracked.Value)
+        var git = new GitClient(gitRunner, repoRoot);
+        if (checkTracked)
         {
-            return Result<RepositoryGraph>.Failure(tracked.IsSuccess ? TrackedDatabase : tracked.Error);
+            var tracked = await AnyDatabaseFileTrackedAsync(git, repoRoot, cancellationToken).ConfigureAwait(false);
+            if (!tracked.IsSuccess || tracked.Value)
+            {
+                return Result<RepositoryGraph>.Failure(tracked.IsSuccess ? TrackedDatabase : tracked.Error);
+            }
         }
 
         IClock clock = new SystemClock();

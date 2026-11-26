@@ -1,5 +1,7 @@
+using System.Collections.Frozen;
 using System.Diagnostics;
 using Tenet.Core.Hooks;
+using Tenet.Core.Processes;
 using Tenet.Core.Repository;
 using Tenet.Core.Results;
 using Tenet.Hooks;
@@ -29,9 +31,16 @@ internal static class HookCompositionRoot
     private static readonly TimeSpan Shortest = TimeSpan.FromMilliseconds(1);
     private static readonly TimeSpan StopMargin = TimeSpan.FromMilliseconds(200);
 
+    // checks.timeout_ms at its default is the 2 s budget itself (SPEC.md §5.2).
+    private const int DefaultTimeoutMs = 2_000;
+
     // SPEC.md §5.7: hook connections wait 250 ms for a lock; a git process can take at most the whole hook budget.
     private static readonly TimeSpan HookBusyTimeout = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan MaximumHookTime = TimeSpan.FromSeconds(2);
+
+    // SPEC.md §5.7 (owner decision 2026-11-26): the git-tracked database check starts git processes, so among the hooks
+    // only session-start and post-commit run it; post-tool-use, stop and model-switch keep the link check only.
+    private static readonly FrozenSet<HookEvent> TrackedCheckEvents = new[] { HookEvent.SessionStart, HookEvent.PostCommit }.ToFrozenSet();
 
     /// <summary>True when <paramref name="args"/> is a <c>tenet hook</c> call.</summary>
     public static bool Handles(IReadOnlyList<string> args) => args.Count > 0 && args[0] == Verb;
@@ -49,14 +58,16 @@ internal static class HookCompositionRoot
         Func<string> workingDirectory)
     {
         var elapsed = Stopwatch.GetElapsedTime(startTimestamp);
-        return Guard(
-            () => RunAsync(args, openInput, output, error, workingDirectory, WorkBudget(elapsed), startTimestamp),
-            WatchdogLimit(elapsed));
+        var settings = new HookSettings(
+            WorkBudget(elapsed), MaximumHookTime, new TimeoutProcessRunner(new SystemProcessRunner(), MaximumHookTime), startTimestamp);
+        return Guard(() => RunAsync(args, openInput, output, error, workingDirectory, settings), WatchdogLimit(elapsed));
     }
 
     /// <summary>
-    /// Runs the hook with the given <paramref name="workBudget"/> and <paramref name="watchdogLimit"/>; tests pass their own
-    /// limits so their outcome does not depend on how loaded the machine is. <c>checks.timeout_ms</c> counts from this call.
+    /// Runs the hook with the given <paramref name="workBudget"/> and <paramref name="watchdogLimit"/>, which may be longer
+    /// than a real hook's: tests of what a hook does pass generous limits, so their outcome does not depend on how loaded
+    /// the machine is. <c>checks.timeout_ms</c> below its 2,000 ms default still lowers the budget, counted from this call.
+    /// Git runs through <paramref name="gitRunner"/> when given (tests count its processes).
     /// </summary>
     internal static int Run(
         IReadOnlyList<string> args,
@@ -65,10 +76,15 @@ internal static class HookCompositionRoot
         Func<Stream> openInput,
         TextWriter output,
         TextWriter error,
-        Func<string> workingDirectory)
+        Func<string> workingDirectory,
+        IProcessRunner? gitRunner = null)
     {
-        var started = Stopwatch.GetTimestamp();
-        return Guard(() => RunAsync(args, openInput, output, error, workingDirectory, workBudget, started), watchdogLimit);
+        var settings = new HookSettings(
+            workBudget,
+            workBudget > MaximumHookTime ? workBudget : MaximumHookTime,
+            gitRunner ?? new TimeoutProcessRunner(new SystemProcessRunner(), MaximumHookTime),
+            Stopwatch.GetTimestamp());
+        return Guard(() => RunAsync(args, openInput, output, error, workingDirectory, settings), watchdogLimit);
     }
 
     /// <summary>The time left for the hook's work when <paramref name="elapsed"/> has passed since program start.</summary>
@@ -118,8 +134,7 @@ internal static class HookCompositionRoot
         TextWriter output,
         TextWriter error,
         Func<string> workingDirectory,
-        TimeSpan budget,
-        long startTimestamp)
+        HookSettings settings)
     {
         var registry = new HookAdapterRegistry([new ClaudeCodeHookAdapter(), new GitHookAdapter()]);
         var usage = $"usage: tenet hook <{string.Join('|', registry.Tools)}> <event>";
@@ -148,7 +163,7 @@ internal static class HookCompositionRoot
         var hookEvent = args.Count == 3 ? args[2] : "";
 
         var entryPoint = new HookEntryPoint(
-            adapter.Value, (request, cancellationToken) => CaptureAsync(request, startTimestamp, cancellationToken), budget);
+            adapter.Value, (request, cancellationToken) => CaptureAsync(request, settings, cancellationToken), settings.Budget, settings.MaximumBudget);
         using var input = openInput();
         var result = await entryPoint.RunAsync(hookEvent, input, workingDirectory(), CancellationToken.None).ConfigureAwait(false);
         return await WriteAsync(result, output, error).ConfigureAwait(false);
@@ -158,14 +173,15 @@ internal static class HookCompositionRoot
     /// The work of every hook call (SPEC.md §3.1, §7.1): find the repository from the call's folder (one without
     /// <c>.tenet/</c> is left alone), build its graph, and run the event's work within <c>checks.timeout_ms</c>.
     /// </summary>
-    private static async Task<Result<HookResponse>> CaptureAsync(HookRequest request, long startTimestamp, CancellationToken cancellationToken)
+    private static async Task<Result<HookResponse>> CaptureAsync(HookRequest request, HookSettings settings, CancellationToken cancellationToken)
     {
         if (TenetFolder.FindRepositoryRoot(request.WorkingDirectory) is not { } repoRoot)
         {
             return Result<HookResponse>.Success(HookResponse.Nothing);
         }
 
-        var opened = await RepositoryGraph.OpenAsync(repoRoot, HookBusyTimeout, MaximumHookTime, cancellationToken).ConfigureAwait(false);
+        var opened = await RepositoryGraph.OpenAsync(
+            repoRoot, HookBusyTimeout, settings.GitRunner, TrackedCheckEvents.Contains(request.Event), cancellationToken).ConfigureAwait(false);
         if (!opened.IsSuccess)
         {
             return Result<HookResponse>.Failure(opened.Error);
@@ -174,7 +190,12 @@ internal static class HookCompositionRoot
         using var graph = opened.Value;
         var timeoutMs = graph.Config.Checks.TimeoutMs;
         using var configured = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        configured.CancelAfter(ConfiguredWorkBudget(timeoutMs, Stopwatch.GetElapsedTime(startTimestamp)));
+        if (timeoutMs < DefaultTimeoutMs)
+        {
+            // checks.timeout_ms may only lower the budget (SPEC.md §3.3, §5.2); at its default the budget already applies.
+            configured.CancelAfter(ConfiguredWorkBudget(timeoutMs, Stopwatch.GetElapsedTime(settings.StartTimestamp)));
+        }
+
         try
         {
             return await Router(graph).RunAsync(request, configured.Token).ConfigureAwait(false);

@@ -4,6 +4,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Tenet.Core.Domain;
+using Tenet.Core.Processes;
 using Tenet.Core.Redaction;
 using Tenet.Core.Storage;
 
@@ -17,11 +18,9 @@ internal sealed class CaptureRepository : IDisposable
 {
     public const string SessionId = "8506cba0-dc2b-4887-9581-6f49ac931a35";
 
-    // How often a hook call that stopped early is made again (see Hook).
-    private const int Attempts = 5;
-
-    private static readonly TimeSpan WorkBudget = TimeSpan.FromSeconds(2);
-    private static readonly TimeSpan WatchdogLimit = TimeSpan.FromSeconds(30);
+    // Generous limits, so a loaded test machine cannot turn a capture test into a budget stop (see Hook).
+    private static readonly TimeSpan WorkBudget = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan WatchdogLimit = TimeSpan.FromSeconds(120);
 
     private readonly string folder = Path.Combine(Path.GetTempPath(), "tenet-tests-capture-" + Guid.NewGuid().ToString("N"));
 
@@ -101,35 +100,21 @@ internal sealed class CaptureRepository : IDisposable
         return Encoding.UTF8.GetBytes(payload.ToJsonString());
     }
 
+    /// <summary>Every git process the hooks of this repository started, counted (SPEC.md §5.7: edit-time hooks start none).</summary>
+    public CountingProcessRunner GitProcesses { get; } = new(new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(60)));
+
     /// <summary>
-    /// Runs <c>tenet hook &lt;tool&gt; &lt;event&gt;</c> in process with <paramref name="payload"/> on stdin. A hook runs git
-    /// within its 2 s budget, so on a slow or loaded machine it may stop early and fail open (SPEC.md §3.3, §4.2); in use
-    /// the next hook call or <c>tenet sync</c> then catches up, and every capture step is idempotent. These tests check
-    /// what capture stores, not timing, so a call that stopped early (budget or lock) is repeated, as the next call would
-    /// be, up to <see cref="Attempts"/> times. Tests of those outcomes pass <paramref name="repeatWhenStopped"/> false.
+    /// Runs <c>tenet hook &lt;tool&gt; &lt;event&gt;</c> in process with <paramref name="payload"/> on stdin. These tests check
+    /// what capture stores, not timing, so the hook gets a generous budget (the internal overload for tests), and the
+    /// outcome does not depend on how loaded the machine is; <c>checks.timeout_ms</c> below 2,000 still lowers it.
     /// </summary>
-    public (int ExitCode, string Stdout, string Stderr) Hook(
-        string tool, string hookEvent, byte[] payload, string? workingDirectory = null, bool repeatWhenStopped = true)
-    {
-        var result = HookOnce(tool, hookEvent, payload, workingDirectory);
-        for (var attempt = 1; repeatWhenStopped && attempt < Attempts && StoppedEarly(result.Stderr); attempt++)
-        {
-            result = HookOnce(tool, hookEvent, payload, workingDirectory);
-        }
-
-        return result;
-    }
-
-    private static bool StoppedEarly(string stderr) =>
-        stderr.Contains("did not finish within", StringComparison.Ordinal) || stderr.Contains("locked", StringComparison.Ordinal);
-
-    private (int ExitCode, string Stdout, string Stderr) HookOnce(string tool, string hookEvent, byte[] payload, string? workingDirectory)
+    public (int ExitCode, string Stdout, string Stderr) Hook(string tool, string hookEvent, byte[] payload, string? workingDirectory = null)
     {
         using var stdin = new MemoryStream(payload);
         using var stdout = new StringWriter();
         using var stderr = new StringWriter();
         var exitCode = HookCompositionRoot.Run(
-            ["hook", tool, hookEvent], WorkBudget, WatchdogLimit, () => stdin, stdout, stderr, () => workingDirectory ?? Root);
+            ["hook", tool, hookEvent], WorkBudget, WatchdogLimit, () => stdin, stdout, stderr, () => workingDirectory ?? Root, GitProcesses);
         return (exitCode, stdout.ToString(), stderr.ToString());
     }
 

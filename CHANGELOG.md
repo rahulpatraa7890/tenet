@@ -42,7 +42,7 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   `git post-commit` records the commit, and records nothing, quietly, in a repository with no commit yet. The
   session's model is taken from the model-switch or session-start payload, else the newest model in the transcript,
   else the one stored, else `unknown`. `checks.timeout_ms` lowers the hook budget. A locked database, an invalid
-  `.tenet/config.yml`, a link at `.tenet/` or the database, or a database file that git tracks fails the hook open
+  `.tenet/config.yml`, a link at `.tenet/` or the database, or a database file that git tracks (checked at session-start and post-commit only, so post-tool-use, stop and model-switch start no git process) fails the hook open
   with one line `tenet: hook stopped: <reason>`. Every database connection runs with `trusted_schema=OFF`. Git calls
   use `core.attributesFile=/dev/null`, so no attributes file from the user or the repository names a filter.
 - A `.tenet/logs` folder with more than 32 entries, or with a link in it, gets no log.

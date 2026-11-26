@@ -1,4 +1,5 @@
 using System.Globalization;
+using Tenet.Core.Processes;
 using Tenet.Core.Repository;
 using Tenet.Core.Results;
 using Tenet.Core.Storage;
@@ -41,7 +42,8 @@ internal sealed class SyncHandler
             return VerbExitCode.UsageOrConfigError;
         }
 
-        var opened = await RepositoryGraph.OpenAsync(repoRoot, SqliteConnectionFactory.DefaultBusyTimeout, GitTimeout, cancellationToken)
+        var opened = await RepositoryGraph.OpenAsync(
+                repoRoot, SqliteConnectionFactory.DefaultBusyTimeout, new TimeoutProcessRunner(new SystemProcessRunner(), GitTimeout), checkTracked: true, cancellationToken)
             .ConfigureAwait(false);
         if (!opened.IsSuccess)
         {

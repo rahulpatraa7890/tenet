@@ -18,11 +18,20 @@ public sealed class HookEntryPoint
 
     /// <summary>Runs <paramref name="work"/> for calls read by <paramref name="adapter"/>, within <paramref name="budget"/> (above zero, at most 2 s).</summary>
     public HookEntryPoint(IHookAdapter adapter, HookWork work, TimeSpan budget)
+        : this(adapter, work, budget, MaximumBudget)
+    {
+    }
+
+    /// <summary>
+    /// For tests of what a hook does, not how fast (Tenet.Cli's test overload): <paramref name="budget"/> may be up to
+    /// <paramref name="maximumBudget"/>, so a loaded test machine cannot turn the outcome into a budget stop.
+    /// </summary>
+    internal HookEntryPoint(IHookAdapter adapter, HookWork work, TimeSpan budget, TimeSpan maximumBudget)
     {
         ArgumentNullException.ThrowIfNull(adapter);
         ArgumentNullException.ThrowIfNull(work);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(budget, TimeSpan.Zero);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(budget, MaximumBudget);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(budget, maximumBudget);
         this.adapter = adapter;
         this.work = work;
         this.budget = budget;
