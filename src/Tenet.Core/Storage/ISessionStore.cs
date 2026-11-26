@@ -1,4 +1,5 @@
 using Tenet.Core.Domain;
+using Tenet.Core.Redaction;
 using Tenet.Core.Results;
 
 namespace Tenet.Core.Storage;
@@ -21,4 +22,19 @@ public interface ISessionStore
     /// with KeyFormatInvalid or DatabaseBusy.
     /// </summary>
     Task<Result<bool>> NoteTranscriptMissingAsync(string sessionId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Stores the session's current <paramref name="model"/> (SPEC.md §7.9) and its <paramref name="status"/>: ended at
+    /// <paramref name="at"/> (the Stop hook, §3.1), or active again with no end time. The read offset is kept. True when
+    /// the session is stored, false when it is not (nothing changes). Fails with KeyFormatInvalid or DatabaseBusy.
+    /// </summary>
+    Task<Result<bool>> UpdateStateAsync(
+        string sessionId,
+        Redacted<string> model,
+        SessionStatus status,
+        DateTimeOffset at,
+        CancellationToken cancellationToken);
+
+    /// <summary>Every stored session that has a transcript path, oldest first (<c>tenet sync</c>); fails with DatabaseBusy.</summary>
+    Task<Result<IReadOnlyList<Session>>> ListWithTranscriptAsync(CancellationToken cancellationToken);
 }

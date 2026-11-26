@@ -24,7 +24,7 @@ public sealed class HookEntryPointTests
         var adapter = new FakeAdapter();
         var response = HookResponse.Violations("tenet: 1 rule broken\n", hasBlockModeViolation: false);
         HookRequest? seen = null;
-        var entry = new HookEntryPoint(adapter, (request, _) => { seen = request; return Task.FromResult(response); }, FullBudget);
+        var entry = new HookEntryPoint(adapter, (request, _) => { seen = request; return Done(response); }, FullBudget);
 
         var output = await RunAsync(entry);
 
@@ -61,7 +61,7 @@ public sealed class HookEntryPointTests
 
         Assert.Contains("IOException", FakeAdapter.FailOpenWarningOf(output), StringComparison.Ordinal);
 
-        static async Task<HookResponse> FaultLaterAsync(HookRequest request, CancellationToken cancellationToken)
+        static async Task<Result<HookResponse>> FaultLaterAsync(HookRequest request, CancellationToken cancellationToken)
         {
             await Task.Yield();
             throw new IOException("database is locked");
@@ -85,7 +85,7 @@ public sealed class HookEntryPointTests
                     stopped.TrySetResult(cancellationToken.IsCancellationRequested);
                 }
 
-                return HookResponse.Nothing;
+                return Result<HookResponse>.Success(HookResponse.Nothing);
             },
             ShortBudget);
 
@@ -100,7 +100,7 @@ public sealed class HookEntryPointTests
     [Fact(Timeout = TestTimeoutMs)]
     public async Task WorkIgnoresTheBudget_FailsOpenOnTimeAnyway()
     {
-        var never = new TaskCompletionSource<HookResponse>();
+        var never = new TaskCompletionSource<Result<HookResponse>>();
         var entry = new HookEntryPoint(new FakeAdapter(), (_, _) => never.Task, ShortBudget);
 
         var output = await RunAsync(entry);
@@ -117,7 +117,7 @@ public sealed class HookEntryPointTests
             (_, _) =>
             {
                 release.Wait(TimeSpan.FromSeconds(30));
-                return Task.FromResult(HookResponse.Nothing);
+                return Done(HookResponse.Nothing);
             },
             ShortBudget);
 
@@ -141,7 +141,7 @@ public sealed class HookEntryPointTests
             Read = (_, _) => Task.FromResult(Result<HookRequest>.Failure(new Error(ErrorCode.HookPayloadInvalid, "the payload is not JSON."))),
         };
         var worked = false;
-        var entry = new HookEntryPoint(adapter, (_, _) => { worked = true; return Task.FromResult(HookResponse.Nothing); }, FullBudget);
+        var entry = new HookEntryPoint(adapter, (_, _) => { worked = true; return Done(HookResponse.Nothing); }, FullBudget);
 
         var output = await RunAsync(entry);
 
@@ -153,7 +153,7 @@ public sealed class HookEntryPointTests
     public async Task ReadingThePayloadThrows_FailsOpen()
     {
         var adapter = new FakeAdapter { Read = (_, _) => throw new FormatException("SECRET-MARKER") };
-        var entry = new HookEntryPoint(adapter, (_, _) => Task.FromResult(HookResponse.Nothing), FullBudget);
+        var entry = new HookEntryPoint(adapter, (_, _) => Done(HookResponse.Nothing), FullBudget);
 
         var output = await RunAsync(entry);
 
@@ -165,7 +165,7 @@ public sealed class HookEntryPointTests
     public async Task StdinNeverEnds_FailsOpenOnTime()
     {
         var adapter = new ClaudeCodeHookAdapter();
-        var entry = new HookEntryPoint(adapter, (_, _) => Task.FromResult(HookResponse.Nothing), ShortBudget);
+        var entry = new HookEntryPoint(adapter, (_, _) => Done(HookResponse.Nothing), ShortBudget);
         using var stdin = new NeverEndingStream();
 
         var output = await entry.RunAsync("stop", stdin, Folder, Token);
@@ -177,7 +177,7 @@ public sealed class HookEntryPointTests
     public async Task WritingTheResponseThrows_FailsOpen()
     {
         var adapter = new FakeAdapter { Write = _ => throw new InvalidOperationException() };
-        var entry = new HookEntryPoint(adapter, (_, _) => Task.FromResult(HookResponse.Nothing), FullBudget);
+        var entry = new HookEntryPoint(adapter, (_, _) => Done(HookResponse.Nothing), FullBudget);
 
         var output = await RunAsync(entry);
 
@@ -193,7 +193,7 @@ public sealed class HookEntryPointTests
             async (_, cancellationToken) =>
             {
                 await Task.Delay(Timeout.Infinite, cancellationToken);
-                return HookResponse.Nothing;
+                return Result<HookResponse>.Success(HookResponse.Nothing);
             },
             FullBudget);
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
@@ -226,17 +226,33 @@ public sealed class HookEntryPointTests
     public void BudgetOutsideZeroToTwoSeconds_IsRejected(int milliseconds)
     {
         Assert.Throws<ArgumentOutOfRangeException>(
-            () => new HookEntryPoint(new FakeAdapter(), (_, _) => Task.FromResult(HookResponse.Nothing), TimeSpan.FromMilliseconds(milliseconds)));
+            () => new HookEntryPoint(new FakeAdapter(), (_, _) => Done(HookResponse.Nothing), TimeSpan.FromMilliseconds(milliseconds)));
     }
 
     [Fact]
     public void InfiniteBudget_IsRejected()
     {
         Assert.Throws<ArgumentOutOfRangeException>(
-            () => new HookEntryPoint(new FakeAdapter(), (_, _) => Task.FromResult(HookResponse.Nothing), Timeout.InfiniteTimeSpan));
+            () => new HookEntryPoint(new FakeAdapter(), (_, _) => Done(HookResponse.Nothing), Timeout.InfiniteTimeSpan));
+    }
+
+    // An expected failure of the work (a locked database, a config error) fails open with its own message (SPEC.md §4.2).
+    [Fact]
+    public async Task WorkFails_FailsOpen_WithItsMessage()
+    {
+        var entry = new HookEntryPoint(
+            new FakeAdapter(),
+            (_, _) => Task.FromResult(Result<HookResponse>.Failure(new Error(ErrorCode.DatabaseBusy, "the database is locked."))),
+            FullBudget);
+
+        var output = await RunAsync(entry);
+
+        Assert.Equal("tenet: hook stopped: the database is locked.", FakeAdapter.FailOpenWarningOf(output));
     }
 
     private static Task<HookOutput> RunAsync(HookEntryPoint entry) => entry.RunAsync("post-commit", new MemoryStream(), Folder, Token);
+
+    private static Task<Result<HookResponse>> Done(HookResponse response) => Task.FromResult(Result<HookResponse>.Success(response));
 
     /// <summary>An adapter whose outputs say which of its members made them.</summary>
     private sealed class FakeAdapter : IHookAdapter

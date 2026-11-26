@@ -205,6 +205,69 @@ public sealed class SqliteSessionStoreTests : IAsyncLifetime
         Assert.DoesNotContain("NOT A KEY", noted.Error.Message, StringComparison.Ordinal);
     }
 
+    // SPEC.md §7.9 (T1.13): each hook call stores the session's current model. The Stop hook closes the session (§3.1);
+    // Claude Code fires Stop at the end of every turn, so a later call of the same session marks it active again.
+    [Fact]
+    public async Task UpdateState_SetsTheModel_AndEndsTheSession()
+    {
+        await store.AddAsync(NewSession(Id), Token);
+        var endedAt = new DateTimeOffset(2026, 11, 25, 13, 0, 0, TimeSpan.FromHours(2));
+
+        var updated = await store.UpdateStateAsync(Id, database.Redact("claude-haiku-5-5"), SessionStatus.Ended, endedAt, Token);
+
+        var session = (await store.GetAsync(Id, Token)).Value!;
+        Assert.True(updated.Value);
+        Assert.Equal(("claude-haiku-5-5", SessionStatus.Ended, (DateTimeOffset?)endedAt), (session.Model, session.Status, session.EndedAt));
+        Assert.Equal("2026-11-25T11:00:00.0000000+00:00", await database.ScalarAsync("SELECT ended_at FROM sessions;"));
+    }
+
+    [Fact]
+    public async Task UpdateState_Active_ReopensAnEndedSession_AndKeepsItsReadOffset()
+    {
+        await store.AddAsync(NewSession(Id), Token);
+        await database.ExecuteAsync(
+            "UPDATE sessions SET status = 'ended', ended_at = '2026-11-25T11:00:00.0000000+00:00', read_offset = 42;");
+
+        var updated = await store.UpdateStateAsync(Id, database.Redact("claude-opus-4"), SessionStatus.Active, StartedAt, Token);
+
+        var session = (await store.GetAsync(Id, Token)).Value!;
+        Assert.True(updated.Value);
+        Assert.Equal((SessionStatus.Active, (DateTimeOffset?)null, 42L), (session.Status, session.EndedAt, session.ReadOffset));
+    }
+
+    [Fact]
+    public async Task UpdateState_ForASessionThatIsNotStored_IsFalse_AndStoresNothing()
+    {
+        var updated = await store.UpdateStateAsync(Id, database.Redact("m"), SessionStatus.Active, StartedAt, Token);
+
+        Assert.True(updated.IsSuccess);
+        Assert.False(updated.Value);
+        Assert.Equal(0L, await database.ScalarAsync("SELECT COUNT(*) FROM sessions;"));
+    }
+
+    [Fact]
+    public async Task UpdateState_WithAnIdThatIsNotAKey_IsRefusedWithoutEchoingIt()
+    {
+        var updated = await store.UpdateStateAsync("NOT A KEY", database.Redact("m"), SessionStatus.Active, StartedAt, Token);
+
+        Assert.False(updated.IsSuccess);
+        Assert.Equal(ErrorCode.KeyFormatInvalid, updated.Error.Code);
+        Assert.DoesNotContain("NOT A KEY", updated.Error.Message, StringComparison.Ordinal);
+    }
+
+    // SPEC.md §2 (`tenet sync`): every session whose transcript can be reopened, oldest first.
+    [Fact]
+    public async Task ListWithTranscript_ReturnsTheSessionsThatHaveATranscriptPath_OldestFirst()
+    {
+        await store.AddAsync(NewSession(TestKeys.Session2) with { StartedAt = StartedAt.AddHours(1) }, Token);
+        await store.AddAsync(NewSession(Id), Token);
+        await store.AddAsync(NewSession("0b9d6c2e-6f1a-4c3e-9a51-2f7d8e4b1a03") with { TranscriptPath = null }, Token);
+
+        var sessions = (await store.ListWithTranscriptAsync(Token)).Value;
+
+        Assert.Equal([Id, TestKeys.Session2], sessions.Select(session => session.Id));
+    }
+
     private static CancellationToken Token => StoreDatabase.Token;
 
     private NewSession NewSession(string id) => new(

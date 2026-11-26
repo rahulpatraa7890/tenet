@@ -82,7 +82,9 @@ public sealed class HookEntryPoint
         }
 
         var response = await work(request.Value, cancellationToken).ConfigureAwait(false);
-        return adapter.WriteResponse(request.Value, response);
+        return response.IsSuccess
+            ? adapter.WriteResponse(request.Value, response.Value)
+            : adapter.FailOpen($"tenet: hook stopped: {response.Error.Message}");
     }
 
     private string Stopped(bool budgetRanOut) => budgetRanOut

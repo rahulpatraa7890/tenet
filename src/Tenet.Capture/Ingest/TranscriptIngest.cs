@@ -45,9 +45,9 @@ public sealed class TranscriptIngest
     /// Reads the stored session <paramref name="sessionId"/>'s transcript from its read offset and stores what is new.
     /// Edits inside <paramref name="repoRoot"/> are stored with a repo-relative path; edits outside it only as a tool
     /// call without the path (SPEC.md §7.1 step 6). Fails only with DatabaseBusy or KeyFormatInvalid; a hook then
-    /// fails open (SPEC.md §4).
+    /// fails open (SPEC.md §4). The report names the newest main-thread model of the lines stored (SPEC.md §7.9 step 3).
     /// </summary>
-    public async Task<Result<IngestOutcome>> IngestAsync(string repoRoot, string sessionId, CancellationToken cancellationToken)
+    public async Task<Result<IngestReport>> IngestAsync(string repoRoot, string sessionId, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repoRoot);
         ArgumentNullException.ThrowIfNull(sessionId);
@@ -55,12 +55,12 @@ public sealed class TranscriptIngest
         var found = await sessions.GetAsync(sessionId, cancellationToken).ConfigureAwait(false);
         if (!found.IsSuccess)
         {
-            return Result<IngestOutcome>.Failure(found.Error);
+            return Result<IngestReport>.Failure(found.Error);
         }
 
         if (found.Value is not { } session)
         {
-            return Result<IngestOutcome>.Success(IngestOutcome.SessionNotStored);
+            return Report(IngestOutcome.SessionNotStored);
         }
 
         var parsed = await ParseNewLinesAsync(session, cancellationToken).ConfigureAwait(false);
@@ -76,25 +76,33 @@ public sealed class TranscriptIngest
 
         if (parsed.NextOffset == session.ReadOffset)
         {
-            return Result<IngestOutcome>.Success(IngestOutcome.NothingNew);
+            return Report(IngestOutcome.NothingNew);
         }
 
         // When another hook of this session saved first, this batch is dropped whole (compare-and-set on read_offset).
         // Any lines it read beyond the other hook's offset are not lost: the next call reads them from that offset.
         var batch = CaptureBatchBuilder.Build(redactor, repoRoot, session.Id, session.ReadOffset, parsed);
         var saved = await batches.SaveAsync(batch, cancellationToken).ConfigureAwait(false);
-        return saved.IsSuccess
-            ? Result<IngestOutcome>.Success(saved.Value ? IngestOutcome.Stored : IngestOutcome.AlreadyIngested)
-            : Result<IngestOutcome>.Failure(saved.Error);
+        // Only lines this call stored name the model (SPEC.md §7.9 step 3); the hook that stored them first resolves it.
+        if (!saved.IsSuccess)
+        {
+            return Result<IngestReport>.Failure(saved.Error);
+        }
+
+        return saved.Value
+            ? Result<IngestReport>.Success(new IngestReport(IngestOutcome.Stored, parsed.NewestMainThreadModel))
+            : Report(IngestOutcome.AlreadyIngested);
     }
 
+    private static Result<IngestReport> Report(IngestOutcome outcome) => Result<IngestReport>.Success(new IngestReport(outcome, null));
+
     // SPEC.md §7.1 step 3: logged once per session. The store tells only the first caller that it noted it.
-    private async Task<Result<IngestOutcome>> NoteMissingAsync(string sessionId, CancellationToken cancellationToken)
+    private async Task<Result<IngestReport>> NoteMissingAsync(string sessionId, CancellationToken cancellationToken)
     {
         var firstTime = await sessions.NoteTranscriptMissingAsync(sessionId, cancellationToken).ConfigureAwait(false);
         if (!firstTime.IsSuccess)
         {
-            return Result<IngestOutcome>.Failure(firstTime.Error);
+            return Result<IngestReport>.Failure(firstTime.Error);
         }
 
         if (firstTime.Value)
@@ -102,7 +110,7 @@ public sealed class TranscriptIngest
             IngestLog.TranscriptMissing(logger, sessionId);
         }
 
-        return Result<IngestOutcome>.Success(IngestOutcome.TranscriptMissing);
+        return Report(IngestOutcome.TranscriptMissing);
     }
 
     /// <summary>The parse from the session's read offset, or null when there is no transcript to read.</summary>

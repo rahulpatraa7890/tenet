@@ -65,7 +65,13 @@ internal sealed class IngestWorkspace : IDisposable
         new SqliteCaptureBatchStore(connections ?? Connections),
         Log);
 
-    public Task<Core.Results.Result<IngestOutcome>> IngestAsync() => CreateIngest().IngestAsync(RepoRoot, SessionId, Token);
+    public async Task<Core.Results.Result<IngestOutcome>> IngestAsync()
+    {
+        var report = await CreateIngest().IngestAsync(RepoRoot, SessionId, Token);
+        return report.IsSuccess
+            ? Core.Results.Result<IngestOutcome>.Success(report.Value.Outcome)
+            : Core.Results.Result<IngestOutcome>.Failure(report.Error);
+    }
 
     public Task WriteTranscriptAsync(byte[] bytes) => File.WriteAllBytesAsync(TranscriptPath, bytes, Token);
 

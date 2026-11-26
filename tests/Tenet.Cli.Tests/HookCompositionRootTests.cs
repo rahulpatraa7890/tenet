@@ -6,7 +6,7 @@ namespace Tenet.Cli.Tests;
 /// <summary>
 /// The slim composition root of <c>tenet hook &lt;tool&gt; &lt;event&gt;</c> (R-PAT-11, R-PERF-1): it picks the tool's adapter,
 /// keeps Tenet's own budget counted from program start, and fails open on anything it cannot use (SPEC.md §3.3, §4.2).
-/// The events do no work yet (capture comes in T1.13).
+/// These calls run outside any repository, so the events capture nothing; capture is tested in Capture/HookCaptureTests.
 /// </summary>
 public sealed class HookCompositionRootTests
 {
@@ -118,6 +118,21 @@ public sealed class HookCompositionRootTests
     public void WorkBudget_IsWhatIsLeftOf1800MsAfterProgramStart(int elapsedMs, int expectedMs)
     {
         Assert.Equal(TimeSpan.FromMilliseconds(expectedMs), HookCompositionRoot.WorkBudget(TimeSpan.FromMilliseconds(elapsedMs)));
+    }
+
+    // SPEC.md §3.3, §5.2: checks.timeout_ms is the hook budget and may only lower it; the work stops 200 ms before its end.
+    [Theory]
+    [InlineData(2_000, 0, 1_800)]
+    [InlineData(2_000, 50, 1_750)]
+    [InlineData(1_000, 0, 800)]
+    [InlineData(1_000, 300, 500)]
+    [InlineData(100, 0, 1)]
+    [InlineData(1_000, 5_000, 1)]
+    public void ConfiguredWorkBudget_IsTimeoutMsLess200MsLessTheTimeSinceProgramStart(int timeoutMs, int elapsedMs, int expectedMs)
+    {
+        Assert.Equal(
+            TimeSpan.FromMilliseconds(expectedMs),
+            HookCompositionRoot.ConfiguredWorkBudget(timeoutMs, TimeSpan.FromMilliseconds(elapsedMs)));
     }
 
     [Theory]

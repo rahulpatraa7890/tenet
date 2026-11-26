@@ -1,4 +1,5 @@
 using Tenet.Capture.Commits;
+using Tenet.Capture.Tests.Ingest;
 using Tenet.Core.Domain;
 using Tenet.Core.Git;
 using Tenet.Core.Redaction;
@@ -22,7 +23,7 @@ public sealed class CommitRecorderTests
     private readonly CommitRecorder recorder;
 
     public CommitRecorderTests() =>
-        recorder = new CommitRecorder(git, Redactor.Create([]).Value, store);
+        recorder = new CommitRecorder(git, Redactor.Create([]).Value, store, new RecordingLogger<CommitRecorder>());
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -160,6 +161,9 @@ public sealed class CommitRecorderTests
         }
 
         public Task<Result<Commit?>> GetAsync(string sha, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("Commit capture does not read commits.");
+            throw new InvalidOperationException("Recording HEAD does not read commits.");
+
+        public Task<Result<long>> GetCountAsync(CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Recording HEAD does not count commits.");
     }
 }

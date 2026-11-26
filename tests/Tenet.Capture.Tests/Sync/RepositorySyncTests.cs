@@ -1,0 +1,122 @@
+using Tenet.Capture.Commits;
+using Tenet.Capture.Ingest;
+using Tenet.Capture.Tests.Ingest;
+using Tenet.Capture.Sync;
+using Tenet.Core.Domain;
+using Tenet.Core.Git;
+using Tenet.Core.Results;
+using Tenet.Core.Storage;
+using Tenet.Core.Time;
+using static Tenet.Capture.Tests.Ingest.TranscriptLines;
+
+namespace Tenet.Capture.Tests.Sync;
+
+// Plain `tenet sync` (SPEC.md §2): reads all unread transcript lines of the stored sessions and the unrecorded commits
+// (§7.1), against a real temp-file database and transcripts.
+public sealed class RepositorySyncTests : IAsyncLifetime
+{
+    private const string OtherSession = "0b9d6c2e-6f1a-4c3e-9a51-2f7d8e4b1a02";
+    private const string HeadSha = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+    private static readonly DateTimeOffset Now = new(2026, 11, 26, 9, 0, 0, TimeSpan.Zero);
+
+    private readonly OneCommitGit git = new();
+    private IngestWorkspace workspace = null!;
+
+    private static CancellationToken Token => IngestWorkspace.Token;
+
+    public async ValueTask InitializeAsync() => workspace = await IngestWorkspace.CreateAsync();
+
+    public ValueTask DisposeAsync()
+    {
+        workspace.Dispose();
+        return ValueTask.CompletedTask;
+    }
+
+    [Fact]
+    public async Task FR01_Sync_ReadsEveryStoredSessionsNewLines_AndRecordsTheNewCommits()
+    {
+        await workspace.WriteTranscriptAsync(Bytes(User("Never use var.")));
+        var otherTranscript = Path.Combine(Path.GetDirectoryName(workspace.TranscriptPath)!, OtherSession + ".jsonl");
+        await File.WriteAllBytesAsync(otherTranscript, Bytes(User("Use const."), User("Thanks.", 1)), Token);
+        await Sessions.AddAsync(
+            new NewSession(OtherSession, AiTool.ClaudeCode, workspace.Redactor.Redact("m"), otherTranscript, Now), Token);
+
+        var report = await CreateSync().RunAsync(workspace.RepoRoot, Token);
+
+        Assert.Equal(new SyncReport(2, 1), report.Value);
+        Assert.Single(await workspace.EventsAsync());
+        Assert.Equal(2, (await new SqliteEventStore(workspace.Connections).ListBySessionAsync(OtherSession, Token)).Value.Count);
+        Assert.NotNull((await new SqliteCommitStore(workspace.Connections).GetAsync(HeadSha, Token)).Value);
+    }
+
+    [Fact]
+    public async Task FR01_SyncAgain_StoresNothingNew()
+    {
+        await workspace.WriteTranscriptAsync(Bytes(User("Never use var.")));
+        await CreateSync().RunAsync(workspace.RepoRoot, Token);
+
+        var again = await CreateSync().RunAsync(workspace.RepoRoot, Token);
+
+        Assert.Equal(new SyncReport(0, 0), again.Value);
+        Assert.Single(await workspace.EventsAsync());
+    }
+
+    // SPEC.md §7.9 step 3: the newest main-thread model on lines read in any call overrides the stored model; the
+    // session's status is kept.
+    [Fact]
+    public async Task FR13_Sync_StoresTheNewestModelOfTheLinesItRead_AndKeepsTheStatus()
+    {
+        await workspace.WriteTranscriptAsync(Bytes(Edit(Path.Combine(workspace.RepoRoot, "a.ts"), "var a;", "let a;")));
+
+        await CreateSync().RunAsync(workspace.RepoRoot, Token);
+
+        var session = (await Sessions.GetAsync(IngestWorkspace.SessionId, Token)).Value!;
+        Assert.Equal((Model, SessionStatus.Active), (session.Model, session.Status));
+    }
+
+    [Fact]
+    public async Task GitFails_IsItsError_AfterTheTranscriptsWereRead()
+    {
+        await workspace.WriteTranscriptAsync(Bytes(User("Never use var.")));
+        git.Failure = new Error(ErrorCode.GitFailed, "git log failed.");
+
+        var report = await CreateSync().RunAsync(workspace.RepoRoot, Token);
+
+        Assert.Equal(ErrorCode.GitFailed, report.Error.Code);
+        Assert.Single(await workspace.EventsAsync());
+    }
+
+    private SqliteSessionStore Sessions => new(workspace.Connections);
+
+    private RepositorySync CreateSync() => new(
+        Sessions,
+        workspace.CreateIngest(),
+        new CommitRecorder(git, workspace.Redactor, new SqliteCommitStore(workspace.Connections), new RecordingLogger<CommitRecorder>()),
+        workspace.Redactor,
+        new FixedClock());
+
+    private sealed class FixedClock : IClock
+    {
+        public DateTimeOffset UtcNow => Now;
+    }
+
+    /// <summary>A repository with one commit.</summary>
+    private sealed class OneCommitGit : IGitClient
+    {
+        public Error? Failure { get; set; }
+
+        public Task<Result<IReadOnlyList<Commit>>> LogAsync(string revision, int maxCount, CancellationToken cancellationToken) =>
+            Task.FromResult(Failure is { } error
+                ? Result<IReadOnlyList<Commit>>.Failure(error)
+                : Result<IReadOnlyList<Commit>>.Success([new Commit(HeadSha, null, Now, "Dev", "first", ["a.ts"])]));
+
+        public Task<Result<string>> ShowFileAsync(string revision, string path, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Sync does not read files.");
+
+        public Task<Result<IReadOnlyList<DiffHunk>>> DiffAsync(CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Sync does not diff.");
+
+        public Task<Result<IReadOnlyList<DiffHunk>>> StagedDiffAsync(CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Sync does not diff.");
+    }
+}

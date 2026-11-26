@@ -25,6 +25,8 @@ public sealed class SqliteCommitStore : ICommitStore
         FROM commits WHERE sha = $sha;
         """;
 
+    private const string Count = "SELECT COUNT(*) FROM commits;";
+
     private readonly ISqliteConnectionFactory connections;
 
     /// <summary>Creates a store over the database that <paramref name="connections"/> opens.</summary>
@@ -64,6 +66,14 @@ public sealed class SqliteCommitStore : ICommitStore
         ArgumentNullException.ThrowIfNull(sha);
 
         return SqliteStatements.ReadSingleAsync(connections, SelectBySha, [("$sha", sha)], Map, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<long>> GetCountAsync(CancellationToken cancellationToken)
+    {
+        var rows = await SqliteStatements.ReadAsync(connections, Count, [], reader => reader.GetInt64(0), cancellationToken)
+            .ConfigureAwait(false);
+        return rows.IsSuccess ? Result<long>.Success(rows.Value.Single()) : Result<long>.Failure(rows.Error);
     }
 
     private static Commit Map(SqliteDataReader reader) => new(

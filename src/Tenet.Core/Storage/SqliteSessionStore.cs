@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Tenet.Core.Domain;
+using Tenet.Core.Redaction;
 using Tenet.Core.Results;
 
 namespace Tenet.Core.Storage;
@@ -26,6 +27,18 @@ public sealed class SqliteSessionStore : ISessionStore
         """
         UPDATE sessions SET transcript_missing_noted = 1
         WHERE id = $id AND transcript_missing_noted = 0;
+        """;
+
+    private const string UpdateState =
+        """
+        UPDATE sessions SET model = $model, status = $status, ended_at = $ended_at
+        WHERE id = $id;
+        """;
+
+    private const string SelectWithTranscript =
+        """
+        SELECT id, tool, model, transcript_path, read_offset, started_at, ended_at, status
+        FROM sessions WHERE transcript_path IS NOT NULL ORDER BY started_at, id;
         """;
 
     private readonly ISqliteConnectionFactory connections;
@@ -78,6 +91,37 @@ public sealed class SqliteSessionStore : ISessionStore
 
         return SqliteStatements.WriteOneAsync(connections, NoteMissing, [("$id", sessionId)], cancellationToken);
     }
+
+    /// <inheritdoc />
+    public Task<Result<bool>> UpdateStateAsync(
+        string sessionId,
+        Redacted<string> model,
+        SessionStatus status,
+        DateTimeOffset at,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(sessionId);
+        ArgumentNullException.ThrowIfNull(model);
+        if (KeyFormat.CheckSessionId(sessionId) is { } invalid)
+        {
+            return Task.FromResult(Result<bool>.Failure(invalid));
+        }
+
+        return SqliteStatements.WriteOneAsync(
+            connections,
+            UpdateState,
+            [
+                ("$id", sessionId),
+                ("$model", model.Value),
+                ("$status", ColumnValues.SessionStatus.ToText(status)),
+                ("$ended_at", status == SessionStatus.Ended ? StoredTime.ToText(at) : null),
+            ],
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<Result<IReadOnlyList<Session>>> ListWithTranscriptAsync(CancellationToken cancellationToken) =>
+        SqliteStatements.ReadAsync(connections, SelectWithTranscript, [], Map, cancellationToken);
 
     private static Session Map(SqliteDataReader reader) => new(
         reader.GetString(0),

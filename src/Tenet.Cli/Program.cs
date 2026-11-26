@@ -10,4 +10,4 @@ if (HookCompositionRoot.Handles(args))
     return HookCompositionRoot.Run(args, started, Console.OpenStandardInput, Console.Out, Console.Error, () => Environment.CurrentDirectory);
 }
 
-return CompositionRoot.CreateRootCommand().Parse(args).Invoke();
+return CompositionRoot.Run(args, Console.Out, Console.Error, () => Environment.CurrentDirectory);
