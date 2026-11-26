@@ -83,6 +83,44 @@ public sealed class SqliteCommitStoreTests : IAsyncLifetime
         Assert.Equal(["src/a.ts"], ((await store.GetAsync(Sha, Token)).Value)!.Files);
     }
 
+    // SPEC.md §7.1: a patch_id already present is not recorded again (an amended or rebased commit counts once).
+    [Fact]
+    public async Task Add_APatchIdAlreadyStoredUnderAnotherSha_KeepsTheFirstAndReturnsFalse()
+    {
+        await store.AddAsync(NewCommit(Sha, "src/a.ts"), Token);
+
+        var added = await store.AddAsync(NewCommit(TestKeys.OtherSha, "src/a.ts"), Token);
+
+        Assert.True(added.IsSuccess);
+        Assert.False(added.Value);
+        Assert.Null((await store.GetAsync(TestKeys.OtherSha, Token)).Value);
+        Assert.Equal(1L, await database.ScalarAsync("SELECT COUNT(*) FROM commits;"));
+    }
+
+    // SPEC.md §6: merge and empty commits have no patch id; they are told apart by sha only.
+    [Fact]
+    public async Task Add_TwoCommitsWithoutAPatchId_AreBothStored()
+    {
+        await store.AddAsync(NewCommit(Sha) with { PatchId = null }, Token);
+
+        var added = await store.AddAsync(NewCommit(TestKeys.OtherSha) with { PatchId = null }, Token);
+
+        Assert.True(added.IsSuccess);
+        Assert.True(added.Value);
+        Assert.Equal(2L, await database.ScalarAsync("SELECT COUNT(*) FROM commits;"));
+    }
+
+    [Fact]
+    public async Task Add_ADifferentPatchIdUnderAnotherSha_IsStored()
+    {
+        await store.AddAsync(NewCommit(Sha), Token);
+
+        var added = await store.AddAsync(NewCommit(TestKeys.OtherSha) with { PatchId = TestKeys.ContentHash }, Token);
+
+        Assert.True(added.IsSuccess);
+        Assert.True(added.Value);
+    }
+
     // SPEC.md §6: sha and patch id are plain keys checked by format (lowercase hex, SHA-1 or SHA-256 length).
     [Theory]
     [InlineData("a1b2c3d", PatchId)]

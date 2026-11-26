@@ -7,8 +7,9 @@ namespace Tenet.Core.Storage;
 /// <summary>The <c>ai_edits</c> table behind <see cref="IAiEditStore"/> (R-PAT-4).</summary>
 public sealed class SqliteAiEditStore : IAiEditStore
 {
-    // The unique key (session_id, line_offset, seq) makes a re-read line a no-op (SPEC.md §7.1 step 4).
-    private const string Insert =
+    // The unique key (session_id, line_offset, seq) makes a re-read line a no-op (SPEC.md §7.1 step 4). Also used by
+    // SqliteCaptureBatchStore, so the ai_edits table is written by one statement.
+    internal const string Insert =
         """
         INSERT INTO ai_edits (session_id, line_offset, seq, model, file, before_hash, after_text, ts, source)
         VALUES ($session_id, $line_offset, $seq, $model, $file, $before_hash, $after_text, $ts, $source)
@@ -40,22 +41,22 @@ public sealed class SqliteAiEditStore : IAiEditStore
             return Task.FromResult(Result<bool>.Failure(invalid));
         }
 
-        return SqliteStatements.InsertAsync(
-            connections,
-            Insert,
-            [
-                ("$session_id", aiEdit.SessionId),
-                ("$line_offset", aiEdit.LineOffset),
-                ("$seq", aiEdit.Seq),
-                ("$model", aiEdit.Model.Value),
-                ("$file", aiEdit.File.Value),
-                ("$before_hash", aiEdit.BeforeHash),
-                ("$after_text", aiEdit.AfterText.Value),
-                ("$ts", StoredTime.ToText(aiEdit.Timestamp)),
-                ("$source", ColumnValues.AiEditSource.ToText(aiEdit.Source)),
-            ],
-            cancellationToken);
+        return SqliteStatements.WriteOneAsync(connections, Insert, Parameters(aiEdit), cancellationToken);
     }
+
+    /// <summary>The parameters of <see cref="Insert"/> for <paramref name="aiEdit"/>.</summary>
+    internal static (string Name, object? Value)[] Parameters(NewAiEdit aiEdit) =>
+    [
+        ("$session_id", aiEdit.SessionId),
+        ("$line_offset", aiEdit.LineOffset),
+        ("$seq", aiEdit.Seq),
+        ("$model", aiEdit.Model.Value),
+        ("$file", aiEdit.File.Value),
+        ("$before_hash", aiEdit.BeforeHash),
+        ("$after_text", aiEdit.AfterText.Value),
+        ("$ts", StoredTime.ToText(aiEdit.Timestamp)),
+        ("$source", ColumnValues.AiEditSource.ToText(aiEdit.Source)),
+    ];
 
     /// <inheritdoc />
     public Task<Result<IReadOnlyList<AiEdit>>> ListBySessionAsync(string sessionId, CancellationToken cancellationToken)

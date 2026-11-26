@@ -633,7 +633,7 @@ A model with fewer than 50 AI edits in the window is listed as "not enough data"
 - `env-value`: an `UPPER_KEY=value` line (with optional `export`, quotes, spaces, or a diff `+`/`-`) only when a `_`-separated part of the key is a secret word (KEY, SECRET, TOKEN, PASSWORD, PASSWD, PASS, PWD, CREDENTIAL(S), AUTH, PRIVATE, CERT, SIGNATURE, SALT). `MAX_RETRIES=3` and `NODE_ENV=production` are kept.
 - A quoted value without its closing quote is redacted to the end of the line; a `BEGIN … PRIVATE KEY` block without its END line is redacted to the end of the text. URL passwords are redacted up to 128 characters.
 - **Accepted residual risk (owner, 2026-11-25; DECISIONS.md P4):** in code, an unquoted value after `=` that is a plain word of up to 15 letters without digits (e.g. `password = correcthorse`), an identifier, a member access, a call, `null`/`None`/`true`/`false`, or a `$VAR`/`${VAR}` reference is kept, so code like `token = refreshToken` stays readable in correction diffs. Quoted values, flags, query strings and `.env` lines are always redacted.
-- Every built-in pattern runs in linear time; a test runs hostile inputs of 400 KB against each and requires < 2 s. Extra patterns are compiled with the linear-time engine (`RegexOptions.NonBacktracking`) and checked when the config loads (§5.2).
+- Every built-in pattern runs in linear time; a test runs hostile inputs of 400 KB against each and requires < 2 s of CPU time (CPU time, not elapsed time, so a busy machine does not fail the test while a super-linear pattern still does). Extra patterns are compiled with the linear-time engine (`RegexOptions.NonBacktracking`) and checked when the config loads (§5.2).
 
 ---
 

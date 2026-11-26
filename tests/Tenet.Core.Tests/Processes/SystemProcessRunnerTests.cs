@@ -194,27 +194,33 @@ public sealed class SystemProcessRunnerTests
         Assert.True(stopwatch.Elapsed < GenerousLimit, $"Cancellation took {stopwatch.Elapsed}.");
     }
 
-    // Killing only git would leave its shell running; the whole process tree must go. The shell would write the
-    // "finished" file two seconds after "started"; the test watches for it until well past that deadline.
+    // Killing only git would leave its shell running; the whole process tree must go. The shell waits until the test
+    // creates the "release" file, then writes "finished". The test releases it only after the cancelled run has
+    // returned, so however slow the kill is on a busy machine, the shell cannot finish before it: a shell that is still
+    // running sees "release" within a tenth of a second and writes "finished", which the test watches for. A shell that
+    // is never released gives up after a minute without writing anything.
     [Fact]
     public async Task Cancellation_KillsChildProcessesToo()
     {
-        const int ChildSleepSeconds = 2;
+        var watchTime = TimeSpan.FromSeconds(3);
         var folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "tenet-tests-" + Guid.NewGuid().ToString("N")));
         try
         {
             var started = Path.Combine(folder.FullName, "started");
+            var release = Path.Combine(folder.FullName, "release");
             var finished = Path.Combine(folder.FullName, "finished");
-            var script = $"!echo > '{ShellPath(started)}'; sleep {ChildSleepSeconds}; echo > '{ShellPath(finished)}'";
+            var script = $"!echo > '{ShellPath(started)}'; i=0; " +
+                $"while [ ! -e '{ShellPath(release)}' ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done; " +
+                $"[ -e '{ShellPath(release)}' ] && echo > '{ShellPath(finished)}'";
             using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
             var run = runner.RunAsync(Alias("tenet-test-wait", script), caller.Token);
             await WaitUntilAsync(() => File.Exists(started), GenerousLimit);
-            var startedAt = Stopwatch.StartNew();
             await caller.CancelAsync();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
-            var deadline = TimeSpan.FromSeconds(ChildSleepSeconds) + TimeSpan.FromSeconds(3);
-            while (startedAt.Elapsed < deadline)
+            await File.WriteAllTextAsync(release, string.Empty, TestContext.Current.CancellationToken);
+            var releasedAt = Stopwatch.StartNew();
+            while (releasedAt.Elapsed < watchTime)
             {
                 Assert.False(File.Exists(finished), "A child process of the cancelled process kept running.");
                 await Task.Delay(TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken);

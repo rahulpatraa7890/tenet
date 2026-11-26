@@ -172,6 +172,39 @@ public sealed class SqliteSessionStoreTests : IAsyncLifetime
         Assert.Equal(new DateTimeOffset(2026, 11, 25, 11, 0, 0, TimeSpan.Zero), session.EndedAt);
     }
 
+    // SPEC.md §7.1 step 3 (owner decision 2026-11-26): a missing transcript is logged once per session. Only the first
+    // call finds it not yet noted, so only that caller logs, even when hooks run in parallel.
+    [Fact]
+    public async Task FR01_NoteTranscriptMissing_IsTrueOnlyTheFirstTime()
+    {
+        await store.AddAsync(NewSession(Id), Token);
+        await store.AddAsync(NewSession(TestKeys.Session2), Token);
+
+        var first = await store.NoteTranscriptMissingAsync(Id, Token);
+        var second = await store.NoteTranscriptMissingAsync(Id, Token);
+        var other = await store.NoteTranscriptMissingAsync(TestKeys.Session2, Token);
+
+        Assert.True(first.Value);
+        Assert.False(second.Value);
+        Assert.True(other.Value);
+    }
+
+    [Fact]
+    public async Task NoteTranscriptMissing_ForASessionThatIsNotStored_IsFalse()
+    {
+        Assert.False((await store.NoteTranscriptMissingAsync(Id, Token)).Value);
+    }
+
+    [Fact]
+    public async Task NoteTranscriptMissing_WithAnIdThatIsNotAKey_IsRefusedWithoutEchoingIt()
+    {
+        var noted = await store.NoteTranscriptMissingAsync("NOT A KEY", Token);
+
+        Assert.False(noted.IsSuccess);
+        Assert.Equal(ErrorCode.KeyFormatInvalid, noted.Error.Code);
+        Assert.DoesNotContain("NOT A KEY", noted.Error.Message, StringComparison.Ordinal);
+    }
+
     private static CancellationToken Token => StoreDatabase.Token;
 
     private NewSession NewSession(string id) => new(

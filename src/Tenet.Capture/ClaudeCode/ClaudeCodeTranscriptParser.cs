@@ -30,9 +30,10 @@ public sealed class ClaudeCodeTranscriptParser : ITranscriptParser
     /// <inheritdoc />
     public async Task<TranscriptParseResult> ParseAsync(Stream transcript, long offset, CancellationToken cancellationToken)
     {
-        var events = new List<TranscriptEvent>();
+        var lines = new List<TranscriptLineEvents>();
         var warnings = new List<TranscriptWarning>();
         var nextOffset = offset;
+        string? newestMainThreadModel = null;
 
         await foreach (var line in CompleteLineReader.ReadAsync(transcript, offset, maxLineBytes, cancellationToken).ConfigureAwait(false))
         {
@@ -49,14 +50,19 @@ public sealed class ClaudeCodeTranscriptParser : ITranscriptParser
             }
 
             var mapped = ClaudeCodeLineMapper.Map(line.Bytes);
-            events.AddRange(mapped.Events);
+            if (mapped.Events.Count > 0)
+            {
+                lines.Add(new TranscriptLineEvents(line.Offset, mapped.Events));
+            }
+
+            newestMainThreadModel = mapped.MainThreadModel ?? newestMainThreadModel;
             if (mapped.SkipReason is { } reason)
             {
                 warnings.Add(new TranscriptWarning(line.Offset, reason));
             }
         }
 
-        return new TranscriptParseResult(events, warnings, nextOffset);
+        return new TranscriptParseResult(lines, warnings, nextOffset, newestMainThreadModel);
     }
 
     private static bool IsBlank(ReadOnlySpan<byte> line) => line.Trim(" \t\r"u8).IsEmpty;
