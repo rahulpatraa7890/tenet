@@ -52,6 +52,7 @@ These were proposed on branch `docs/v1-features` and approved by the owner when 
 
 | Date | Decision | By | Recorded in |
 |---|---|---|---|
+| 2026-11-26 | Accepted residual risk (T1.8): a secret in a name/value pair list, e.g. `[{"name":"DB_PASSWORD","value":"…"}]`, is not caught, because the value is named `value`. Not a regression; may be closed later by pairing `name`/`value` fields. Also accepted: values under secret-sounding names are replaced whole (fail closed), e.g. `"token":"refreshToken"` | Owner | this file |
 | 2026-11-26 | T1.15-j: `.tenet/installed.yml` records what `init` created as yes/no flags for a fixed list (never free paths); uninstall treats it as untrusted, link-checks, deletes only files with nothing but Tenet content left; user config never listed; git-ignored | Owner | SPEC §7.11 |
 | 2026-11-26 | Correction to the RedactEachString rule (T1.8 re-review found a leak: secrets stored as a JSON name + value were missed): each value is also redacted together with its property name; RedactedJson field names must be fixed identifiers | Owner | SPEC §6 |
 | 2026-11-26 | `RedactedJson.RedactEachString`: tool-input JSON is redacted string by string after decoding (a YAML `password:` line inside a shell command would otherwise be missed, because JSON escapes its line break) | Owner | SPEC §6 |
