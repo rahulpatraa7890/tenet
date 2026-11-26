@@ -7,8 +7,8 @@ namespace Tenet.Core.Storage;
 public interface ICommitStore
 {
     /// <summary>
-    /// Records a commit: true when stored, false when a commit with that sha is already stored (nothing changes). Fails
-    /// with KeyFormatInvalid or DatabaseBusy.
+    /// Records a commit: true when stored, false when a commit with that sha, or with that patch id when it has one, is
+    /// already stored (nothing changes; SPEC.md §7.1). Fails with KeyFormatInvalid or DatabaseBusy.
     /// </summary>
     Task<Result<bool>> AddAsync(NewCommit commit, CancellationToken cancellationToken);
 

@@ -8,10 +8,13 @@ namespace Tenet.Core.Storage;
 /// <summary>The <c>commits</c> table behind <see cref="ICommitStore"/> (R-PAT-4).</summary>
 public sealed class SqliteCommitStore : ICommitStore
 {
+    // SPEC.md §7.1: a patch id already present is not recorded again. It is checked in the same statement as the insert,
+    // so two writers cannot both store it. A NULL patch id (merge, empty commit) equals nothing: only the sha decides.
     private const string Insert =
         """
         INSERT INTO commits (sha, patch_id, ts, author, message, files_json)
-        VALUES ($sha, $patch_id, $ts, $author, $message, $files_json)
+        SELECT $sha, $patch_id, $ts, $author, $message, $files_json
+        WHERE NOT EXISTS (SELECT 1 FROM commits WHERE patch_id = $patch_id)
         ON CONFLICT DO NOTHING
         RETURNING 1;
         """;
