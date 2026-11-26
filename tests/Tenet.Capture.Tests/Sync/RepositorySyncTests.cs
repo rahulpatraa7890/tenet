@@ -2,6 +2,7 @@ using Tenet.Capture.Commits;
 using Tenet.Capture.Ingest;
 using Tenet.Capture.Tests.Ingest;
 using Tenet.Capture.Sync;
+using Tenet.Core.Capture;
 using Tenet.Core.Domain;
 using Tenet.Core.Git;
 using Tenet.Core.Results;
@@ -86,14 +87,81 @@ public sealed class RepositorySyncTests : IAsyncLifetime
         Assert.Single(await workspace.EventsAsync());
     }
 
+    // SPEC.md §7.1 (defence in depth, owner decision 2026-11-26): a stored transcript path is data from the database, which
+    // a repository could have planted, so sync reopens it only under the Claude Code projects folder. Any other path is
+    // skipped and logged, never opened: not even noted as missing.
+    [Theory]
+    [InlineData("outside")]
+    [InlineData("escape")]
+    [InlineData("claude-folder")]
+    [InlineData("projects-sibling")]
+    public async Task RSec9_Sync_OpensNoTranscriptOutsideTheClaudeProjectsFolder_AndLogsIt(string where)
+    {
+        var projects = Path.Combine(workspace.ClaudeFolder, "projects");
+        var (written, stored) = where switch
+        {
+            "outside" => Same(Path.Combine(Path.GetDirectoryName(workspace.ClaudeFolder)!, "secrets", OtherSession + ".jsonl")),
+            "escape" => (Path.Combine(Path.GetDirectoryName(workspace.ClaudeFolder)!, "secrets", OtherSession + ".jsonl"),
+                projects + Path.DirectorySeparatorChar + Path.Combine("repo", "..", "..", "..", "secrets", OtherSession + ".jsonl")),
+            "claude-folder" => Same(Path.Combine(workspace.ClaudeFolder, OtherSession + ".jsonl")),
+            "projects-sibling" => Same(Path.Combine(workspace.ClaudeFolder, "projects-old", OtherSession + ".jsonl")),
+            _ => throw new ArgumentOutOfRangeException(nameof(where)),
+        };
+        Directory.CreateDirectory(Path.GetDirectoryName(written)!);
+        await File.WriteAllBytesAsync(written, Bytes(User("Never use var.")), Token);
+        await Sessions.AddAsync(new NewSession(OtherSession, AiTool.ClaudeCode, workspace.Redactor.Redact("m"), stored, Now), Token);
+        var log = new RecordingLogger<RepositorySync>();
+
+        var report = await CreateSync(log).RunAsync(workspace.RepoRoot, Token);
+
+        Assert.Equal(new SyncReport(0, 1), report.Value);
+        Assert.Empty((await new SqliteEventStore(workspace.Connections).ListBySessionAsync(OtherSession, Token)).Value);
+        Assert.Contains(log.Warnings, warning => warning.Contains(OtherSession, StringComparison.Ordinal)
+            && warning.Contains("Claude Code projects folder", StringComparison.Ordinal));
+        Assert.DoesNotContain(workspace.Log.Warnings, warning => warning.Contains(OtherSession, StringComparison.Ordinal));
+    }
+
+    // Windows and macOS paths ignore letter case, so there a stored path that spells the projects folder in other letters
+    // is the same folder.
+    [Fact]
+    public async Task RSec9_Sync_ComparesThePathInTheLetterCaseOfTheFileSystem()
+    {
+        await workspace.WriteTranscriptAsync(Bytes(User("Never use var.")));
+        var otherCase = Path.Combine(workspace.ClaudeFolder.ToUpperInvariant(), "PROJECTS", "repo", OtherSession + ".jsonl");
+        await File.WriteAllBytesAsync(Path.Combine(workspace.ClaudeFolder, "projects", "repo", OtherSession + ".jsonl"), Bytes(User("Use const.")), Token);
+        await Sessions.AddAsync(new NewSession(OtherSession, AiTool.ClaudeCode, workspace.Redactor.Redact("m"), otherCase, Now), Token);
+
+        var report = await CreateSync().RunAsync(workspace.RepoRoot, Token);
+
+        Assert.Equal(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? 2 : 1, report.Value.SessionsRead);
+    }
+
+    // With no known Claude Code folder (no CLAUDE_CONFIG_DIR and no home folder), no stored transcript is opened.
+    [Fact]
+    public async Task RSec9_Sync_WithoutAClaudeFolder_OpensNoTranscript()
+    {
+        await workspace.WriteTranscriptAsync(Bytes(User("Never use var.")));
+        var log = new RecordingLogger<RepositorySync>();
+
+        var report = await CreateSync(log, new ClaudeHome(null, null)).RunAsync(workspace.RepoRoot, Token);
+
+        Assert.Equal(new SyncReport(0, 1), report.Value);
+        Assert.Empty(await workspace.EventsAsync());
+        Assert.Single(log.Warnings);
+    }
+
+    private static (string Written, string Stored) Same(string path) => (path, path);
+
     private SqliteSessionStore Sessions => new(workspace.Connections);
 
-    private RepositorySync CreateSync() => new(
+    private RepositorySync CreateSync(RecordingLogger<RepositorySync>? log = null, IClaudeHome? claudeHome = null) => new(
         Sessions,
         workspace.CreateIngest(),
         new CommitRecorder(git, workspace.Redactor, new SqliteCommitStore(workspace.Connections), new RecordingLogger<CommitRecorder>()),
         workspace.Redactor,
-        new FixedClock());
+        new FixedClock(),
+        claudeHome ?? new ClaudeHome(workspace.ClaudeFolder, null),
+        log ?? new RecordingLogger<RepositorySync>());
 
     private sealed class FixedClock : IClock
     {
@@ -126,5 +194,8 @@ public sealed class RepositorySyncTests : IAsyncLifetime
 
         public Task<Result<bool>> IsTrackedAsync(string path, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Sync does not ask what git tracks.");
+
+        public Task<Result<bool>> IsGitlinkAsync(string path, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Sync does not ask about submodules.");
     }
 }

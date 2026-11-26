@@ -55,7 +55,7 @@ internal static class CompositionRoot
     public static RootCommand CreateRootCommand(CliEnvironment environment)
     {
         var root = new RootCommand(Description);
-        root.Subcommands.Add(SyncCommand.Create(new SyncHandler(environment.Output, environment.Error, () => environment.WorkingDirectory)));
+        root.Subcommands.Add(SyncCommand.Create(new SyncHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, environment.ClaudeHome)));
         root.Subcommands.Add(InitCommand.Create((noHooks, cancellationToken) => RunInitAsync(environment, noHooks, cancellationToken)));
         return root;
     }

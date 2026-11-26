@@ -42,12 +42,17 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   `git post-commit` records the commit, and records nothing, quietly, in a repository with no commit yet. The
   session's model is taken from the model-switch or session-start payload, else the newest model in the transcript,
   else the one stored, else `unknown`. `checks.timeout_ms` lowers the hook budget. A locked database, an invalid
-  `.tenet/config.yml`, a link at `.tenet/` or the database, or a database file that git tracks (checked at session-start and post-commit only, so post-tool-use, stop and model-switch start no git process) fails the hook open
-  with one line `tenet: hook stopped: <reason>`. Every database connection runs with `trusted_schema=OFF`. Git calls
+  `.tenet/config.yml`, a link at `.tenet/` or the database, or a database file that git tracks or that lies in a
+  `.tenet` that is a git submodule or nested repository (checked at session-start and post-commit only, so
+  post-tool-use, stop and model-switch start no git process) fails the hook open with one line
+  `tenet: hook stopped: <reason>`. Every database connection runs with `trusted_schema=OFF`. Git calls
   use `core.attributesFile=/dev/null`, so no attributes file from the user or the repository names a filter.
 - A `.tenet/logs` folder with more than 32 entries, or with a link in it, gets no log.
 - `tenet sync` reads the unread transcript lines of every recorded session and the commits made since the last one
   recorded (at most 500, newest back to the first recorded one; only HEAD when none is recorded yet; nothing in a
-  repository with no commit), and prints how many it stored. Exit 0 on success, 1 when it could not be done (a locked
-  database, a git error), 2 outside a Tenet repository, on a config error or a database file git tracks, 3 on an
-  internal failure. `--history` is not available yet.
+  repository with no commit), and prints how many it stored. It reopens a recorded transcript only when it lies under
+  the Claude Code projects folder (`CLAUDE_CONFIG_DIR` or `~/.claude`, then `projects`; no `..` escape and no link
+  below it); any other is skipped and logged. Exit 0 on success, 1 when it could not be done (a locked database, a git
+  error), 2 outside a Tenet repository, on a config error, a database newer than Tenet, or a refused database (git
+  tracks it, it is a link, or `.tenet` is a submodule or nested repository), 3 on an internal failure. `--history` is
+  not available yet.

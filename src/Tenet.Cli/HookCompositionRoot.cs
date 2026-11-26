@@ -92,10 +92,14 @@ internal static class HookCompositionRoot
 
     /// <summary>
     /// The time left for the hook's work under the repository's <c>checks.timeout_ms</c> (SPEC.md §3.3, §5.2), which may
-    /// only lower the budget: the work stops <see cref="StopMargin"/> before it ends, counted from program start.
+    /// only lower the budget: the work stops <see cref="StopMargin"/> before it ends, counted from program start. Zero
+    /// when no time is left: the work then does not start at all.
     /// </summary>
-    internal static TimeSpan ConfiguredWorkBudget(int timeoutMs, TimeSpan elapsed) =>
-        Left(TimeSpan.FromMilliseconds(timeoutMs) - StopMargin, elapsed);
+    internal static TimeSpan ConfiguredWorkBudget(int timeoutMs, TimeSpan elapsed)
+    {
+        var left = TimeSpan.FromMilliseconds(timeoutMs) - StopMargin - elapsed;
+        return left > TimeSpan.Zero ? left : TimeSpan.Zero;
+    }
 
     /// <summary>The time left before the watchdog ends the hook when <paramref name="elapsed"/> has passed since program start.</summary>
     internal static TimeSpan WatchdogLimit(TimeSpan elapsed) => Left(WatchdogDeadline, elapsed);
@@ -193,7 +197,14 @@ internal static class HookCompositionRoot
         if (timeoutMs < DefaultTimeoutMs)
         {
             // checks.timeout_ms may only lower the budget (SPEC.md §3.3, §5.2); at its default the budget already applies.
-            configured.CancelAfter(ConfiguredWorkBudget(timeoutMs, Stopwatch.GetElapsedTime(settings.StartTimestamp)));
+            // With no time left the work does not start, so the outcome never depends on how fast the machine is.
+            var budget = ConfiguredWorkBudget(timeoutMs, Stopwatch.GetElapsedTime(settings.StartTimestamp));
+            if (budget == TimeSpan.Zero)
+            {
+                return Result<HookResponse>.Failure(TimedOut(timeoutMs));
+            }
+
+            configured.CancelAfter(budget);
         }
 
         try
@@ -202,11 +213,13 @@ internal static class HookCompositionRoot
         }
         catch (OperationCanceledException) when (configured.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
-            return Result<HookResponse>.Failure(new Error(
-                ErrorCode.Timeout,
-                FormattableString.Invariant($"it did not finish within checks.timeout_ms ({timeoutMs} ms); nothing more was done.")));
+            return Result<HookResponse>.Failure(TimedOut(timeoutMs));
         }
     }
+
+    private static Error TimedOut(int timeoutMs) => new(
+        ErrorCode.Timeout,
+        FormattableString.Invariant($"it did not finish within checks.timeout_ms ({timeoutMs} ms); nothing more was done."));
 
     // SPEC.md §3.1: each event's work; pre-commit checks come with the check runner (Phase 4).
     private static HookEventRouter Router(RepositoryGraph graph) => new(new Dictionary<HookEvent, HookWork>

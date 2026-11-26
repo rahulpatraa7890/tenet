@@ -1,4 +1,5 @@
 using System.Globalization;
+using Tenet.Core.Capture;
 using Tenet.Core.Processes;
 using Tenet.Core.Repository;
 using Tenet.Core.Results;
@@ -8,8 +9,8 @@ namespace Tenet.Cli.Sync;
 
 /// <summary>
 /// Runs <c>tenet sync</c> on the repository of the working directory and maps the outcome to the exit codes of SPEC.md
-/// §4 (R-PAT-5): 0 synced; 1 it could not be done (the database stayed locked, git failed); 2 no Tenet repository here
-/// or a config error.
+/// §4 and §7.1 (R-PAT-5): 0 synced; 1 it could not be done (the database stayed locked, git failed); 2 no Tenet
+/// repository here, a config error, or a refused database (tracked, linked, or in a submodule or nested repository).
 /// </summary>
 internal sealed class SyncHandler
 {
@@ -22,15 +23,18 @@ internal sealed class SyncHandler
     private readonly TextWriter output;
     private readonly TextWriter error;
     private readonly Func<string> workingDirectory;
+    private readonly IClaudeHome claudeHome;
 
-    public SyncHandler(TextWriter output, TextWriter error, Func<string> workingDirectory)
+    public SyncHandler(TextWriter output, TextWriter error, Func<string> workingDirectory, IClaudeHome claudeHome)
     {
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
         ArgumentNullException.ThrowIfNull(workingDirectory);
+        ArgumentNullException.ThrowIfNull(claudeHome);
         this.output = output;
         this.error = error;
         this.workingDirectory = workingDirectory;
+        this.claudeHome = claudeHome;
     }
 
     public async Task<int> RunAsync(CancellationToken cancellationToken)
@@ -51,7 +55,7 @@ internal sealed class SyncHandler
         }
 
         using var graph = opened.Value;
-        var synced = await graph.Sync.RunAsync(repoRoot, cancellationToken).ConfigureAwait(false);
+        var synced = await graph.Sync(claudeHome).RunAsync(repoRoot, cancellationToken).ConfigureAwait(false);
         if (!synced.IsSuccess)
         {
             return await FailAsync(synced.Error).ConfigureAwait(false);

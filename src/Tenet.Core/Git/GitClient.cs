@@ -22,6 +22,9 @@ public sealed class GitClient : IGitClient
     // git rev-parse --verify --quiet exits 1 when the revision names nothing.
     private const int VerifyNoMatchExitCode = 1;
 
+    // The index mode of a gitlink: a submodule's commit recorded in place of a folder.
+    private const string GitlinkMode = "160000 ";
+
     private readonly IProcessRunner runner;
     private readonly string repositoryRoot;
 
@@ -172,6 +175,26 @@ public sealed class GitClient : IGitClient
             VerifyNoMatchExitCode => Result<bool>.Success(false),
             _ => Result<bool>.Failure(Failed(query, run.Value)),
         };
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<bool>> IsGitlinkAsync(string path, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        var safety = await SafetyAsync(cancellationToken).ConfigureAwait(false);
+        if (!safety.IsSuccess)
+        {
+            return Result<bool>.Failure(safety.Error);
+        }
+
+        // Each NUL-ended record is "<mode> <object> <stage>\t<path>"; a gitlink (submodule) has mode 160000.
+        var listed = await RunAsync(
+            GitCommandLine.Plain(safety.Value, "ls-files", ["-z", "--stage", "--", ":(literal,icase)" + path]),
+            cancellationToken).ConfigureAwait(false);
+        return listed.IsSuccess
+            ? Result<bool>.Success(listed.Value.StandardOutput.Split('\0').Any(entry => entry.StartsWith(GitlinkMode, StringComparison.Ordinal)
+                && entry[(entry.IndexOf('\t', StringComparison.Ordinal) + 1)..].Equals(path, StringComparison.OrdinalIgnoreCase)))
+            : Result<bool>.Failure(listed.Error);
     }
 
     /// <inheritdoc />

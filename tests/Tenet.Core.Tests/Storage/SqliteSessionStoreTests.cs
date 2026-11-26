@@ -235,6 +235,20 @@ public sealed class SqliteSessionStoreTests : IAsyncLifetime
         Assert.Equal((SessionStatus.Active, (DateTimeOffset?)null, 42L), (session.Status, session.EndedAt, session.ReadOffset));
     }
 
+    // T1.13 review N2: a hook whose lines another hook stored first changes the status only; the model that hook stored stays.
+    [Fact]
+    public async Task UpdateState_WithoutAModel_KeepsTheStoredModel()
+    {
+        await store.AddAsync(NewSession(Id), Token);
+        await store.UpdateStateAsync(Id, database.Redact("claude-haiku-5-5"), SessionStatus.Active, StartedAt, Token);
+
+        var updated = await store.UpdateStateAsync(Id, null, SessionStatus.Ended, StartedAt, Token);
+
+        var session = (await store.GetAsync(Id, Token)).Value!;
+        Assert.True(updated.Value);
+        Assert.Equal(("claude-haiku-5-5", SessionStatus.Ended), (session.Model, session.Status));
+    }
+
     [Fact]
     public async Task UpdateState_ForASessionThatIsNotStored_IsFalse_AndStoresNothing()
     {

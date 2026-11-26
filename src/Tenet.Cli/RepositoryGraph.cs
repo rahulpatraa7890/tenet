@@ -3,6 +3,7 @@ using Tenet.Capture.ClaudeCode;
 using Tenet.Capture.Commits;
 using Tenet.Capture.Ingest;
 using Tenet.Capture.Sync;
+using Tenet.Core.Capture;
 using Tenet.Core.Config;
 using Tenet.Core.Git;
 using Tenet.Core.Processes;
@@ -22,18 +23,16 @@ namespace Tenet.Cli;
 /// </summary>
 internal sealed class RepositoryGraph : IDisposable
 {
-    private static readonly Error TrackedDatabase = new(
-        ErrorCode.ConfigInvalid,
-        "the Tenet database .tenet/tenet.db (or one of its journal files) is tracked by git. A repository is untrusted, so Tenet does not open a database it committed; remove it from git (git rm --cached) and run Tenet again.");
-
     private readonly ILoggerFactory loggers;
+    private readonly Func<IClaudeHome, RepositorySync> sync;
 
-    private RepositoryGraph(RepoConfig config, ILoggerFactory loggers, AgentSessionCapture session, RepositorySync sync, PostCommitCapture postCommit)
+    private RepositoryGraph(
+        RepoConfig config, ILoggerFactory loggers, AgentSessionCapture session, Func<IClaudeHome, RepositorySync> sync, PostCommitCapture postCommit)
     {
         Config = config;
         this.loggers = loggers;
         Session = session;
-        Sync = sync;
+        this.sync = sync;
         PostCommit = postCommit;
     }
 
@@ -43,9 +42,6 @@ internal sealed class RepositoryGraph : IDisposable
     /// <summary>The capture of an AI tool hook call's session.</summary>
     public AgentSessionCapture Session { get; }
 
-    /// <summary>Plain <c>tenet sync</c> of the repository.</summary>
-    public RepositorySync Sync { get; }
-
     /// <summary>The post-commit hook's work.</summary>
     public PostCommitCapture PostCommit { get; }
 
@@ -53,9 +49,9 @@ internal sealed class RepositoryGraph : IDisposable
     /// Builds the graph for the repository at <paramref name="repoRoot"/> (which has <c>.tenet/</c>): database
     /// connections wait at most <paramref name="busyTimeout"/> for a lock (SPEC.md §5.7), and git runs through
     /// <paramref name="gitRunner"/>, which carries the time limit (R-PERF-4). The database is refused when it or a journal
-    /// file is a link, and, when <paramref name="checkTracked"/>, when git tracks it (SPEC.md §5.7: session-start,
-    /// post-commit and sync only, so edit-time hooks start no git process). Fails with the config, link or database
-    /// error; nothing is written then.
+    /// file is a link, and, when <paramref name="checkTracked"/>, when git tracks it or <c>.tenet</c> is a submodule or
+    /// nested repository (SPEC.md §5.7: session-start, post-commit and sync only, so edit-time hooks start no git
+    /// process). Fails with the config, link or database error; nothing is written then.
     /// </summary>
     public static async Task<Result<RepositoryGraph>> OpenAsync(
         string repoRoot, TimeSpan busyTimeout, IProcessRunner gitRunner, bool checkTracked, CancellationToken cancellationToken)
@@ -78,14 +74,15 @@ internal sealed class RepositoryGraph : IDisposable
             return Result<RepositoryGraph>.Failure(database.Error);
         }
 
-        // SPEC.md §5.7: a database a repository committed is refused before any connection opens it.
+        // SPEC.md §5.7: a database a repository committed, or one in a submodule or nested repository at .tenet, is refused
+        // before any connection opens it.
         var git = new GitClient(gitRunner, repoRoot);
         if (checkTracked)
         {
-            var tracked = await AnyDatabaseFileTrackedAsync(git, repoRoot, cancellationToken).ConfigureAwait(false);
-            if (!tracked.IsSuccess || tracked.Value)
+            var committed = await new CommittedFileGuard(git, repoRoot).CheckAsync(TenetFolder.DatabaseFiles, cancellationToken).ConfigureAwait(false);
+            if (!committed.IsSuccess)
             {
-                return Result<RepositoryGraph>.Failure(tracked.IsSuccess ? TrackedDatabase : tracked.Error);
+                return Result<RepositoryGraph>.Failure(committed.Error);
             }
         }
 
@@ -105,27 +102,18 @@ internal sealed class RepositoryGraph : IDisposable
         var commits = new CommitRecorder(git, redactor.Value, new SqliteCommitStore(connections), loggers.CreateLogger<CommitRecorder>());
         var session = new AgentSessionCapture(
             repoRoot, sessions, ingest, new SessionModelResolver(ModelResolutionSteps.InSpecOrder()), redactor.Value, clock);
-        var sync = new RepositorySync(sessions, ingest, commits, redactor.Value, clock);
+        RepositorySync Sync(IClaudeHome claudeHome) =>
+            new(sessions, ingest, commits, redactor.Value, clock, claudeHome, loggers.CreateLogger<RepositorySync>());
 
         return Result<RepositoryGraph>.Success(new RepositoryGraph(
-            config.Value, loggers, session, sync, new PostCommitCapture(commits)));
+            config.Value, loggers, session, Sync, new PostCommitCapture(commits)));
     }
+
+    /// <summary>
+    /// Plain <c>tenet sync</c> of the repository; it reopens stored transcripts only under the projects folder of
+    /// <paramref name="claudeHome"/> (SPEC.md §7.1).
+    /// </summary>
+    public RepositorySync Sync(IClaudeHome claudeHome) => sync(claudeHome);
 
     public void Dispose() => loggers.Dispose();
-
-    // Only a file on disk can be opened, so only those are asked about: usually tenet.db alone, and none before Tenet
-    // first creates it. Each question is one git ls-files, so a hook spends no git process on files that are absent.
-    private static async Task<Result<bool>> AnyDatabaseFileTrackedAsync(IGitClient git, string repoRoot, CancellationToken cancellationToken)
-    {
-        foreach (var file in TenetFolder.DatabaseFiles.Where(file => File.Exists(Path.Combine(repoRoot, file))))
-        {
-            var tracked = await git.IsTrackedAsync(file, cancellationToken).ConfigureAwait(false);
-            if (!tracked.IsSuccess || tracked.Value)
-            {
-                return tracked;
-            }
-        }
-
-        return Result<bool>.Success(false);
-    }
 }

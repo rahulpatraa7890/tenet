@@ -123,13 +123,14 @@ public sealed class HookCompositionRootTests
     }
 
     // SPEC.md §3.3, §5.2: checks.timeout_ms is the hook budget and may only lower it; the work stops 200 ms before its end.
+    // Zero: no time is left, so the work does not start at all (T1.13 review N3: no race with the clock).
     [Theory]
     [InlineData(2_000, 0, 1_800)]
     [InlineData(2_000, 50, 1_750)]
     [InlineData(1_000, 0, 800)]
     [InlineData(1_000, 300, 500)]
-    [InlineData(100, 0, 1)]
-    [InlineData(1_000, 5_000, 1)]
+    [InlineData(100, 0, 0)]
+    [InlineData(1_000, 5_000, 0)]
     public void ConfiguredWorkBudget_IsTimeoutMsLess200MsLessTheTimeSinceProgramStart(int timeoutMs, int elapsedMs, int expectedMs)
     {
         Assert.Equal(

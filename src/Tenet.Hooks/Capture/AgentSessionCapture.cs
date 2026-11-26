@@ -91,15 +91,31 @@ public sealed class AgentSessionCapture
             return Result.Failure(read.Error);
         }
 
-        var model = redactor.Redact(models.Resolve(
-            new ModelResolutionInput(request.Event, request.Model, read.Value.NewestModel, stored.Value?.Model)));
+        var model = Model(request, read.Value, stored.Value?.Model);
         var status = request.Event == HookEvent.Stop ? SessionStatus.Ended : SessionStatus.Active;
-        if (stored.Value is { } session && session.Model == model.Value && session.Status == status && status == SessionStatus.Active)
+        if (stored.Value is { } session
+            && (model is null || session.Model == model.Value)
+            && session.Status == status
+            && status == SessionStatus.Active)
         {
             return Result.Success();
         }
 
         var updated = await sessions.UpdateStateAsync(request.SessionId, model, status, now, cancellationToken).ConfigureAwait(false);
         return updated.IsSuccess ? Result.Success() : Result.Failure(updated.Error);
+    }
+
+    // SPEC.md §7.9. When another hook of this session stored these lines first, the stored model read before the ingest
+    // may be stale: that hook stores the model its lines name. Only this call's own payload model is written then; null
+    // keeps the stored model.
+    private Redacted<string>? Model(AgentHookRequest request, IngestReport read, string? storedModel)
+    {
+        if (read.Outcome != IngestOutcome.AlreadyIngested)
+        {
+            return redactor.Redact(models.Resolve(new ModelResolutionInput(request.Event, request.Model, read.NewestModel, storedModel)));
+        }
+
+        var payloadModel = models.Resolve(new ModelResolutionInput(request.Event, request.Model, null, null));
+        return payloadModel == ModelName.Unknown ? null : redactor.Redact(payloadModel);
     }
 }

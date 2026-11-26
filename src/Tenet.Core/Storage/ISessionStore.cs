@@ -24,13 +24,14 @@ public interface ISessionStore
     Task<Result<bool>> NoteTranscriptMissingAsync(string sessionId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Stores the session's current <paramref name="model"/> (SPEC.md §7.9) and its <paramref name="status"/>: ended at
-    /// <paramref name="at"/> (the Stop hook, §3.1), or active again with no end time. The read offset is kept. True when
-    /// the session is stored, false when it is not (nothing changes). Fails with KeyFormatInvalid or DatabaseBusy.
+    /// Stores the session's current <paramref name="model"/> (SPEC.md §7.9; null keeps the stored one) and its
+    /// <paramref name="status"/>: ended at <paramref name="at"/> (the Stop hook, §3.1), or active again with no end time.
+    /// The read offset is kept. True when the session is stored, false when it is not (nothing changes). Fails with
+    /// KeyFormatInvalid or DatabaseBusy.
     /// </summary>
     Task<Result<bool>> UpdateStateAsync(
         string sessionId,
-        Redacted<string> model,
+        Redacted<string>? model,
         SessionStatus status,
         DateTimeOffset at,
         CancellationToken cancellationToken);

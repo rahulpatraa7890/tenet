@@ -100,6 +100,26 @@ public sealed class HookCaptureTests : IDisposable
         Assert.Equal(0L, await repository.ScalarAsync("SELECT COUNT(*) FROM events;"));
     }
 
+    // SPEC.md §5.7 (owner decision 2026-11-26, T1.13 security review): git lists no file inside a submodule, so a database
+    // committed in a submodule at .tenet passes the tracked check; it is refused all the same at session-start and
+    // post-commit, and both hooks fail open without touching it.
+    [Fact]
+    public void RSec9_ATenetDbInASubmoduleAtDotTenet_IsRefused_AndTheHooksFailOpen()
+    {
+        using var victim = CaptureRepository.WithPlantedSubmodule();
+        var planted = File.ReadAllBytes(victim.DatabasePath);
+
+        var sessionStart = victim.Hook("claude-code", "session-start", victim.Payload("SessionStart"));
+        var postCommit = victim.Hook("git", "post-commit", []);
+
+        Assert.Equal((1, ""), (sessionStart.ExitCode, sessionStart.Stdout));
+        Assert.StartsWith("tenet: hook stopped: ", sessionStart.Stderr, StringComparison.Ordinal);
+        Assert.Contains("submodule or nested repository", sessionStart.Stderr, StringComparison.Ordinal);
+        Assert.Equal(0, postCommit.ExitCode);
+        Assert.Contains("submodule or nested repository", postCommit.Stderr, StringComparison.Ordinal);
+        Assert.Equal(planted, File.ReadAllBytes(victim.DatabasePath));
+    }
+
     // SPEC.md §7.9 step 5: no model anywhere yet (the real SessionStart payload had none).
     [Fact]
     public async Task FR13_SessionStart_WithoutAModel_StoresUnknown()
@@ -324,9 +344,10 @@ public sealed class HookCaptureTests : IDisposable
     }
 
     // SPEC.md §3.3, §5.2: checks.timeout_ms lowers the hook budget; the work stops 200 ms before it ends. With 100 ms
-    // there is no time left at all, so the hook fails open at once, naming the setting.
+    // there is no time left at all, so the hook fails open at once, naming the setting, and its work never starts (no
+    // race with the clock: T1.13 review N3).
     [Fact]
-    public void ChecksTimeoutMs_LowersTheBudget_AndTheHookFailsOpen()
+    public async Task ChecksTimeoutMs_LowersTheBudget_AndTheHookFailsOpen()
     {
         using var hurried = CaptureRepository.Create(config: "version: 1\nchecks:\n  timeout_ms: 100\n");
 
@@ -334,6 +355,7 @@ public sealed class HookCaptureTests : IDisposable
 
         Assert.Equal(1, exitCode);
         Assert.Contains("checks.timeout_ms (100 ms)", stderr, StringComparison.Ordinal);
+        Assert.Equal(0L, await hurried.ScalarAsync("SELECT COUNT(*) FROM sessions;"));
     }
 
     // SPEC.md §5.7: a database another process keeps locked fails the hook open with a warning (DatabaseBusy).

@@ -421,4 +421,47 @@ public sealed class GitClientTests : IAsyncLifetime
         Assert.False(magic.Value);
         Assert.True(otherCase.Value);
     }
+
+    // SPEC.md §5.7 (owner decision 2026-11-26, T1.13 security review): git lists no file inside a submodule, so a
+    // submodule at .tenet (a gitlink in the index, mode 160000) is asked about on its own.
+    [Fact]
+    public async Task IsGitlink_SubmoduleEntryInTheIndex_IsTrue_InAnyCase()
+    {
+        repository.Write("seed.txt", "x\n");
+        var head = await repository.CommitAllAsync("seed");
+        await repository.GitAsync("update-index", "--add", "--cacheinfo", $"160000,{head},.Tenet");
+
+        var result = await client.IsGitlinkAsync(".tenet", Token);
+
+        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
+        Assert.True(result.Value);
+    }
+
+    // Files tracked under a plain .tenet folder are not a gitlink, and neither is a gitlink deeper inside it.
+    [Fact]
+    public async Task IsGitlink_PlainFolderWithTrackedFiles_IsFalse()
+    {
+        repository.Write(".tenet/config.yml", "version: 1\n");
+        var head = await repository.CommitAllAsync("config");
+        await repository.GitAsync("update-index", "--add", "--cacheinfo", $"160000,{head},.tenet/rules/vendor");
+
+        var result = await client.IsGitlinkAsync(".tenet", Token);
+
+        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
+        Assert.False(result.Value);
+    }
+
+    [Fact]
+    public async Task IsGitlink_RunsHardenedLsFilesWithStages_AndALiteralPath()
+    {
+        var real = new SystemProcessRunner();
+        var recording = new RecordingProcessRunner(request => real.RunAsync(request, Token).GetAwaiter().GetResult());
+        var hardened = new GitClient(recording, repository.Root);
+
+        var result = await hardened.IsGitlinkAsync(".tenet", Token);
+
+        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
+        Assert.All(recording.Requests, request => Assert.Contains("core.attributesFile=/dev/null", request.Arguments));
+        Assert.Equal(["ls-files", "-z", "--stage", "--", ":(literal,icase).tenet"], recording.Requests[1].Arguments.SkipWhile(argument => argument != "ls-files"));
+    }
 }

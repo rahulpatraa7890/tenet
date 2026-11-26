@@ -31,7 +31,7 @@ public sealed class SqliteSessionStore : ISessionStore
 
     private const string UpdateState =
         """
-        UPDATE sessions SET model = $model, status = $status, ended_at = $ended_at
+        UPDATE sessions SET model = COALESCE($model, model), status = $status, ended_at = $ended_at
         WHERE id = $id;
         """;
 
@@ -95,13 +95,12 @@ public sealed class SqliteSessionStore : ISessionStore
     /// <inheritdoc />
     public Task<Result<bool>> UpdateStateAsync(
         string sessionId,
-        Redacted<string> model,
+        Redacted<string>? model,
         SessionStatus status,
         DateTimeOffset at,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(sessionId);
-        ArgumentNullException.ThrowIfNull(model);
         if (KeyFormat.CheckSessionId(sessionId) is { } invalid)
         {
             return Task.FromResult(Result<bool>.Failure(invalid));
@@ -112,7 +111,7 @@ public sealed class SqliteSessionStore : ISessionStore
             UpdateState,
             [
                 ("$id", sessionId),
-                ("$model", model.Value),
+                ("$model", model?.Value),
                 ("$status", ColumnValues.SessionStatus.ToText(status)),
                 ("$ended_at", status == SessionStatus.Ended ? StoredTime.ToText(at) : null),
             ],

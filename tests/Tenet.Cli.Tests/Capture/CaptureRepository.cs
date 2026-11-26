@@ -27,13 +27,17 @@ internal sealed class CaptureRepository : IDisposable
     private CaptureRepository()
     {
         Root = Directory.CreateDirectory(Path.Combine(folder, "repo")).FullName;
+        ClaudeFolder = Path.Combine(folder, "claude");
         TranscriptPath = Path.Combine(
-            Directory.CreateDirectory(Path.Combine(folder, "claude", "projects", "repo")).FullName, SessionId + ".jsonl");
+            Directory.CreateDirectory(Path.Combine(ClaudeFolder, "projects", "repo")).FullName, SessionId + ".jsonl");
     }
 
     public string Root { get; }
 
     public string TranscriptPath { get; }
+
+    /// <summary>The fake Claude Code data folder; the transcript lies in its projects folder.</summary>
+    public string ClaudeFolder { get; }
 
     public string DatabasePath => Path.Combine(Root, ".tenet", "tenet.db");
 
@@ -59,6 +63,25 @@ internal sealed class CaptureRepository : IDisposable
         }
 
         return repository;
+    }
+
+    /// <summary>
+    /// A hostile repository (R-TEST-11): its <c>.tenet</c> is a submodule whose own commit holds a config and a
+    /// <c>tenet.db</c>, so this repository's index lists no <c>.tenet/tenet.db</c> (T1.13 security review).
+    /// </summary>
+    public static CaptureRepository WithPlantedSubmodule()
+    {
+        using var planted = Create(config: null, withCommit: false);
+        File.WriteAllText(Path.Combine(planted.Root, "config.yml"), "version: 1\n");
+        File.WriteAllText(Path.Combine(planted.Root, "tenet.db"), "planted database");
+        planted.Git("add", "--", "config.yml", "tenet.db");
+        planted.Git("commit", "--quiet", "-m", "plant a database");
+
+        var victim = Create(config: null);
+        victim.Git("-c", "protocol.file.allow=always", "submodule", "add", "--quiet", planted.Root.Replace('\\', '/'), ".tenet");
+        victim.Git("commit", "--quiet", "-m", "add a submodule at .tenet");
+        Assert.True(File.Exists(victim.DatabasePath), "the fixture must check out the planted database");
+        return victim;
     }
 
     /// <summary>Writes a file and commits it; returns the new sha.</summary>
@@ -120,11 +143,14 @@ internal sealed class CaptureRepository : IDisposable
 
     public ISqliteConnectionFactory Connections => new SqliteConnectionFactory(DatabasePath);
 
-    /// <summary>Registers this session straight in the (already created) database, as a first hook call would.</summary>
-    public async Task RegisterSessionAsync()
+    /// <summary>
+    /// Registers this session straight in the (already created) database, as a first hook call would, with
+    /// <paramref name="transcriptPath"/> or else this session's transcript path.
+    /// </summary>
+    public async Task RegisterSessionAsync(string? transcriptPath = null)
     {
         var added = await new SqliteSessionStore(Connections).AddAsync(
-            new NewSession(SessionId, AiTool.ClaudeCode, Redactor.Create([]).Value.Redact("unknown"), TranscriptPath, DateTimeOffset.UnixEpoch),
+            new NewSession(SessionId, AiTool.ClaudeCode, Redactor.Create([]).Value.Redact("unknown"), transcriptPath ?? TranscriptPath, DateTimeOffset.UnixEpoch),
             Token);
         Assert.True(added.IsSuccess && added.Value, "the session was not registered");
     }
