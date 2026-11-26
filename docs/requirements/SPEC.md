@@ -474,12 +474,15 @@ Nothing else creates a rule file.
 
 ### 7.9 Model resolution and attribution (FR-13)
 
-Claude Code does not send the model with each edit. `IModelResolver` finds the session's current model in this order, and stores it on the session:
+Claude Code does not send the model with each edit. Every hook is its own process, so `IModelResolver` decides the session's current model for each hook call and stores it on the session (owner decision 2026-11-26, T1.12):
 
-1. the latest `model-switch` hook for the session;
-2. the `model` field of the `session-start` payload, when present (it was absent in the T0.8 capture, so steps 3 and 4 are needed in practice);
-3. the model recorded on the most recent AI message in the ingested transcript: `message.model` on lines with `type: "assistant"` (confirmed in T0.8);
-4. otherwise `unknown`.
+1. in a `model-switch` hook call, the model named in its payload;
+2. in a `session-start` hook call, the payload's `model` field when present (it was absent in the T0.8 capture, and a resume with a new model sends no model at all);
+3. in any call, the newest model named on a main-thread AI line ingested in this call: `message.model` on `type: "assistant"` lines (confirmed in T0.8). Sub-agent (`isSidechain: true`) lines and lines without a model are skipped. This overrides the stored model, so a resume or a `/model` switch shows up at the next assistant line;
+4. otherwise the model already stored on the session;
+5. otherwise `unknown`.
+
+Steps 1 and 2 apply only within the call that carries that payload; a later call follows the transcript (step 3).
 
 A Cursor payload carries the model in every event (`model`), so the Cursor adapter takes it from the payload.
 
