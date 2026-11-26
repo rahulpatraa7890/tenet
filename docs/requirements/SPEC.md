@@ -396,7 +396,7 @@ Expected failures return `Result<T>` with an `ErrorCode` (R-PAT-9). All async me
 
 Capture never depends on old transcript files: the AI tool may delete them (Claude Code deletes after 30 days by default).
 
-Commits: post-commit (and `sync`) records `sha`, `patch_id` (from `git patch-id --stable`), time, author, message, files. A `patch_id` already present is not recorded again.
+Commits: post-commit (and `sync`) records `sha`, `patch_id` (from `git patch-id --stable`), time, author, message, files. A `patch_id` already present is not recorded again; the first commit recorded with it is kept. A merge or empty commit has no `patch_id` and is de-duplicated by `sha` only. Plain `tenet sync` walks back from HEAD, newest first, until the first commit whose `sha` is already stored, at most 500 commits (when the limit is reached the log says so); on an empty database it records HEAD only (older history is `--history`). The commits found are recorded oldest first, so an original commit wins over a cherry-picked or rebased copy, as the post-commit hook would have recorded them (owner decision 2026-11-26).
 
 ### 7.2 Silent corrections (FR-4)
 
