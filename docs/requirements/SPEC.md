@@ -36,7 +36,7 @@ One executable, `tenet`. Every verb is one Command + one Handler (R-PAT-5).
 
 | Verb | Arguments | What it does | FR |
 |---|---|---|---|
-| `tenet init` | `[--no-hooks]` | Creates `.tenet/`, the repo `config.yml`, `.gitignore` entries, the AGENTS.md block, CLAUDE.md include line, Claude Code and Cursor hook config, git pre-commit and post-commit hooks. Safe to run twice (no duplicates). At the end it offers `tenet sync --history` and prints the `tenet learn` command (§7.18) | FR-16 |
+| `tenet init` | `[--no-hooks]` | Creates `.tenet/`, the repo `config.yml`, `.gitignore` entries, the AGENTS.md block, CLAUDE.md include line, Claude Code hook config (the PreToolUse entry from T4.7, Cursor's hook config from T4.8; DECISIONS T1.15-b), git pre-commit and post-commit hooks, and `.tenet/installed.yml`. Safe to run twice (no duplicates). From T3.14 it ends by offering `tenet sync --history` and printing the `tenet learn` command (§7.18) | FR-16 |
 | `tenet doctor` | `[--format text\|json]` | Checks the installation and prints one line per check with a fix hint (§7.14) | FR-20 |
 | `tenet uninstall` | `[--purge]` | Removes everything `init` added to hook configs and git hooks; `--purge` also deletes `.tenet/tenet.db` and logs. Rule files are never deleted (§7.15) | FR-20 |
 | `tenet sync` | `[--history]` | Reads all unread transcript lines and unrecorded commits for this repo. `--history` also reads the existing Claude Code transcripts of this repository and the commits of the last `learning.history_days` days (§7.18) | FR-1, FR-23 |

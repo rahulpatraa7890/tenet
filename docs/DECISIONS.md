@@ -48,7 +48,7 @@ These were proposed on branch `docs/v1-features` and approved by the owner when 
 | FR-26 | Model scorecard | `tenet profiles --scorecard`: breaks per 100 live AI edits per model, with uncertainty; a comparison only when the data supports it | Phase 5, T5.6 |
 | FR-27 | Pre-edit warnings | Before an AI edit, the agent hook tells the model which rules apply to the file it is about to edit; it never grants or denies permission | Phase 4, T4.16 |
 
-## Proposed (T1.15 `tenet init`, waiting for the owner's review)
+## Decided by the owner on 2026-11-26 (T1.15 `tenet init`, approved at merge): T1.15-a … T1.15-l
 
 The documents were silent or not yet in step on these points; branch `task/T1.15` implements them as written here.
 
