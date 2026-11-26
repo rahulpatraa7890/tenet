@@ -151,6 +151,9 @@ public sealed class CommitRecorderTests
 
         public Task<Result<bool>> IsTrackedAsync(string path, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Commit capture does not ask whether a file is tracked.");
+
+        public Task<Result<bool>> IsGitlinkAsync(string path, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Commit capture does not look for submodules.");
     }
 
     private sealed class FakeCommitStore : ICommitStore

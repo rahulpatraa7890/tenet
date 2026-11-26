@@ -7,12 +7,15 @@ namespace Tenet.Cli.Uninstall;
 /// <summary>
 /// <c>tenet uninstall</c> (SPEC.md §7.15; FR-20): reads what init created from <c>.tenet/installed.yml</c>, runs each
 /// removal step in order, and ends by saying what it kept. The record lives in the repository, so it is trusted only
-/// when git does not track it: a repository could commit one with every flag set (T1.15 security review). A record that
+/// when git does not track it and <c>.tenet</c> is not a submodule or nested repository: a repository could commit one
+/// with every flag set (T1.15 and T1.17 security reviews). A record that
 /// is tracked, cannot be checked or cannot be read is reported, and then no file is deleted on its say; Tenet's lines
 /// and entries are still removed. Uninstall never opens a network connection (R-SEC-14).
 /// </summary>
 internal sealed class UninstallService(string repositoryRoot, IGitClient git, InstalledRecord installedRecord, IReadOnlyList<IUninstallStep> steps)
 {
+    private const string TenetFolder = ".tenet";
+
     /// <summary>Runs uninstall and returns its report.</summary>
     public async Task<IReadOnlyList<InitMessage>> RunAsync(CancellationToken cancellationToken)
     {
@@ -47,6 +50,19 @@ internal sealed class UninstallService(string repositoryRoot, IGitClient git, In
                 InitOutcome.Refused,
                 $"git tracks {InstalledRecord.Label}, so it may come from someone else's commit rather than from tenet init on this machine. "
                 + $"{NothingDeleted} Untrack it with `git rm --cached {InstalledRecord.Label}`."));
+            return new HashSet<InstalledItem>();
+        }
+
+        // A submodule or nested repository at .tenet brings its own files, which git here does not count as tracked.
+        var gitlink = await git.IsGitlinkAsync(TenetFolder, cancellationToken).ConfigureAwait(false);
+        var nested = Path.Combine(repositoryRoot, TenetFolder, ".git");
+        if (!gitlink.IsSuccess || gitlink.Value || Directory.Exists(nested) || File.Exists(nested))
+        {
+            messages.Add(new InitMessage(
+                InitOutcome.Refused,
+                $"{TenetFolder} is a submodule or nested repository"
+                + (gitlink.IsSuccess ? "" : $" or could not be checked ({gitlink.Error.Message})")
+                + $", so {InstalledRecord.Label} may come from someone else. {NothingDeleted}"));
             return new HashSet<InstalledItem>();
         }
 

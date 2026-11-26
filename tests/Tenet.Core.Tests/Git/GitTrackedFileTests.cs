@@ -82,7 +82,7 @@ public sealed class GitTrackedFileTests : IAsyncLifetime
     {
         var real = new Tenet.Core.Processes.SystemProcessRunner();
         var recording = new RecordingProcessRunner(request => real.RunAsync(request, Token).GetAwaiter().GetResult());
-        var client = new Tenet.Core.Git.GitClient(recording, repository.Root, repository.EmptyAttributesFile);
+        var client = new Tenet.Core.Git.GitClient(recording, repository.Root);
 
         var result = await client.IsTrackedAsync(".tenet/installed.yml", Token);
 
@@ -97,14 +97,53 @@ public sealed class GitTrackedFileTests : IAsyncLifetime
         Assert.Equal(["ls-files", "-z", "--cached", "--", ":(literal,icase).tenet/installed.yml"], recording.Requests[1].Arguments.SkipWhile(argument => argument != "ls-files"));
     }
 
+    // A submodule (gitlink) at .tenet: the record inside it is not tracked by this repository, yet comes from elsewhere.
+    [Fact]
+    public async Task IsGitlink_SubmoduleEntryInTheIndex_IsTrue()
+    {
+        repository.Write("seed.txt", "x\n");
+        var head = await repository.CommitAllAsync("seed");
+        await repository.GitAsync("update-index", "--add", "--cacheinfo", $"160000,{head},.Tenet");
+
+        var result = await repository.Client().IsGitlinkAsync(".tenet", Token);
+
+        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
+        Assert.True(result.Value);
+    }
+
+    [Fact]
+    public async Task IsGitlink_PlainFolderWithTrackedFiles_IsFalse()
+    {
+        repository.Write(".tenet/config.yml", "version: 1\n");
+        await repository.CommitAllAsync("config");
+
+        var result = await repository.Client().IsGitlinkAsync(".tenet", Token);
+
+        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
+        Assert.False(result.Value);
+    }
+
+    [Fact]
+    public async Task IsGitlink_RunsHardenedLsFilesWithStages()
+    {
+        var real = new Tenet.Core.Processes.SystemProcessRunner();
+        var recording = new RecordingProcessRunner(request => real.RunAsync(request, Token).GetAwaiter().GetResult());
+        var client = new Tenet.Core.Git.GitClient(recording, repository.Root);
+
+        var result = await client.IsGitlinkAsync(".tenet", Token);
+
+        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
+        Assert.All(recording.Requests, request => Assert.Contains("core.attributesFile=/dev/null", request.Arguments));
+        Assert.Equal(["ls-files", "-z", "--stage", "--", ":(literal,icase).tenet"], recording.Requests[1].Arguments.SkipWhile(argument => argument != "ls-files"));
+    }
+
     [Fact]
     public async Task IsTracked_OutsideARepository_IsAFailure()
     {
         var folder = Directory.CreateDirectory(Path.Combine(repository.Outside, "not-a-repo")).FullName;
         var client = new Tenet.Core.Git.GitClient(
             new Tenet.Core.Processes.TimeoutProcessRunner(new Tenet.Core.Processes.SystemProcessRunner(), TimeSpan.FromSeconds(60)),
-            folder,
-            repository.EmptyAttributesFile);
+            folder);
 
         var result = await client.IsTrackedAsync(".tenet/installed.yml", Token);
 

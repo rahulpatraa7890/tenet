@@ -21,7 +21,6 @@ public sealed class GitClientCommandLineTests
     private static readonly string[] Subcommands = ["config", "log", "show", "diff", "patch-id", "rev-parse"];
 
     private static readonly string Root = Path.Combine(Path.GetTempPath(), "tenet-command-line-root");
-    private static readonly string EmptyAttributes = Path.Combine(Path.GetTempPath(), "tenet-empty-attributes");
 
     public static TheoryData<string> Operations => ["log", "show", "diff", "staged diff"];
 
@@ -44,7 +43,7 @@ public sealed class GitClientCommandLineTests
             Assert.Equal("git", request.FileName);
             Assert.Equal(
                 ["-C", Root, "--no-lazy-fetch", "--work-tree=" + Root, "-c", "core.fsmonitor=false",
-                 "-c", "core.pager=cat", "-c", "core.attributesFile=" + EmptyAttributes],
+                 "-c", "core.pager=cat", "-c", "core.attributesFile=/dev/null"],
                 request.Arguments.Take(10));
         });
     }
@@ -258,9 +257,8 @@ public sealed class GitClientCommandLineTests
     public void Constructor_RejectsMissingArguments()
     {
         var runner = Scripted(string.Empty);
-        Assert.Throws<ArgumentNullException>(() => new GitClient(null!, Root, EmptyAttributes));
-        Assert.Throws<ArgumentException>(() => new GitClient(runner, " ", EmptyAttributes));
-        Assert.Throws<ArgumentException>(() => new GitClient(runner, Root, " "));
+        Assert.Throws<ArgumentNullException>(() => new GitClient(null!, Root));
+        Assert.Throws<ArgumentException>(() => new GitClient(runner, " "));
     }
 
     [Fact]
@@ -273,7 +271,7 @@ public sealed class GitClientCommandLineTests
         await Assert.ThrowsAsync<ArgumentException>(() => client.ShowFileAsync("HEAD", "", Token));
     }
 
-    private static GitClient Client(RecordingProcessRunner runner) => new(runner, Root, EmptyAttributes);
+    private static GitClient Client(RecordingProcessRunner runner) => new(runner, Root);
 
     // The config call gets the given config answer; every other call gets a one-commit log answer.
     private static RecordingProcessRunner Scripted(string configOutput) =>

@@ -8,7 +8,7 @@ internal sealed record UninstallRun(int ExitCode, string Output, string Error)
 {
     public static async Task<UninstallRun> RunAsync(TempRepository repository, bool purge = false)
     {
-        var service = CompositionRoot.CreateUninstallService(repository.Root, repository.EmptyAttributesFile, purge);
+        var service = CompositionRoot.CreateUninstallService(repository.Root, purge);
         using var output = new StringWriter();
         using var error = new StringWriter();
         var exitCode = await new UninstallHandler(service, output, error).RunAsync(TestContext.Current.CancellationToken);

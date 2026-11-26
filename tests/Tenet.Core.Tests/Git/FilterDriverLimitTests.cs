@@ -11,7 +11,6 @@ namespace Tenet.Core.Tests.Git;
 public sealed class FilterDriverLimitTests
 {
     private static readonly string Root = Path.Combine(Path.GetTempPath(), "tenet-filter-limit-root");
-    private static readonly string EmptyAttributes = Path.Combine(Path.GetTempPath(), "tenet-empty-attributes");
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -92,7 +91,7 @@ public sealed class FilterDriverLimitTests
     private static byte[] Drivers(int count) =>
         [.. Enumerable.Range(0, count).SelectMany(i => Entry($"d{i}"))];
 
-    private static GitClient Client(RecordingProcessRunner runner) => new(runner, Root, EmptyAttributes);
+    private static GitClient Client(RecordingProcessRunner runner) => new(runner, Root);
 
     // The config call answers with the given raw bytes, whose text view is lossy; every other call succeeds empty.
     private static RecordingProcessRunner AnsweringConfig(byte[] configBytes) =>

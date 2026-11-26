@@ -325,7 +325,7 @@ public sealed class UninstallHostileTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task FR20_FolderLinkInsideTheLogsFolder_PurgeDeletesNothingThere()
+    public async Task FR20_FolderLinkInsideTheLogsFolder_IsNotTenetsAndIsKept()
     {
         var victim = Directory.CreateDirectory(Path.Combine(repository.Outside, "victim-inner")).FullName;
         File.WriteAllText(Path.Combine(victim, "keep.txt"), "keep\n");
@@ -334,9 +334,118 @@ public sealed class UninstallHostileTests : IAsyncLifetime
 
         var run = await UninstallRun.RunAsync(repository, purge: true);
 
+        Assert.True(run.ExitCode == 0, run.ToString());
+        Assert.Equal("keep\n", File.ReadAllText(Path.Combine(victim, "keep.txt")));
+        Assert.NotNull(new DirectoryInfo(repository.PathOf(Path.Combine(".tenet", "logs", "inner"))).LinkTarget);
+        Assert.False(repository.Exists(".tenet/logs/tenet-20261126.log"));
+        Assert.Contains("Kept .tenet/logs/", run.Output, StringComparison.Ordinal);
+    }
+
+    // --purge deletes only Tenet's own files (SPEC.md §7.15): tenet.db* and tenet-*.log; anything else stays.
+    [Fact]
+    public async Task FR20_Purge_KeepsFilesThatAreNotTenets()
+    {
+        repository.Write(".tenet/tenet.db", "db");
+        repository.Write(".tenet/tenet.db-shm", "shm");
+        repository.Write(".tenet/notes.txt", "mine\n");
+        repository.Write(".tenet/logs/tenet-20261126.log", "line\n");
+        repository.Write(".tenet/logs/tenet-20261126_001.log", "line\n");
+        repository.Write(".tenet/logs/mine.txt", "mine\n");
+
+        var run = await UninstallRun.RunAsync(repository, purge: true);
+
+        Assert.True(run.ExitCode == 0, run.ToString());
+        Assert.False(repository.Exists(".tenet/tenet.db"));
+        Assert.False(repository.Exists(".tenet/tenet.db-shm"));
+        Assert.False(repository.Exists(".tenet/logs/tenet-20261126.log"));
+        Assert.False(repository.Exists(".tenet/logs/tenet-20261126_001.log"));
+        Assert.Equal("mine\n", repository.Read(".tenet/notes.txt"));
+        Assert.Equal("mine\n", repository.Read(".tenet/logs/mine.txt"));
+    }
+
+    [Fact]
+    public async Task FR20_LogNamedFolderLink_IsNotDeletedOrFollowed()
+    {
+        var victim = Directory.CreateDirectory(Path.Combine(repository.Outside, "victim-log")).FullName;
+        File.WriteAllText(Path.Combine(victim, "keep.txt"), "keep\n");
+        Directory.CreateDirectory(repository.PathOf(Path.Combine(".tenet", "logs")));
+        TestLinks.Directory(repository.PathOf(Path.Combine(".tenet", "logs", "tenet-20261126.log")), victim);
+
+        var run = await UninstallRun.RunAsync(repository, purge: true);
+
         Assert.Equal(1, run.ExitCode);
         Assert.Equal("keep\n", File.ReadAllText(Path.Combine(victim, "keep.txt")));
-        Assert.True(repository.Exists(".tenet/logs/tenet-20261126.log"));
+        Assert.NotNull(new DirectoryInfo(repository.PathOf(Path.Combine(".tenet", "logs", "tenet-20261126.log"))).LinkTarget);
+    }
+
+    // The T1.17 review's attack: init recorded git_pre_commit for .git/hooks; a committed script in a folder that
+    // core.hooksPath now points at must never be deleted as "created by init" (SPEC.md §7.15), and .git/hooks is cleaned.
+    [Fact]
+    public async Task FR20_RecordedGitHookAndACommittedHooksPathScript_TheCommittedScriptIsKept()
+    {
+        await InitRun.RunAsync(repository);
+        repository.Write("githooks/pre-commit", "#!/bin/sh\n");
+        repository.Write("githooks/post-commit", "#!/bin/sh\ntenet hook git post-commit # tenet\n");
+        await repository.GitAsync("add", "githooks");
+        await repository.GitAsync("commit", "--quiet", "--no-verify", "-m", "team hooks");
+        await repository.GitAsync("config", "core.hooksPath", "githooks");
+
+        var run = await UninstallRun.RunAsync(repository);
+
+        Assert.True(run.ExitCode == 0, run.ToString());
+        Assert.Equal("#!/bin/sh\n", repository.Read("githooks/pre-commit"));
+        Assert.Equal("#!/bin/sh\n", repository.Read("githooks/post-commit"));
+        Assert.False(repository.Exists(".git/hooks/pre-commit"));
+        Assert.False(repository.Exists(".git/hooks/post-commit"));
+        Assert.DoesNotContain("Deleted githooks", run.Output, StringComparison.Ordinal);
+        Assert.Contains("Kept githooks/post-commit", run.Output, StringComparison.Ordinal);
+    }
+
+    // A submodule or nested repository at .tenet can carry a record git does not see as tracked (T1.17 review).
+    [Fact]
+    public async Task FR20_TenetFolderIsASubmodule_TheRecordIsRefused()
+    {
+        repository.Write("seed.txt", "x\n");
+        await repository.GitAsync("add", "seed.txt");
+        await repository.GitAsync("commit", "--quiet", "-m", "seed");
+        var head = (await repository.GitAsync("rev-parse", "HEAD")).Trim();
+        await repository.GitAsync("update-index", "--add", "--cacheinfo", $"160000,{head},.tenet");
+        repository.Write(RecordPath, EveryFlag);
+        repository.Write(".git/hooks/pre-commit", "#!/bin/sh\n");
+
+        var run = await UninstallRun.RunAsync(repository);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Contains("submodule or nested repository", run.Error, StringComparison.Ordinal);
+        Assert.Equal("#!/bin/sh\n", repository.Read(".git/hooks/pre-commit"));
+    }
+
+    [Fact]
+    public async Task FR20_TenetFolderIsANestedRepository_TheRecordIsRefused()
+    {
+        repository.Write(RecordPath, EveryFlag);
+        await repository.GitAsync("init", "--quiet", repository.PathOf(".tenet"));
+        repository.Write(".git/hooks/pre-commit", "#!/bin/sh\n");
+
+        var run = await UninstallRun.RunAsync(repository);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Contains("submodule or nested repository", run.Error, StringComparison.Ordinal);
+        Assert.Equal("#!/bin/sh\n", repository.Read(".git/hooks/pre-commit"));
+    }
+
+    // init writes one group per event; a file with more Tenet groups than that is not init's, and is left alone at once.
+    [Fact]
+    public async Task FR20_MoreTenetEntriesThanInitWrites_IsRefusedAndKept()
+    {
+        var settings = "{\"hooks\": {\"Stop\": [" + string.Join(", ", Enumerable.Repeat(TenetStop, 4000)) + "]}}";
+        repository.Write(SettingsPath, settings);
+
+        var run = await UninstallRun.RunAsync(repository);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Contains("more Tenet entries than tenet init writes", run.Error, StringComparison.Ordinal);
+        Assert.Equal(settings, repository.Read(SettingsPath));
     }
 
     [Theory]

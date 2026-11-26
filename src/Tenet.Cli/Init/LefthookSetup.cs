@@ -78,7 +78,8 @@ internal sealed class LefthookSetup(GuardedFiles files) : IGitHookSetup
     {
         if (YamlName(site) is not { } name)
         {
-            return [new InitMessage(InitOutcome.Note, "Your lefthook config is not YAML, so Tenet never changed it; if you added Tenet's commands yourself, remove them.")];
+            // No lefthook config, or one in JSON or TOML, which init never edits.
+            return [];
         }
 
         return MarkedYamlRemoval.Remove(

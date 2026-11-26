@@ -27,7 +27,7 @@ public sealed class HostileRepositoryTests : IAsyncLifetime
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    public static TheoryData<string> Operations => ["log", "show", "diff", "staged diff", "hooks location", "tracked file"];
+    public static TheoryData<string> Operations => ["log", "show", "diff", "staged diff", "hooks location", "tracked file", "gitlink"];
 
     // Plain git commands and the markers each one leaves in the hostile repository. A failing filter stops git, so
     // external diff and textconv are shown on the index, where no working-tree filter runs.
@@ -106,6 +106,7 @@ public sealed class HostileRepositoryTests : IAsyncLifetime
             "staged diff" => (await client.StagedDiffAsync(Token)).IsSuccess,
             "hooks location" => (await client.HooksLocationAsync(Token)).IsSuccess,
             "tracked file" => (await client.IsTrackedAsync("a.txt", Token)) is { IsSuccess: true, Value: true },
+            "gitlink" => (await client.IsGitlinkAsync("a.txt", Token)) is { IsSuccess: true, Value: false },
             _ => throw new ArgumentOutOfRangeException(nameof(operation)),
         };
 
