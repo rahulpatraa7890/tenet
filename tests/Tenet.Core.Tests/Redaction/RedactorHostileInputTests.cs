@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text;
 using Tenet.Core.Redaction;
 
@@ -7,11 +6,19 @@ namespace Tenet.Core.Tests.Redaction;
 // Redaction runs inside hooks with a 2 s budget (R-PERF-1), on text an attacker can shape. Every built-in pattern must
 // stay linear: a seed that makes one pattern start a long scan at many positions is repeated to over 400 KB, and the
 // whole redaction must fit the budget and grow no faster than the input (4 times the text, at most 8 times the time).
-// A Stopwatch measures elapsed time only; it is not a clock read.
+// Time is the CPU time the process spends redacting, not elapsed time: on a busy machine (parallel test runs, builds)
+// elapsed time also counts every wait for a free core, while a super-linear pattern costs CPU time however busy the
+// machine is. The class runs alone in its collection, so no other test of this assembly adds CPU time.
+// A busy machine still makes each CPU second do less work, and by how much changes from moment to moment, so the small
+// and large texts are measured in turns, over the same volume of text (four small texts against one large), so both
+// readings see the same machine and the scheduler tick some systems count CPU time in weighs the same on both sides.
+// Reading the process's CPU time is not a clock read.
+[Collection(CpuTimingCollection.Name)]
 public sealed class RedactorHostileInputTests
 {
     private const int SmallLength = 100 * 1024;
     private const int LargeLength = 400 * 1024;
+    private const int SmallPerLarge = LargeLength / SmallLength;
     private const int Runs = 3;
     private const int MaxGrowth = 8;
     private static readonly TimeSpan Budget = TimeSpan.FromSeconds(2);
@@ -43,29 +50,34 @@ public sealed class RedactorHostileInputTests
         var large = Repeat(seed, LargeLength);
         redactor.Redact(seed);
 
-        var smallTime = Fastest(small);
-        var largeTime = Fastest(large);
-
-        Assert.True(largeTime < Budget, $"{large.Length} chars took {(long)largeTime.TotalMilliseconds} ms");
-        Assert.True(
-            largeTime < (smallTime * MaxGrowth) + Slack,
-            $"{small.Length} chars took {(long)smallTime.TotalMilliseconds} ms, {large.Length} chars took {(long)largeTime.TotalMilliseconds} ms");
-    }
-
-    // The fastest of a few runs: a pause from the machine (GC, a busy CI runner) slows one run, while a super-linear
-    // pattern slows every run.
-    private TimeSpan Fastest(string text)
-    {
-        var fastest = TimeSpan.MaxValue;
+        var smallTime = TimeSpan.Zero;
+        var largeTime = TimeSpan.Zero;
         for (var run = 0; run < Runs; run++)
         {
-            var watch = Stopwatch.StartNew();
-            redactor.Redact(text);
-            watch.Stop();
-            fastest = watch.Elapsed < fastest ? watch.Elapsed : fastest;
+            smallTime += CpuTime(small, SmallPerLarge) / SmallPerLarge;
+            largeTime += CpuTime(large, 1);
         }
 
-        return fastest;
+        smallTime /= Runs;
+        largeTime /= Runs;
+        Assert.True(largeTime < Budget, $"{large.Length} chars took {(long)largeTime.TotalMilliseconds} ms of CPU time");
+        Assert.True(
+            largeTime < (smallTime * MaxGrowth) + Slack,
+            $"{small.Length} chars took {(long)smallTime.TotalMilliseconds} ms, {large.Length} chars took {(long)largeTime.TotalMilliseconds} ms of CPU time");
+    }
+
+    // A full collection first, outside the reading, so garbage left by earlier work is not charged to this text.
+    private TimeSpan CpuTime(string text, int times)
+    {
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        var before = Environment.CpuUsage.TotalTime;
+        for (var time = 0; time < times; time++)
+        {
+            redactor.Redact(text);
+        }
+
+        return Environment.CpuUsage.TotalTime - before;
     }
 
     private static string Repeat(string seed, int minimumLength)
