@@ -130,6 +130,21 @@ internal sealed class InstalledRecord(GuardedFiles files)
             case InstalledItem.HuskyPostCommit:
                 document.HuskyPostCommit = true;
                 break;
+            case InstalledItem.ClaudeHooksObject:
+                document.ClaudeHooksObject = true;
+                break;
+            case InstalledItem.ClaudeSessionStartList:
+                document.ClaudeSessionStartList = true;
+                break;
+            case InstalledItem.ClaudePostModelSwitchList:
+                document.ClaudePostModelSwitchList = true;
+                break;
+            case InstalledItem.ClaudePostToolUseList:
+                document.ClaudePostToolUseList = true;
+                break;
+            case InstalledItem.ClaudeStopList:
+                document.ClaudeStopList = true;
+                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(item), item, "Unknown installed item.");
         }
@@ -144,6 +159,11 @@ internal sealed class InstalledRecord(GuardedFiles files)
         InstalledItem.GitPostCommit => document.GitPostCommit,
         InstalledItem.HuskyPreCommit => document.HuskyPreCommit,
         InstalledItem.HuskyPostCommit => document.HuskyPostCommit,
+        InstalledItem.ClaudeHooksObject => document.ClaudeHooksObject,
+        InstalledItem.ClaudeSessionStartList => document.ClaudeSessionStartList,
+        InstalledItem.ClaudePostModelSwitchList => document.ClaudePostModelSwitchList,
+        InstalledItem.ClaudePostToolUseList => document.ClaudePostToolUseList,
+        InstalledItem.ClaudeStopList => document.ClaudeStopList,
         _ => throw new ArgumentOutOfRangeException(nameof(item), item, "Unknown installed item."),
     };
 }

@@ -23,4 +23,19 @@ public enum InstalledItem
 
     /// <summary><c>.husky/post-commit</c>.</summary>
     HuskyPostCommit,
+
+    /// <summary>The <c>hooks</c> object of <c>.claude/settings.json</c> (T1.17-i).</summary>
+    ClaudeHooksObject,
+
+    /// <summary>The <c>SessionStart</c> list of <c>.claude/settings.json</c>.</summary>
+    ClaudeSessionStartList,
+
+    /// <summary>The <c>PostModelSwitch</c> list of <c>.claude/settings.json</c>.</summary>
+    ClaudePostModelSwitchList,
+
+    /// <summary>The <c>PostToolUse</c> list of <c>.claude/settings.json</c>.</summary>
+    ClaudePostToolUseList,
+
+    /// <summary>The <c>Stop</c> list of <c>.claude/settings.json</c>.</summary>
+    ClaudeStopList,
 }

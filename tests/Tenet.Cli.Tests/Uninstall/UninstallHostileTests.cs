@@ -58,7 +58,12 @@ public sealed class UninstallHostileTests : IAsyncLifetime
         Assert.Equal(1, run.ExitCode);
         Assert.Equal("#!/bin/sh\n", repository.Read(".git/hooks/pre-commit"));
         Assert.Equal("#!/bin/sh\n", repository.Read(".git/hooks/post-commit"));
-        Assert.Equal("{\n}\n", repository.Read(SettingsPath));
+
+        // Without a trusted record, nothing says init created the hooks object or its lists (T1.17-i), so they stay, empty.
+        var settings = repository.Read(SettingsPath);
+        Assert.DoesNotContain("tenet hook", settings, StringComparison.Ordinal);
+        using var parsed = System.Text.Json.JsonDocument.Parse(settings);
+        Assert.All(parsed.RootElement.GetProperty("hooks").EnumerateObject(), list => Assert.Equal(0, list.Value.GetArrayLength()));
     }
 
     [Theory]
@@ -432,6 +437,38 @@ public sealed class UninstallHostileTests : IAsyncLifetime
         Assert.Equal(1, run.ExitCode);
         Assert.Contains("submodule or nested repository", run.Error, StringComparison.Ordinal);
         Assert.Equal("#!/bin/sh\n", repository.Read(".git/hooks/pre-commit"));
+    }
+
+    // A flag says init created the Stop list, but the developer has added a hook to it since: the list stays.
+    [Fact]
+    public async Task FR20_FlaggedEventListWithTheDevelopersHook_IsKept()
+    {
+        await InitRun.RunAsync(repository);
+        var settings = repository.Read(SettingsPath);
+        var endOfStop = settings.IndexOf("\n    ]", settings.IndexOf("\"Stop\"", StringComparison.Ordinal), StringComparison.Ordinal);
+        repository.Write(SettingsPath, settings.Insert(endOfStop, ",\n      {\"hooks\": [{\"type\": \"command\", \"command\": \"say b\"}]}"));
+
+        var run = await UninstallRun.RunAsync(repository);
+
+        Assert.True(run.ExitCode == 0, run.ToString());
+        using var parsed = System.Text.Json.JsonDocument.Parse(repository.Read(SettingsPath));
+        var hooks = parsed.RootElement.GetProperty("hooks");
+        Assert.Equal(1, hooks.GetProperty("Stop").GetArrayLength());
+        Assert.False(hooks.TryGetProperty("SessionStart", out _));
+    }
+
+    // Without a trusted record nothing says init created the hooks object or a list, so emptied ones are kept.
+    [Fact]
+    public async Task FR20_UntrustedRecord_EmptiedBlocksAreKept()
+    {
+        await InitRun.RunAsync(repository);
+        repository.Write(RecordPath, "version: 7\n");
+
+        var run = await UninstallRun.RunAsync(repository);
+
+        Assert.Equal(1, run.ExitCode);
+        using var parsed = System.Text.Json.JsonDocument.Parse(repository.Read(SettingsPath));
+        Assert.Equal(0, parsed.RootElement.GetProperty("hooks").GetProperty("Stop").GetArrayLength());
     }
 
     // init writes one group per event; a file with more Tenet groups than that is not init's, and is left alone at once.

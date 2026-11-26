@@ -44,8 +44,11 @@ public sealed class UninstallRoundTripTests : IAsyncLifetime
         "﻿{\n  // team settings\n  \"outputStyle\": \"Erklärend\",\n  \"hooks\": {}\n}\n",
         "{}",
         "{\n}\n",
-        // An event list that was empty before init stays.
+        // An empty hooks object, and an empty event list, the developer had before init (T1.17-i): they stay, because
+        // installed.yml does not say init created them.
+        "{\n  \"hooks\": {\n  }\n}\n",
         "{\n  \"hooks\": {\n    \"Stop\": [\n    ]\n  }\n}\n",
+        "{\n  \"hooks\": {\n    \"Stop\": [\n    ],\n    \"SessionStart\": [\n    ]\n  }\n}\n",
         // An event Tenet uses already has another hook; another event with an empty list.
         "{\n  \"hooks\": {\n    \"Stop\": [\n      { \"hooks\": [ { \"type\": \"command\", \"command\": \"say done\" } ] }\n    ],\n    \"SessionStart\": []\n  }\n}\n",
         // A byte order mark, CRLF, tabs and a comment, with hooks of another tool on two of Tenet's events.

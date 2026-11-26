@@ -77,9 +77,22 @@ internal sealed class ClaudeCodeHooksStep(GuardedFiles files, IReadOnlyList<Clau
         messages.Add(written.IsSuccess
             ? new InitMessage(InitOutcome.Changed, $"Added Claude Code hooks to {Label}: " + string.Join(", ", missing.Select(entry => entry.Command)) + ".")
             {
-                Created = [.. read.Value is null ? [InstalledItem.ClaudeSettingsFile] : Array.Empty<InstalledItem>(), .. folderExisted ? Array.Empty<InstalledItem>() : [InstalledItem.ClaudeFolder]],
+                Created =
+                [
+                    .. read.Value is null ? [InstalledItem.ClaudeSettingsFile] : Array.Empty<InstalledItem>(),
+                    .. folderExisted ? Array.Empty<InstalledItem>() : [InstalledItem.ClaudeFolder],
+                    .. CreatedBlocks(settings.Value.Hooks, missing),
+                ],
             }
             : new InitMessage(InitOutcome.Refused, written.Error.Message));
         return messages;
     }
+
+    // The hooks object and event lists this insertion creates, for .tenet/installed.yml (T1.17-i): uninstall removes an
+    // emptied one only when it is recorded, so an empty one the developer had comes back as it was.
+    private static IEnumerable<InstalledItem> CreatedBlocks(JsonOutlineObject? hooks, IEnumerable<ClaudeCodeHookEntry> missing) =>
+    [
+        .. hooks is null ? [InstalledItem.ClaudeHooksObject] : Array.Empty<InstalledItem>(),
+        .. missing.Where(entry => hooks?.Find(entry.Event) is null).Select(entry => entry.List).Distinct(),
+    ];
 }

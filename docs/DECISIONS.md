@@ -9,7 +9,7 @@ owner's approval before merge.
 ## Branch `task/T1.17` (`tenet uninstall`): T1.17-a … T1.17-i
 
 T1.17-a, c, d, e, g and h were accepted by the owner on 2026-11-26 (Decided table, SPEC §7.15 "Uninstall rules"); b was
-dropped and f rejected. T1.17-i is a conflict found while implementing the owner's rules, waiting for the owner (S-11).
+dropped and f rejected. T1.17-i was decided by the owner the same day (Decided table).
 
 | # | Proposal | Would be recorded in |
 |---|---|---|
@@ -21,7 +21,7 @@ dropped and f rejected. T1.17-i is a conflict found while implementing the owner
 | T1.17-f | **Rejected by the owner; replaced by "clean every setup that holds Tenet's exact line" (SPEC §7.15).** Uninstall cleans both git hooks whatever the repo config says now, through the first `IGitHookSetup` that applies (the interface gains `Remove`), the same one init uses; it does not load the repo config. A hook manager changed between init and uninstall leaves the old place uncleaned | SPEC §7.15 |
 | T1.17-g | Exit codes: 0 done; 1 something refused or kept for the developer (reported on stderr), or not in a git repository; 2 usage error; 3 internal failure. `--purge` deletes only `.tenet/tenet.db*` and `tenet-*.log` in `.tenet/logs/` (then the folder when empty); never through a link (owner, SPEC §7.15) | SPEC §4, §7.15 |
 | T1.17-h | New abstractions in `Tenet.Core/Init/`: `IUninstallStep` (the steps of uninstall, R-PAT-6) and `UninstallContext`; the report reuses `InitMessage` / `InitOutcome` | SPEC §6 |
-| T1.17-i | **Open (S-11).** SPEC §7.15 "the plan that removes least wins" conflicts with FR-20: an event list or `hooks` object init *created* is byte for byte the same as an empty one (`{\n  }`, `[\n    ]` at init's indentation) init *added to*, so for a fresh repository or any settings file without hooks the least plan leaves empty `hooks` scaffolding and the created file is never deleted (39 tests failed with the rule as written). The branch keeps "the plan that removes most wins" and does not restore the review's repro `{"hooks": {\n  }}` (it comes back as `{\n}\n`). Owner to choose: accept this, or say which case may lose bytes | SPEC §7.15 |
+| T1.17-i | **Decided by the owner.** "Least removal" broke FR-20: an event list or `hooks` object init created is byte for byte the same as an empty one the developer had. Instead installed.yml gains `claude_hooks_object` and one flag per event list (`claude_session_start_list`, `claude_post_model_switch_list`, `claude_post_tool_use_list`, `claude_stop_list`), set only when init created that block; uninstall removes an emptied block only when its flag is set, else keeps it. No removal plans or heuristics remain | SPEC §7.11, §7.15 |
 
 ## Decided by the owner on 2026-11-25 ("merge docs and go"): P1–P24
 
