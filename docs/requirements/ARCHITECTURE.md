@@ -184,7 +184,7 @@ The handoff is written by plain code, with no LLM call. Each field has a concret
 | Table | Key fields | Purpose |
 |---|---|---|
 | `schema_version` | version, applied_at | Drives migrations when Tenet is upgraded |
-| `sessions` | id, tool (claude-code / cursor), model, transcript_path, read_offset, started_at, ended_at, status (active / ended) | One AI session, and how far its transcript has been read |
+| `sessions` | id, tool (claude-code / cursor), model, transcript_path, read_offset, started_at, ended_at, status (active / ended), transcript_missing_noted (0 / 1; migration 002) | One AI session, how far its transcript has been read, and whether a missing transcript was already logged (SPEC.md §7.1 step 3) |
 | `events` | payload_json shapes: user_msg `{text}`, ai_msg `{model,text}`, tool_call `{model,tool,input}` (input is the tool input as a JSON string), edit `{model,tool,file,replaced|null,written}`. Columns: id, session_id, line_offset, seq, ts, kind (user_msg / ai_msg / tool_call / edit), file, payload_json; unique (session_id, line_offset, seq) | Normalised transcript events (redacted). `line_offset` is the byte position of the transcript line, `seq` the item within it, so a re-read line is never stored twice |
 | `ai_edits` | id, session_id, line_offset, seq, model, file, before_hash, after_text, ts, source (live / history); unique (session_id, line_offset, seq) | What the AI wrote |
 | `commits` | sha, patch_id (NULL for merge and empty commits), ts, author, message, files_json | Git commits; `patch_id` lets an amended or rebased commit be counted once |

@@ -1,0 +1,143 @@
+using Microsoft.Extensions.Logging;
+using Tenet.Core.Capture;
+using Tenet.Core.Domain;
+using Tenet.Core.Redaction;
+using Tenet.Core.Results;
+using Tenet.Core.Storage;
+
+namespace Tenet.Capture.Ingest;
+
+/// <summary>
+/// Ingests the new complete lines of a session's transcript (SPEC.md §7.1 steps 3 to 7; FR-1, FR-2, FR-3) as a pipeline
+/// (R-PAT-6): parse from the stored read offset, redact every event (R-SEC-1), then store the events, AI edits and the
+/// new read offset in one transaction. The transcript is opened read-only (R-SEC-5) and is read outside any
+/// transaction (SPEC.md §5.7). A missing transcript or a skipped line is a warning, never an error (R-ERR-2).
+/// </summary>
+public sealed class TranscriptIngest
+{
+    private readonly ITranscriptParser parser;
+    private readonly IRedactor redactor;
+    private readonly ISessionStore sessions;
+    private readonly ICaptureBatchStore batches;
+    private readonly ILogger<TranscriptIngest> logger;
+
+    /// <summary>Creates the pipeline for the transcripts <paramref name="parser"/> reads.</summary>
+    public TranscriptIngest(
+        ITranscriptParser parser,
+        IRedactor redactor,
+        ISessionStore sessions,
+        ICaptureBatchStore batches,
+        ILogger<TranscriptIngest> logger)
+    {
+        ArgumentNullException.ThrowIfNull(parser);
+        ArgumentNullException.ThrowIfNull(redactor);
+        ArgumentNullException.ThrowIfNull(sessions);
+        ArgumentNullException.ThrowIfNull(batches);
+        ArgumentNullException.ThrowIfNull(logger);
+        this.parser = parser;
+        this.redactor = redactor;
+        this.sessions = sessions;
+        this.batches = batches;
+        this.logger = logger;
+    }
+
+    /// <summary>
+    /// Reads the stored session <paramref name="sessionId"/>'s transcript from its read offset and stores what is new.
+    /// Edits inside <paramref name="repoRoot"/> are stored with a repo-relative path; edits outside it only as a tool
+    /// call without the path (SPEC.md §7.1 step 6). Fails only with DatabaseBusy or KeyFormatInvalid; a hook then
+    /// fails open (SPEC.md §4).
+    /// </summary>
+    public async Task<Result<IngestOutcome>> IngestAsync(string repoRoot, string sessionId, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(repoRoot);
+        ArgumentNullException.ThrowIfNull(sessionId);
+
+        var found = await sessions.GetAsync(sessionId, cancellationToken).ConfigureAwait(false);
+        if (!found.IsSuccess)
+        {
+            return Result<IngestOutcome>.Failure(found.Error);
+        }
+
+        if (found.Value is not { } session)
+        {
+            return Result<IngestOutcome>.Success(IngestOutcome.SessionNotStored);
+        }
+
+        var parsed = await ParseNewLinesAsync(session, cancellationToken).ConfigureAwait(false);
+        if (parsed is null)
+        {
+            return await NoteMissingAsync(session.Id, cancellationToken).ConfigureAwait(false);
+        }
+
+        foreach (var warning in parsed.Warnings)
+        {
+            IngestLog.LineSkipped(logger, warning.LineOffset, session.Id, warning.Reason);
+        }
+
+        if (parsed.NextOffset == session.ReadOffset)
+        {
+            return Result<IngestOutcome>.Success(IngestOutcome.NothingNew);
+        }
+
+        // When another hook of this session saved first, this batch is dropped whole (compare-and-set on read_offset).
+        // Any lines it read beyond the other hook's offset are not lost: the next call reads them from that offset.
+        var batch = CaptureBatchBuilder.Build(redactor, repoRoot, session.Id, session.ReadOffset, parsed);
+        var saved = await batches.SaveAsync(batch, cancellationToken).ConfigureAwait(false);
+        return saved.IsSuccess
+            ? Result<IngestOutcome>.Success(saved.Value ? IngestOutcome.Stored : IngestOutcome.AlreadyIngested)
+            : Result<IngestOutcome>.Failure(saved.Error);
+    }
+
+    // SPEC.md §7.1 step 3: logged once per session. The store tells only the first caller that it noted it.
+    private async Task<Result<IngestOutcome>> NoteMissingAsync(string sessionId, CancellationToken cancellationToken)
+    {
+        var firstTime = await sessions.NoteTranscriptMissingAsync(sessionId, cancellationToken).ConfigureAwait(false);
+        if (!firstTime.IsSuccess)
+        {
+            return Result<IngestOutcome>.Failure(firstTime.Error);
+        }
+
+        if (firstTime.Value)
+        {
+            IngestLog.TranscriptMissing(logger, sessionId);
+        }
+
+        return Result<IngestOutcome>.Success(IngestOutcome.TranscriptMissing);
+    }
+
+    /// <summary>The parse from the session's read offset, or null when there is no transcript to read.</summary>
+    private async Task<TranscriptParseResult?> ParseNewLinesAsync(Session session, CancellationToken cancellationToken)
+    {
+        if (session.TranscriptPath is not { } path || OpenReadOnly(path) is not { } transcript)
+        {
+            return null;
+        }
+
+        await using (transcript.ConfigureAwait(false))
+        {
+            var offset = session.ReadOffset;
+            if (offset > transcript.Length)
+            {
+                // SPEC.md §7.1 step 4: the transcript was replaced. Lines already stored are skipped by their key. Only a
+                // replacement shorter than the offset is noticed; one as long or longer is read on from the offset.
+                IngestLog.TranscriptReplaced(logger, session.Id, offset, transcript.Length);
+                offset = 0;
+            }
+
+            return await parser.ParseAsync(transcript, offset, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    // The AI tool keeps writing the transcript and may delete or replace it, so every kind of sharing is allowed.
+    private static FileStream? OpenReadOnly(string path)
+    {
+        try
+        {
+            return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+}

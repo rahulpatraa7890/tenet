@@ -148,6 +148,27 @@ public abstract class ITranscriptParserContractTests
         }
     }
 
+    // ARCHITECTURE.md §5, SPEC.md §7.1 step 4: ingest keys each event by the byte position of its line in the whole
+    // transcript, so a re-read line is never stored twice. Lines that give no event are not listed.
+    [Fact]
+    public async Task FR01_EventsAreGroupedByTheTranscriptOffsetOfTheirLine()
+    {
+        var first = ValidLine + "\n";
+        var unknown = UnknownKindLine + "\n";
+        var text = first + unknown + OtherValidLine + "\n" + ValidLine + "\n";
+        var secondValid = Utf8Length(first + unknown);
+        var third = Utf8Length(first + unknown + OtherValidLine + "\n");
+
+        var fromZero = await ParseAsync(text, 0);
+        var fromSecond = await ParseAsync(text, secondValid);
+
+        Assert.Equal([0L, secondValid, third], fromZero.Lines.Select(line => line.LineOffset));
+        Assert.Equal([secondValid, third], fromSecond.Lines.Select(line => line.LineOffset));
+        Assert.Equal((await ParseAsync(OtherValidLine + "\n", 0)).Events, fromZero.Lines[1].Events);
+        Assert.Equal(fromZero.Lines.SelectMany(line => line.Events), fromZero.Events);
+        Assert.All(fromZero.Lines, line => Assert.NotEmpty(line.Events));
+    }
+
     [Fact]
     public async Task FR03_UnknownFields_AreIgnored()
     {

@@ -41,7 +41,7 @@ public sealed class SqliteCommitStore : ICommitStore
         }
 
         string[] files = [.. commit.Files.Select(file => file.Value)];
-        return SqliteStatements.InsertAsync(
+        return SqliteStatements.WriteOneAsync(
             connections,
             Insert,
             [
