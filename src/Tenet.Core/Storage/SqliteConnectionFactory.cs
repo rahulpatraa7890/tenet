@@ -41,9 +41,11 @@ public sealed class SqliteConnectionFactory : ISqliteConnectionFactory
             DefaultTimeout = Math.Max(1, (int)Math.Ceiling(busyTimeout.TotalSeconds)),
         }.ToString();
 
+        // trusted_schema=OFF (SPEC.md §5.7, owner decision 2026-11-26): a trigger or view in a database a repository
+        // planted cannot call functions that are not marked innocuous.
         connectionPragmas = string.Create(
             CultureInfo.InvariantCulture,
-            $"PRAGMA busy_timeout={(long)busyTimeout.TotalMilliseconds}; PRAGMA foreign_keys=ON;");
+            $"PRAGMA busy_timeout={(long)busyTimeout.TotalMilliseconds}; PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF;");
     }
 
     /// <inheritdoc />

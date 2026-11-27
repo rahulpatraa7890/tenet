@@ -65,7 +65,7 @@ Output formats: `text` is for people; `json` is a stable, source-generated schem
 | Command | Called by | Does |
 |---|---|---|
 | `tenet hook claude-code session-start` | Claude Code SessionStart | Registers the session and its model when the payload has one; reads its transcript; records no commits (§7.1) |
-| `tenet hook claude-code model-switch` | Claude Code PostModelSwitch (documented, payload `from_model`, `to_model`; a headless run cannot switch model, so the live payload is captured in T1.13 from an interactive `/model` switch) | Updates the session's current model |
+| `tenet hook claude-code model-switch` | Claude Code PostModelSwitch (confirmed with a live interactive `/model` switch, 2026-11-26: it fires after PreModelSwitch; payload `from_model`, `to_model` (the full model id), `requested_model`, `source`; sample in `docs/spikes/payloads/claude-code/`) | Updates the session's current model |
 | `tenet hook claude-code pre-tool-use` | Claude Code PreToolUse, matcher `Bash\|Edit\|Write` | For `Bash`: bypass guard (§7.16), denies a `git commit` or `git push` that skips hooks. For an edit: pre-edit warnings (§7.22), a note on the rules for that file through `additionalContext`; never returns a permission decision for an edit |
 | `tenet hook claude-code post-tool-use` | Claude Code PostToolUse, matcher `Edit\|Write` | Ingests new transcript lines; runs checks on the edited file, changed lines only; updates the handoff |
 | `tenet hook claude-code stop` | Claude Code Stop | Ingests the rest; closes the session; starts `tenet learn --detach` if `learning.auto` is on |
@@ -490,7 +490,7 @@ Nothing else creates a rule file.
 Claude Code does not send the model with each edit. Every hook is its own process, so `IModelResolver` decides the session's current model for each hook call and stores it on the session (owner decision 2026-11-26, T1.12):
 
 1. in a `model-switch` hook call, the model named in its payload;
-2. in a `session-start` hook call, the payload's `model` field when present (it was absent in the T0.8 capture, and a resume with a new model sends no model at all);
+2. in a `session-start` hook call, the payload's `model` field when present (present in the 2026-11-26 capture with `source: "startup"`; absent in the T0.8 capture (Claude Code 2.1.332), and a resume with a new model sent no model at all, so it may be missing);
 3. in any call, the newest model named on a main-thread AI line ingested in this call: `message.model` on `type: "assistant"` lines (confirmed in T0.8). Sub-agent (`isSidechain: true`) lines, lines without a model, and lines whose model is `<synthetic>` (notices Claude Code writes itself: API errors, login and limit messages) are skipped. This overrides the stored model, so a resume or a `/model` switch shows up at the next assistant line;
 4. otherwise the model already stored on the session;
 5. otherwise `unknown`.

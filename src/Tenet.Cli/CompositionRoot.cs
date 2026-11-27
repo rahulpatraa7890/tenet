@@ -2,6 +2,7 @@ using System.CommandLine;
 using Microsoft.Extensions.Logging;
 using Tenet.Cli.Init;
 using Tenet.Cli.Logging;
+using Tenet.Cli.Sync;
 using Tenet.Core.Config;
 using Tenet.Core.Git;
 using Tenet.Core.Init;
@@ -54,6 +55,7 @@ internal static class CompositionRoot
     public static RootCommand CreateRootCommand(CliEnvironment environment)
     {
         var root = new RootCommand(Description);
+        root.Subcommands.Add(SyncCommand.Create(new SyncHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, environment.ClaudeHome)));
         root.Subcommands.Add(InitCommand.Create((noHooks, cancellationToken) => RunInitAsync(environment, noHooks, cancellationToken)));
         return root;
     }
@@ -69,11 +71,11 @@ internal static class CompositionRoot
     }
 
     /// <summary>The object graph of <c>tenet init</c> for the repository at <paramref name="repositoryRoot"/>.</summary>
-    internal static InitService CreateInitService(string repositoryRoot, ConfigFolders configFolders, string emptyAttributesFile)
+    internal static InitService CreateInitService(string repositoryRoot, ConfigFolders configFolders)
     {
         var files = new GuardedFiles();
         var scripts = new HookScripts(files);
-        var git = new GitClient(new TimeoutProcessRunner(new SystemProcessRunner(), GitTimeout), repositoryRoot, emptyAttributesFile);
+        var git = new GitClient(new TimeoutProcessRunner(new SystemProcessRunner(), GitTimeout), repositoryRoot);
 
         // The first setup that applies is used: the managers first, plain .git/hooks last (SPEC.md §7.11).
         IGitHookSetup[] gitHookSetups =
@@ -106,16 +108,7 @@ internal static class CompositionRoot
             return NotInRepositoryExitCode;
         }
 
-        // GitClient needs an empty attributes file Tenet owns (SPEC.md §7.13); a new temp file is empty and Tenet's.
-        var emptyAttributesFile = Path.GetTempFileName();
-        try
-        {
-            var service = CreateInitService(repositoryRoot, environment.ConfigFolders, emptyAttributesFile);
-            return await new InitHandler(service, environment.Output, environment.Error).RunAsync(noHooks, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            File.Delete(emptyAttributesFile);
-        }
+        var service = CreateInitService(repositoryRoot, environment.ConfigFolders);
+        return await new InitHandler(service, environment.Output, environment.Error).RunAsync(noHooks, cancellationToken).ConfigureAwait(false);
     }
 }

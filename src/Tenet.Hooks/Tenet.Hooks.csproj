@@ -11,6 +11,8 @@
   <ItemGroup>
     <!-- The stdin payload cap is tested directly, with a small cap. -->
     <InternalsVisibleTo Include="Tenet.Hooks.Tests" />
+    <!-- Tenet.Cli (assembly "tenet"): its internal test overload of the hook root passes a longer budget (HookEntryPoint internal constructor). -->
+    <InternalsVisibleTo Include="tenet" />
   </ItemGroup>
 
 </Project>

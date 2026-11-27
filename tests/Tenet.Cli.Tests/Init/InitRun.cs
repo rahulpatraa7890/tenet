@@ -9,7 +9,7 @@ internal sealed record InitRun(int ExitCode, string Output, string Error)
     public static async Task<InitRun> RunAsync(TempRepository repository, bool noHooks = false)
     {
         var folders = new ConfigFolders(OperatingSystem.IsWindows(), repository.ConfigHome, repository.ConfigHome, repository.ConfigHome);
-        var service = CompositionRoot.CreateInitService(repository.Root, folders, repository.EmptyAttributesFile);
+        var service = CompositionRoot.CreateInitService(repository.Root, folders);
         using var output = new StringWriter();
         using var error = new StringWriter();
         var exitCode = await new InitHandler(service, output, error).RunAsync(noHooks, TestContext.Current.CancellationToken);

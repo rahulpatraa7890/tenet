@@ -13,11 +13,8 @@ internal sealed class TempGitRepository : IDisposable
     /// <summary>The repository's working tree.</summary>
     public string Root { get; }
 
-    /// <summary>A folder next to the repository, outside its working tree (marker scripts, the empty attributes file).</summary>
+    /// <summary>A folder next to the repository, outside its working tree (marker scripts).</summary>
     public string Outside => Root + "-outside";
-
-    /// <summary>The empty attributes file the composition root would give GitClient.</summary>
-    public string EmptyAttributesFile => Path.Combine(Outside, "empty-attributes");
 
     /// <summary>Creates and initialises a repository; <paramref name="initArguments"/> go to <c>git init</c>.</summary>
     public static async Task<TempGitRepository> CreateAsync(params string[] initArguments)
@@ -33,13 +30,16 @@ internal sealed class TempGitRepository : IDisposable
         var root = Path.Combine(Path.GetTempPath(), "tenet-tests-repo-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         Directory.CreateDirectory(root + "-outside");
-        File.WriteAllBytes(Path.Combine(root + "-outside", "empty-attributes"), []);
         return new TempGitRepository(root);
     }
 
+    /// <summary>A GitIndex on this repository with a generous time limit.</summary>
+    public GitIndex Index() =>
+        new(new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(60)), Root);
+
     /// <summary>A GitClient on this repository with a generous time limit.</summary>
     public GitClient Client() =>
-        new(new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(60)), Root, EmptyAttributesFile);
+        new(new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(60)), Root);
 
     /// <summary>Writes a file with LF line ends, creating its folders.</summary>
     public void Write(string relativePath, string content)

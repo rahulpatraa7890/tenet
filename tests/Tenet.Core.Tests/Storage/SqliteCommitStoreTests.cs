@@ -40,6 +40,18 @@ public sealed class SqliteCommitStoreTests : IAsyncLifetime
         Assert.Equal(["src/a.ts", "src/routes/orders.ts"], commit.Files);
     }
 
+    // SPEC.md §7.1 (owner decision 2026-11-26): plain sync records HEAD only when no commit is stored yet.
+    [Fact]
+    public async Task GetCount_IsTheNumberOfStoredCommits()
+    {
+        Assert.Equal(0L, (await store.GetCountAsync(Token)).Value);
+
+        await store.AddAsync(NewCommit(Sha), Token);
+        await store.AddAsync(NewCommit(TestKeys.OtherSha) with { PatchId = null }, Token);
+
+        Assert.Equal(2L, (await store.GetCountAsync(Token)).Value);
+    }
+
     // ARCHITECTURE.md §5: merge and empty commits have no patch id.
     [Fact]
     public async Task Add_ACommitWithoutAPatchId_ReadsBackNull()

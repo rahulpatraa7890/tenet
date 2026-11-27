@@ -16,6 +16,11 @@ public sealed class ClaudeCodeHookAdapterTests
     private const string FixtureTranscript =
         @"C:\Users\<USER>\.claude\projects\C--Users-<USER>-AppData-Local-Temp-claude-<HASH>-<UUID>-scratchpad-cc-capture-proj\<UUID>.jsonl";
 
+    // The model-switch capture (2026-11-26): ids replaced by fixed placeholder UUIDs, the user name by "user".
+    private const string ModelSwitchSessionId = "00000000-0000-4000-8000-000000000001";
+    private const string ModelSwitchTranscript =
+        @"C:\Users\user\.claude\projects\C--Users-user-AppData-Local-Temp-cc-modelswitch-proj\00000000-0000-4000-8000-000000000001.jsonl";
+
     // The process's own folder; the adapter must use the payload's cwd instead.
     private const string ProcessFolder = "/not/the/session/folder";
 
@@ -79,16 +84,34 @@ public sealed class ClaudeCodeHookAdapterTests
         Assert.Null(request.Model);
     }
 
-    // Written from the hooks reference: PostModelSwitch has from_model and to_model (live capture in T1.13).
+    // The real PostModelSwitch payload of an interactive /model switch (owner capture 2026-11-26, T1.13): to_model is the
+    // full id; requested_model, source, pricing and the other new fields are ignored.
     [Fact]
-    public async Task ModelSwitch_YieldsTheModelSwitchedTo()
+    public async Task FR13_RealModelSwitch_YieldsTheModelSwitchedTo()
     {
-        using var payload = WithFields("\"from_model\":\"claude-haiku-5-5\",\"to_model\":\"claude-opus-5-5\"");
+        using var payload = ClaudeCodePayloads.Fixture("PostModelSwitch.json");
 
         var request = await ReadRequestAsync("model-switch", payload);
 
-        Assert.Equal(HookEvent.ModelSwitch, request.Event);
-        Assert.Equal("claude-opus-5-5", request.Model);
+        Assert.Equal(
+            new AgentHookRequest(
+                HookEvent.ModelSwitch, ClaudeCodeHookFixtures.ModelSwitchCwd, AiTool.ClaudeCode, ModelSwitchSessionId, ModelSwitchTranscript, "claude-fable-5-2"),
+            request);
+    }
+
+    // The same capture's SessionStart named the model (the T0.8 one did not), and its Stop names none.
+    [Theory]
+    [InlineData("SessionStart-with-model.json", "session-start", HookEvent.SessionStart, "claude-sonnet-5-5")]
+    [InlineData("Stop-after-model-switch.json", "stop", HookEvent.Stop, null)]
+    public async Task FR13_RealModelSwitchCapture_OtherEvents(string fixture, string hookEvent, HookEvent expected, string? model)
+    {
+        using var payload = ClaudeCodePayloads.Fixture(fixture);
+
+        var request = await ReadRequestAsync(hookEvent, payload);
+
+        Assert.Equal(
+            new AgentHookRequest(expected, ClaudeCodeHookFixtures.ModelSwitchCwd, AiTool.ClaudeCode, ModelSwitchSessionId, ModelSwitchTranscript, model),
+            request);
     }
 
     // The model is read only where the hooks reference puts it; another event's model field is not trusted as one.
