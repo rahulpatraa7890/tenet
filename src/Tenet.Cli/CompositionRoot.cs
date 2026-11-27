@@ -10,6 +10,7 @@ using Tenet.Core.Init;
 using Tenet.Core.Logging;
 using Tenet.Core.Processes;
 using Tenet.Core.Redaction;
+using Tenet.Core.Repository;
 using Tenet.Core.Time;
 
 namespace Tenet.Cli;
@@ -90,23 +91,28 @@ internal static class CompositionRoot
     }
 
     /// <summary>The object graph of <c>tenet uninstall</c> for the repository at <paramref name="repositoryRoot"/>.</summary>
-    internal static UninstallService CreateUninstallService(string repositoryRoot, bool purge)
+    internal static UninstallService CreateUninstallService(string repositoryRoot, bool purge) =>
+        CreateUninstallService(repositoryRoot, purge, new Win32ShortNames());
+
+    /// <summary>The object graph of <c>tenet uninstall</c>, with 8.3 short names from <paramref name="shortNames"/> (tests fake them).</summary>
+    internal static UninstallService CreateUninstallService(string repositoryRoot, bool purge, IShortNames shortNames)
     {
         var files = new GuardedFiles();
         var deletions = new GuardedDeletions();
-        var git = CreateGitClient(repositoryRoot);
-        var nestedRepository = new NestedRepositoryCheck(git);
+        var committedFiles = new CommittedFileGuard(new GitIndex(CreateGitRunner(), repositoryRoot), shortNames, repositoryRoot);
         IUninstallStep[] steps =
         [
             new ClaudeCodeHooksRemovalStep(files, deletions, ClaudeCodeHookEntry.All),
-            new GitHooksRemovalStep(git, CreateGitHookSetups(files, deletions)),
+            new GitHooksRemovalStep(CreateGitClient(repositoryRoot), CreateGitHookSetups(files, deletions)),
             new AgentsBlockRemovalStep(files),
-            .. purge ? [new PurgeStep(deletions, git, nestedRepository)] : Array.Empty<IUninstallStep>(),
+            .. purge ? [new PurgeStep(deletions, committedFiles)] : Array.Empty<IUninstallStep>(),
         ];
-        return new UninstallService(repositoryRoot, git, nestedRepository, new InstalledRecord(files), steps);
+        return new UninstallService(repositoryRoot, committedFiles, new InstalledRecord(files), steps);
     }
 
-    private static GitClient CreateGitClient(string repositoryRoot) => new(new TimeoutProcessRunner(new SystemProcessRunner(), GitTimeout), repositoryRoot);
+    private static GitClient CreateGitClient(string repositoryRoot) => new(CreateGitRunner(), repositoryRoot);
+
+    private static TimeoutProcessRunner CreateGitRunner() => new(new SystemProcessRunner(), GitTimeout);
 
     // The first setup that applies is used: the managers first, plain .git/hooks last (SPEC.md §7.11).
     private static IGitHookSetup[] CreateGitHookSetups(GuardedFiles files, GuardedDeletions deletions)

@@ -167,10 +167,6 @@ public sealed class CommitRecorderTests
         public bool HasHead { get; set; } = true;
 
         public Task<Result<bool>> HasHeadCommitAsync(CancellationToken cancellationToken) => Task.FromResult(Result<bool>.Success(HasHead));
-
-        public Task<Result<bool>> IsTrackedAsync(string path, CancellationToken cancellationToken) => throw new InvalidOperationException();
-
-        public Task<Result<bool>> IsGitlinkAsync(string path, CancellationToken cancellationToken) => throw new InvalidOperationException();
     }
 
     private sealed class FakeCommitStore : ICommitStore

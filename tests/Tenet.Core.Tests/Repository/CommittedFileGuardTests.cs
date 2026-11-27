@@ -222,6 +222,100 @@ public sealed class CommittedFileGuardTests : IAsyncLifetime
         Assert.Contains("TENET~1/tenet.db is tracked by git", checkedFiles.Error.Message, StringComparison.Ordinal);
     }
 
+    // `tenet uninstall --purge` keeps each tracked file and deletes the rest (SPEC.md §7.15), so it needs every tracked
+    // file with the name git has for it (for `git rm --cached`), in the order it asked; files not on disk are not asked.
+    [Fact]
+    public async Task RSec9_TrackedFiles_AreEachNamedAsGitHasThem_InTheOrderAsked()
+    {
+        repository.Write(".tenet/tenet.db", "planted");
+        repository.Write(".tenet/tenet.db-wal", "local");
+        repository.Write(".tenet/logs/tenet-1.log", "planted");
+        await PlantAsync(".TENET/Tenet.DB");
+        await PlantAsync(".tenet/LOGS/tenet-1.log");
+
+        var tracked = await Guard().TrackedAsync([".tenet/logs/tenet-1.log", ".tenet/tenet.db-wal", ".tenet/tenet.db", ".tenet/tenet.db-shm"], Token);
+
+        Assert.True(tracked.IsSuccess, tracked.IsSuccess ? null : tracked.Error.Message);
+        Assert.Equal(
+            [new TrackedFile(".tenet/logs/tenet-1.log", ".tenet/LOGS/tenet-1.log"), new TrackedFile(".tenet/tenet.db", ".TENET/Tenet.DB")],
+            tracked.Value);
+        Assert.Single(git.Requests, request => request.Arguments.Contains("ls-files"));
+    }
+
+    // A file in a folder below .tenet (a log in .tenet/logs) is asked about under every spelling of each part of its
+    // path: the short name of .tenet, of the folder and of the file itself (SPEC.md §5.7, §7.15).
+    [Theory]
+    [InlineData("TENET~1/logs/tenet-1.log")]
+    [InlineData(".tenet/LOGS~1/tenet-1.log")]
+    [InlineData(".tenet/logs/TENET-~1.LOG")]
+    [InlineData("tenet~1/logs~1/tenet-~1.log")]
+    public async Task RSec9_AFileInAFolderBelowDotTenet_CommittedUnderAnyShortNameSpelling_IsRefused(string committedAs)
+    {
+        repository.Write(".tenet/logs/tenet-1.log", "planted");
+        await PlantAsync(committedAs);
+
+        var checkedFiles = await Guard(LogShortNames()).CheckAsync([".tenet/logs/tenet-1.log"], Token);
+
+        Assert.Equal(ErrorCode.ConfigInvalid, checkedFiles.Error.Code);
+        Assert.Contains($"{committedAs} is tracked by git", checkedFiles.Error.Message, StringComparison.Ordinal);
+    }
+
+    // Git does not list the files inside a submodule, so a gitlink at a folder holding a checked file (any spelling)
+    // refuses it, as a gitlink at .tenet refuses the database.
+    [Theory]
+    [InlineData(".tenet/logs")]
+    [InlineData("TENET~1/LOGS~1")]
+    public async Task RSec9_AGitlinkAtTheFolderOfAFile_RefusesIt(string gitlink)
+    {
+        var head = (await repository.GitAsync("rev-parse", "HEAD")).Trim();
+        await repository.GitAsync("update-index", "--add", "--cacheinfo", $"160000,{head},{gitlink}");
+        repository.Write(".tenet/logs/tenet-1.log", "planted");
+
+        var checkedFiles = await Guard(LogShortNames()).CheckAsync([".tenet/logs/tenet-1.log"], Token);
+
+        Assert.Equal(ErrorCode.ConfigInvalid, checkedFiles.Error.Code);
+        Assert.Contains(".tenet/logs is a git submodule or nested repository", checkedFiles.Error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RSec9_ANestedRepositoryInTheFolderOfAFile_IsRefused_BeforeAnyGitProcess()
+    {
+        repository.Write(".tenet/logs/tenet-1.log", "planted");
+        Directory.CreateDirectory(Path.Combine(repository.Root, ".tenet", "logs", ".git"));
+
+        var checkedFiles = await Guard().CheckAsync([".tenet/logs/tenet-1.log"], Token);
+
+        Assert.Equal(ErrorCode.ConfigInvalid, checkedFiles.Error.Code);
+        Assert.Contains(".tenet/logs is a git submodule or nested repository", checkedFiles.Error.Message, StringComparison.Ordinal);
+        Assert.Empty(git.Requests);
+    }
+
+    // SPEC.md §5.7 (owner decision 2026-11-27): a submodule deeper inside .tenet does not hold the database.
+    [Fact]
+    public async Task RSec9_AGitlinkInAFolderBelowDotTenet_DoesNotRefuseTheDatabase()
+    {
+        var head = (await repository.GitAsync("rev-parse", "HEAD")).Trim();
+        await repository.GitAsync("update-index", "--add", "--cacheinfo", $"160000,{head},.tenet/logs");
+        repository.Write(".tenet/tenet.db", "x");
+
+        var checkedFiles = await CheckAsync();
+
+        Assert.True(checkedFiles.IsSuccess, checkedFiles.IsSuccess ? null : checkedFiles.Error.Message);
+    }
+
+    [Fact]
+    public async Task RSec9_AShortNameOfTheFolderOfAFileThatCannotBeRead_FailsClosed()
+    {
+        repository.Write(".tenet/logs/tenet-1.log", "planted");
+        var failing = new FailingShortNames(Path.GetFullPath(Path.Combine(repository.Root, ".tenet", "logs")));
+
+        var checkedFiles = await Guard(failing).CheckAsync([".tenet/logs/tenet-1.log"], Token);
+
+        Assert.Equal(ErrorCode.ConfigInvalid, checkedFiles.Error.Code);
+        Assert.Contains("no short name for", checkedFiles.Error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(git.Requests, request => request.Arguments.Contains("ls-files"));
+    }
+
     [Fact]
     public async Task AGitFailure_IsItsError()
     {
@@ -241,9 +335,18 @@ public sealed class CommittedFileGuardTests : IAsyncLifetime
         await repository.GitAsync("update-index", "--add", "--cacheinfo", $"100644,{blob},{indexPath}");
     }
 
-    private Task<Result> CheckAsync(IShortNames? shortNames = null) =>
-        new CommittedFileGuard(new Tenet.Core.Git.GitIndex(git, repository.Root), shortNames ?? NoShortNames, repository.Root)
-            .CheckAsync(Database, Token);
+    private Task<Result> CheckAsync(IShortNames? shortNames = null) => Guard(shortNames).CheckAsync(Database, Token);
+
+    private CommittedFileGuard Guard(IShortNames? shortNames = null) =>
+        new(new Tenet.Core.Git.GitIndex(git, repository.Root), shortNames ?? NoShortNames, repository.Root);
+
+    // Short names for .tenet, .tenet/logs and .tenet/logs/tenet-1.log, as Windows could give them.
+    private FakeShortNames LogShortNames() => new(new()
+    {
+        [Path.GetFullPath(Path.Combine(repository.Root, ".tenet"))] = "TENET~1",
+        [Path.GetFullPath(Path.Combine(repository.Root, ".tenet", "logs"))] = "LOGS~1",
+        [Path.GetFullPath(Path.Combine(repository.Root, ".tenet", "logs", "tenet-1.log"))] = "TENET-~1.LOG",
+    });
 
     /// <summary>Short names from a fixed table of full paths; none for any other path.</summary>
     private sealed class FakeShortNames(Dictionary<string, string> names) : IShortNames

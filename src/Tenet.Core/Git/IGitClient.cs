@@ -35,10 +35,4 @@ public interface IGitClient
     /// (SPEC.md §7.1, owner decision 2026-11-26).
     /// </summary>
     Task<Result<bool>> HasHeadCommitAsync(CancellationToken cancellationToken);
-
-    /// <summary>True when git's index has a file at <paramref name="path"/>, in any case.</summary>
-    Task<Result<bool>> IsTrackedAsync(string path, CancellationToken cancellationToken);
-
-    /// <summary>True when git's index has a gitlink at <paramref name="path"/>, in any case.</summary>
-    Task<Result<bool>> IsGitlinkAsync(string path, CancellationToken cancellationToken);
 }

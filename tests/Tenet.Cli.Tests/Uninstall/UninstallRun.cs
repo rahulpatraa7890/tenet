@@ -1,14 +1,17 @@
 using Tenet.Cli.Tests.Init;
 using Tenet.Cli.Uninstall;
+using Tenet.Core.Repository;
 
 namespace Tenet.Cli.Tests.Uninstall;
 
 /// <summary>Runs <c>tenet uninstall</c> on a <see cref="TempRepository"/> through the real object graph.</summary>
 internal sealed record UninstallRun(int ExitCode, string Output, string Error)
 {
-    public static async Task<UninstallRun> RunAsync(TempRepository repository, bool purge = false)
+    public static async Task<UninstallRun> RunAsync(TempRepository repository, bool purge = false, IShortNames? shortNames = null)
     {
-        var service = CompositionRoot.CreateUninstallService(repository.Root, purge);
+        var service = shortNames is null
+            ? CompositionRoot.CreateUninstallService(repository.Root, purge)
+            : CompositionRoot.CreateUninstallService(repository.Root, purge, shortNames);
         using var output = new StringWriter();
         using var error = new StringWriter();
         var exitCode = await new UninstallHandler(service, output, error).RunAsync(TestContext.Current.CancellationToken);

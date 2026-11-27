@@ -40,8 +40,8 @@ public sealed class UninstallHostileTests : IAsyncLifetime
         var run = await UninstallRun.RunAsync(repository);
 
         Assert.Equal(1, run.ExitCode);
-        Assert.Contains($"git tracks {RecordPath}", run.Error, StringComparison.Ordinal);
-        Assert.Contains($"git ls-files \":(icase){RecordPath}\"", run.Error, StringComparison.Ordinal);
+        Assert.Contains($"{RecordPath} is tracked by git", run.Error, StringComparison.Ordinal);
+        Assert.Contains($"git rm --cached -- {RecordPath}", run.Error, StringComparison.Ordinal);
         Assert.Equal("#!/bin/sh\n", repository.Read(".git/hooks/pre-commit"));
         Assert.Equal("#!/bin/sh\n", repository.Read(".husky/pre-commit"));
         Assert.Equal("{\n}\n", repository.Read(SettingsPath));
@@ -540,7 +540,7 @@ public sealed class UninstallHostileTests : IAsyncLifetime
         var run = await UninstallRun.RunAsync(repository, purge: true);
 
         Assert.Equal(1, run.ExitCode);
-        Assert.Contains($"git tracks {tracked}", run.Error, StringComparison.Ordinal);
+        Assert.Contains($"{tracked} is tracked by git", run.Error, StringComparison.Ordinal);
         Assert.Equal("content of " + tracked, repository.Read(tracked));
         Assert.All(files.Where(file => file != tracked), file => Assert.False(repository.Exists(file), file));
         Assert.Equal("", await repository.GitAsync("status", "--porcelain", "--", tracked));
@@ -559,7 +559,7 @@ public sealed class UninstallHostileTests : IAsyncLifetime
         var run = await UninstallRun.RunAsync(repository, purge: true);
 
         Assert.Equal(1, run.ExitCode);
-        Assert.Contains($"{folder} is a submodule or nested repository", run.Error, StringComparison.Ordinal);
+        Assert.Contains($"{folder} is a git submodule or nested repository", run.Error, StringComparison.Ordinal);
         Assert.Equal("db", repository.Read(".tenet/tenet.db"));
         Assert.Equal("line\n", repository.Read(".tenet/logs/tenet-20261126.log"));
     }
@@ -580,7 +580,7 @@ public sealed class UninstallHostileTests : IAsyncLifetime
         var run = await UninstallRun.RunAsync(repository, purge: true);
 
         Assert.Equal(1, run.ExitCode);
-        Assert.Contains($"{folder} is a submodule or nested repository", run.Error, StringComparison.Ordinal);
+        Assert.Contains($"{folder} is a git submodule or nested repository", run.Error, StringComparison.Ordinal);
         Assert.Equal("db", repository.Read(".tenet/tenet.db"));
         Assert.Equal("line\n", repository.Read(".tenet/logs/tenet-20261126.log"));
     }
@@ -678,7 +678,7 @@ public sealed class UninstallHostileTests : IAsyncLifetime
     }
 
     // git's index may spell Tenet's files in other upper and lower case (a case-insensitive checkout): they count as
-    // tracked and are kept, and the hint does not name a spelling git would not find.
+    // tracked and are kept, and the hint names the spelling git has, which `git rm --cached` needs.
     [Fact]
     public async Task FR20_PurgeWithCaseVariantTrackedFiles_KeepsThem()
     {
@@ -693,8 +693,8 @@ public sealed class UninstallHostileTests : IAsyncLifetime
         Assert.Equal(1, run.ExitCode);
         Assert.Equal("db", repository.Read(".tenet/tenet.db"));
         Assert.Equal("line\n", repository.Read(".tenet/logs/tenet-1.log"));
-        Assert.Contains("git ls-files \":(icase).tenet/tenet.db\"", run.Error, StringComparison.Ordinal);
-        Assert.DoesNotContain("git rm --cached .tenet/", run.Error, StringComparison.Ordinal);
+        Assert.Contains("git rm --cached -- .TENET/Tenet.DB`", run.Error, StringComparison.Ordinal);
+        Assert.Contains("git rm --cached -- .TENET/LOGS/Tenet-1.LOG`", run.Error, StringComparison.Ordinal);
     }
 
     // A junction (Windows; a directory link elsewhere) at .tenet/logs that points outside the repository: nothing is

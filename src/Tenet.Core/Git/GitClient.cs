@@ -21,9 +21,6 @@ public sealed class GitClient : IGitClient
     // git rev-parse --verify --quiet exits 1 when the revision names nothing.
     private const int VerifyNoMatchExitCode = 1;
 
-    // The index mode of a gitlink: a submodule's commit recorded in place of a folder.
-    private const string GitlinkMode = "160000 ";
-
     private readonly HardenedGit git;
 
     /// <summary>
@@ -171,45 +168,6 @@ public sealed class GitClient : IGitClient
             VerifyNoMatchExitCode => Result<bool>.Success(false),
             _ => Result<bool>.Failure(HardenedGit.Failed(query, run.Value)),
         };
-    }
-
-
-    /// <inheritdoc />
-    public async Task<Result<bool>> IsGitlinkAsync(string path, CancellationToken cancellationToken)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(path);
-        var safety = await git.SafetyAsync(cancellationToken).ConfigureAwait(false);
-        if (!safety.IsSuccess)
-        {
-            return Result<bool>.Failure(safety.Error);
-        }
-
-        // Each NUL-ended record is "<mode> <object> <stage>\t<path>"; a gitlink (submodule) has mode 160000.
-        var listed = await git.RunAsync(
-            GitCommandLine.Plain(safety.Value, "ls-files", ["-z", "--stage", "--", ":(literal,icase)" + path]),
-            cancellationToken).ConfigureAwait(false);
-        return listed.IsSuccess
-            ? Result<bool>.Success(listed.Value.StandardOutput.Split('\0').Any(entry => entry.StartsWith(GitlinkMode, StringComparison.Ordinal)
-                && entry[(entry.IndexOf('\t', StringComparison.Ordinal) + 1)..].Equals(path, StringComparison.OrdinalIgnoreCase)))
-            : Result<bool>.Failure(listed.Error);
-    }
-
-    /// <inheritdoc />
-    public async Task<Result<bool>> IsTrackedAsync(string path, CancellationToken cancellationToken)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(path);
-        var safety = await git.SafetyAsync(cancellationToken).ConfigureAwait(false);
-        if (!safety.IsSuccess)
-        {
-            return Result<bool>.Failure(safety.Error);
-        }
-
-        // ls-files reads the index only. `literal` makes a glob character in the path plain text; `icase` counts a
-        // file committed as `.Tenet/INSTALLED.yml`, which a case-insensitive file system checks out as the same file.
-        var listed = await git.RunAsync(
-            GitCommandLine.Plain(safety.Value, "ls-files", ["-z", "--cached", "--", ":(literal,icase)" + path]),
-            cancellationToken).ConfigureAwait(false);
-        return listed.IsSuccess ? Result<bool>.Success(listed.Value.StandardOutputBytes.Length > 0) : Result<bool>.Failure(listed.Error);
     }
 
     // One line of output with its line break removed; null when there are more lines or a NUL, which no path has.

@@ -1,23 +1,21 @@
 using Tenet.Cli.Init;
-using Tenet.Core.Git;
 using Tenet.Core.Init;
+using Tenet.Core.Repository;
 
 namespace Tenet.Cli.Uninstall;
 
 /// <summary>
 /// <c>tenet uninstall</c> (SPEC.md §7.15; FR-20): reads what init created from <c>.tenet/installed.yml</c>, runs each
 /// removal step in order, and ends by saying what it kept. The record lives in the repository, so it is trusted only
-/// when git does not track it and <c>.tenet</c> is not a submodule or nested repository: a repository could commit one
-/// with every flag set (T1.15 and T1.17 security reviews). A record that
-/// is tracked, cannot be checked or cannot be read is reported, and then no file is deleted on its say; Tenet's lines
-/// and entries are still removed. The flag of each item a step removed is cleared in a trusted record, so a later
+/// when <see cref="CommittedFileGuard"/> accepts it: git does not track it under any spelling (8.3 short names included)
+/// and <c>.tenet</c> is not a submodule or nested repository, because a repository could commit one with every flag set
+/// (T1.15 and T1.17 security reviews; SPEC.md §5.7, §7.15). A record that is tracked, cannot be checked or cannot be
+/// read is reported, and then no file is deleted on its say; Tenet's lines and entries are still removed. The flag of each item a step removed is cleared in a trusted record, so a later
 /// uninstall removes only what the latest init created. Uninstall never opens a network connection (R-SEC-14).
 /// </summary>
 internal sealed class UninstallService(
-    string repositoryRoot, IGitClient git, NestedRepositoryCheck nestedRepository, InstalledRecord installedRecord, IReadOnlyList<IUninstallStep> steps)
+    string repositoryRoot, CommittedFileGuard committedFiles, InstalledRecord installedRecord, IReadOnlyList<IUninstallStep> steps)
 {
-    private const string TenetFolder = ".tenet";
-
     /// <summary>Runs uninstall and returns its report.</summary>
     public async Task<IReadOnlyList<InitMessage>> RunAsync(CancellationToken cancellationToken)
     {
@@ -46,26 +44,10 @@ internal sealed class UninstallService(
     private async Task<IReadOnlySet<InstalledItem>> InstalledAsync(List<InitMessage> messages, CancellationToken cancellationToken)
     {
         const string NothingDeleted = "Tenet deleted no file on its say; files tenet init created are kept.";
-        var tracked = await git.IsTrackedAsync(InstalledRecord.Label, cancellationToken).ConfigureAwait(false);
-        if (!tracked.IsSuccess)
+        var committed = await committedFiles.CheckAsync([InstalledRecord.Label], cancellationToken).ConfigureAwait(false);
+        if (!committed.IsSuccess)
         {
-            messages.Add(new InitMessage(InitOutcome.Refused, $"Could not check whether git tracks {InstalledRecord.Label} ({tracked.Error.Message}). {NothingDeleted}"));
-            return new HashSet<InstalledItem>();
-        }
-
-        if (tracked.Value)
-        {
-            messages.Add(new InitMessage(
-                InitOutcome.Refused,
-                $"git tracks {InstalledRecord.Label}, so it may come from someone else's commit rather than from tenet init on this machine. "
-                + $"{NothingDeleted} " + UntrackHint.For(InstalledRecord.Label)));
-            return new HashSet<InstalledItem>();
-        }
-
-        // A submodule or nested repository at .tenet brings its own files, which git here does not count as tracked.
-        if (await nestedRepository.ReasonAsync(repositoryRoot, TenetFolder, cancellationToken).ConfigureAwait(false) is { } nested)
-        {
-            messages.Add(new InitMessage(InitOutcome.Refused, $"{nested}, so {InstalledRecord.Label} may come from someone else. {NothingDeleted}"));
+            messages.Add(new InitMessage(InitOutcome.Refused, $"{InstalledRecord.Label} is not trusted: {committed.Error.Message} {NothingDeleted}"));
             return new HashSet<InstalledItem>();
         }
 

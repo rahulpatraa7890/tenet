@@ -217,9 +217,5 @@ public sealed class RepositorySyncTests : IAsyncLifetime
             throw new InvalidOperationException("Sync does not look for hooks.");
 
         public Task<Result<bool>> HasHeadCommitAsync(CancellationToken cancellationToken) => Task.FromResult(Result<bool>.Success(true));
-
-        public Task<Result<bool>> IsTrackedAsync(string path, CancellationToken cancellationToken) => throw new InvalidOperationException();
-
-        public Task<Result<bool>> IsGitlinkAsync(string path, CancellationToken cancellationToken) => throw new InvalidOperationException();
     }
 }

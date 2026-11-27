@@ -47,8 +47,10 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   Nothing is written or deleted through a link. `.tenet/rules/`, the repo config, the user config, the `.gitignore`
   entries and the CLAUDE.md include line are kept. `--purge` also deletes Tenet's own files only: `.tenet/tenet.db*`
   and `tenet-*.log` in `.tenet/logs/`; such a file that git tracks (or whose state git cannot report) is kept and
-  reported, and nothing is purged when `.tenet` or `.tenet/logs` is a submodule or nested repository. Running it twice
-  changes nothing the second time. Exit 0 when done, 1 when something was refused or kept for you to handle (reported
+  reported, and nothing is purged when `.tenet` or `.tenet/logs` is a submodule or nested repository. On Windows a
+  record, database or log committed under an 8.3 short name (such as `TENET~1/tenet.db`) counts as tracked, and a short
+  name that cannot be read keeps everything (the same check as the hooks). Running it twice changes nothing the second
+  time. Exit 0 when done, 1 when something was refused or kept for you to handle (reported
   on stderr), 2 for a usage error, 3 for an internal failure.
 - Git is run with `core.attributesFile=/dev/null`; Tenet no longer creates a temporary empty attributes file.
 - A command-line usage error (an unknown verb or option) exits 2.
