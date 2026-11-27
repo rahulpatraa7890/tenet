@@ -4,13 +4,13 @@ using Tenet.Core.Redaction;
 namespace Tenet.Core.Tests.Redaction;
 
 // Redaction runs inside hooks on text an attacker can shape, so every built-in pattern must stay linear (R-PERF-1): a
-// seed that makes one pattern start a long scan at many positions is repeated to 400 KB, and redacting it may cost no
-// more than about the text's growth in CPU time over the same seed at 50 KB. Eight times the text costs eight times the
+// seed that makes one pattern start a long scan at many positions is repeated to 400 KB, and redacting it may cost at most
+// 22 times the CPU time of the same seed at 50 KB, plus 50 ms for timer granularity (SPEC.md §8). Eight times the text costs eight times the
 // CPU time when redaction is linear and 64 times when it is quadratic; the test fails above 22, the midpoint between
 // the two on a log scale, so each side has a margin of almost three.
 // Only this ratio is asserted, never an absolute time: a busy machine makes each CPU second do less work (cores shared
 // with other processes, lower clock), so the same redaction costs over twice the CPU time under a full test run, while
-// the ratio is the same on any machine at any load. To keep both readings on the same machine state, the small and
+// the ratio stays nearly the same at any load. To keep both readings on the same machine state, the small and
 // large texts are measured in turns, over the same volume of text (eight small texts against one large), and each side
 // keeps its lowest of three readings, the one least disturbed by load. The class runs alone in its collection, so no
 // other test of this assembly adds CPU time. Reading the process's CPU time is not a clock read.
