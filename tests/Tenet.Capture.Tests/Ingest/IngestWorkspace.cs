@@ -23,7 +23,8 @@ internal sealed class IngestWorkspace : IDisposable
     {
         RepoRoot = Path.Combine(folder, "repo");
         Directory.CreateDirectory(Path.Combine(RepoRoot, ".tenet"));
-        TranscriptPath = Path.Combine(folder, "transcripts", SessionId + ".jsonl");
+        ClaudeFolder = Path.Combine(folder, "claude");
+        TranscriptPath = Path.Combine(ClaudeFolder, "projects", "repo", SessionId + ".jsonl");
         Directory.CreateDirectory(Path.GetDirectoryName(TranscriptPath)!);
         Connections = new SqliteConnectionFactory(Path.Combine(RepoRoot, ".tenet", "tenet.db"));
     }
@@ -31,6 +32,9 @@ internal sealed class IngestWorkspace : IDisposable
     public string RepoRoot { get; }
 
     public string TranscriptPath { get; }
+
+    /// <summary>A fixture Claude Code data folder (R-TEST-4); the transcript lies in its projects folder.</summary>
+    public string ClaudeFolder { get; }
 
     public ISqliteConnectionFactory Connections { get; }
 
@@ -65,7 +69,13 @@ internal sealed class IngestWorkspace : IDisposable
         new SqliteCaptureBatchStore(connections ?? Connections),
         Log);
 
-    public Task<Core.Results.Result<IngestOutcome>> IngestAsync() => CreateIngest().IngestAsync(RepoRoot, SessionId, Token);
+    public async Task<Core.Results.Result<IngestOutcome>> IngestAsync()
+    {
+        var report = await CreateIngest().IngestAsync(RepoRoot, SessionId, Token);
+        return report.IsSuccess
+            ? Core.Results.Result<IngestOutcome>.Success(report.Value.Outcome)
+            : Core.Results.Result<IngestOutcome>.Failure(report.Error);
+    }
 
     public Task WriteTranscriptAsync(byte[] bytes) => File.WriteAllBytesAsync(TranscriptPath, bytes, Token);
 

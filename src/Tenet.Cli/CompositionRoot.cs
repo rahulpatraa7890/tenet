@@ -2,6 +2,7 @@ using System.CommandLine;
 using Microsoft.Extensions.Logging;
 using Tenet.Cli.Init;
 using Tenet.Cli.Logging;
+using Tenet.Cli.Sync;
 using Tenet.Cli.Uninstall;
 using Tenet.Core.Config;
 using Tenet.Core.Git;
@@ -55,6 +56,7 @@ internal static class CompositionRoot
     public static RootCommand CreateRootCommand(CliEnvironment environment)
     {
         var root = new RootCommand(Description);
+        root.Subcommands.Add(SyncCommand.Create(new SyncHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, environment.ClaudeHome)));
         root.Subcommands.Add(InitCommand.Create((noHooks, cancellationToken) => RunInitAsync(environment, noHooks, cancellationToken)));
         root.Subcommands.Add(UninstallCommand.Create((purge, cancellationToken) => RunUninstallAsync(environment, purge, cancellationToken)));
         return root;

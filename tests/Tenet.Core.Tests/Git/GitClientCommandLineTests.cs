@@ -18,14 +18,14 @@ public sealed class GitClientCommandLineTests
     // git config -z --get-regexp: "<key>\n<value>\0" per entry. Two filter drivers, one with a dot in its name.
     private const string TwoFilters = "filter.evil.clean\n/x/clean.sh\0filter.a.b.process\n/x/process.sh\0";
 
-    private static readonly string[] Subcommands = ["config", "log", "show", "diff", "patch-id", "rev-parse"];
+    private static readonly string[] Subcommands = ["config", "log", "show", "diff", "patch-id", "rev-parse", "ls-files"];
 
     private static readonly string Root = Path.Combine(Path.GetTempPath(), "tenet-command-line-root");
 
     public static TheoryData<string> Operations => ["log", "show", "diff", "staged diff"];
 
     // Every operation, including those that produce no diff.
-    public static TheoryData<string> AllOperations => ["log", "show", "diff", "staged diff", "hooks location"];
+    public static TheoryData<string> AllOperations => ["log", "show", "diff", "staged diff", "hooks location", "has head", "index entries"];
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -35,7 +35,7 @@ public sealed class GitClientCommandLineTests
     {
         var runner = Scripted(TwoFilters);
 
-        await RunAsync(Client(runner), operation);
+        await RunAsync(runner, operation);
 
         Assert.NotEmpty(runner.Requests);
         Assert.All(runner.Requests, request =>
@@ -69,7 +69,7 @@ public sealed class GitClientCommandLineTests
     {
         var runner = Scripted(TwoFilters);
 
-        await RunAsync(Client(runner), operation);
+        await RunAsync(runner, operation);
 
         var calls = runner.Requests.Where(r => Subcommand(r) != "config").ToList();
         Assert.NotEmpty(calls);
@@ -92,7 +92,7 @@ public sealed class GitClientCommandLineTests
     {
         var runner = Scripted(TwoFilters);
 
-        await RunAsync(Client(runner), operation);
+        await RunAsync(runner, operation);
 
         var diffProducing = runner.Requests.Where(r => Subcommand(r) is "log" or "show" or "diff").ToList();
         Assert.NotEmpty(diffProducing);
@@ -117,7 +117,7 @@ public sealed class GitClientCommandLineTests
     {
         var runner = Scripted("extensions.objectformat\nsha256\0");
 
-        await RunAsync(Client(runner), operation);
+        await RunAsync(runner, operation);
 
         var diffProducing = runner.Requests.Where(r => Subcommand(r) is "log" or "show" or "diff").ToList();
         Assert.NotEmpty(diffProducing);
@@ -131,7 +131,7 @@ public sealed class GitClientCommandLineTests
     {
         var runner = Scripted(string.Empty);
 
-        await RunAsync(Client(runner), operation);
+        await RunAsync(runner, operation);
 
         var diff = Assert.Single(runner.Requests, r => Subcommand(r) == "diff");
         Assert.Contains("--ignore-submodules=all", After(diff, "diff"));
@@ -144,7 +144,7 @@ public sealed class GitClientCommandLineTests
     {
         var runner = Scripted(string.Empty);
 
-        await RunAsync(Client(runner), operation);
+        await RunAsync(runner, operation);
 
         var calls = runner.Requests.Where(r => Subcommand(r) == operation).ToList();
         Assert.NotEmpty(calls);
@@ -271,7 +271,87 @@ public sealed class GitClientCommandLineTests
         await Assert.ThrowsAsync<ArgumentException>(() => client.ShowFileAsync("HEAD", "", Token));
     }
 
+    // T1.13 (owner decision 2026-11-26): HEAD is checked with --verify --quiet; the revision comes after --end-of-options.
+    [Fact]
+    public async Task HasHeadCommit_IsRevParseVerifyQuiet_WithTheRevisionAfterEndOfOptions()
+    {
+        var runner = Scripted(TwoFilters);
+
+        await Client(runner).HasHeadCommitAsync(Token);
+
+        var revParse = Assert.Single(runner.Requests, request => Subcommand(request) == "rev-parse");
+        Assert.Equal(["--verify", "--quiet", "--end-of-options", "HEAD^{commit}"], After(revParse, "rev-parse"));
+    }
+
+    // The path is matched literally in any case (no glob, no magic pathspec), only against the index; -z output.
+    [Fact]
+    public async Task IndexEntries_AreOneLsFilesOfTheIndex_WithALiteralCaseInsensitivePathspecPerPathAfterTheDoubleDash()
+    {
+        var runner = Scripted(TwoFilters);
+
+        await Index(runner).EntriesAsync([".tenet", ".tenet/tenet.db"], Token);
+
+        var lsFiles = Assert.Single(runner.Requests, request => Subcommand(request) == "ls-files");
+        Assert.Equal(["-z", "--stage", "--", ":(literal,icase).tenet", ":(literal,icase).tenet/tenet.db"], After(lsFiles, "ls-files"));
+    }
+
+    // SPEC.md §6 IGitIndex: no paths, no question, so no git process at all (not even the config query).
+    [Fact]
+    public async Task IndexEntries_ForNoPaths_RunNoGit()
+    {
+        var runner = Scripted(TwoFilters);
+
+        var entries = await Index(runner).EntriesAsync([], Token);
+
+        Assert.True(entries.IsSuccess);
+        Assert.Empty(entries.Value);
+        Assert.Empty(runner.Requests);
+    }
+
+    // A record that is not "<mode> <object> <stage>\t<path>\0" is refused, never guessed at: the guard must not read
+    // half an answer as "not tracked" (SPEC.md §5.7, fail closed).
+    [Theory]
+    [InlineData("garbage\0")]
+    [InlineData("100644 " + Sha1EmptyTree + " 0 .tenet/tenet.db\0")]
+    [InlineData("100644 " + Sha1EmptyTree + " 0\t\0")]
+    [InlineData("\t.tenet/tenet.db\0")]
+    [InlineData("10064 " + Sha1EmptyTree + " 0\t.tenet/tenet.db\0")]
+    [InlineData("100644 " + Sha1EmptyTree + "\t.tenet/tenet.db\0")]
+    [InlineData("100644 nothex 0\t.tenet/tenet.db\0")]
+    [InlineData("100644 " + Sha1EmptyTree + " 4\t.tenet/tenet.db\0")]
+    [InlineData("100644 " + Sha1EmptyTree + " 0\n\t.tenet/tenet.db\0")]
+    [InlineData("100644 " + Sha1EmptyTree + " 0\t.tenet/tenet.db")]
+    [InlineData("100644 " + Sha1EmptyTree + " 0\t.tenet/config.yml\0" + "100644 " + Sha1EmptyTree + " 0\t.tenet/tenet.db")]
+    public async Task IndexEntries_AMalformedRecord_FailsClosed(string listed)
+    {
+        var runner = new RecordingProcessRunner(request => Answer(Subcommand(request) == "config" ? TwoFilters : listed));
+
+        var entries = await Index(runner).EntriesAsync([".tenet"], Token);
+
+        Assert.Equal(ErrorCode.GitFailed, entries.Error.Code);
+    }
+
+    // With -z git writes a path as it is: a tab or a line break inside a path is part of it, and only NUL ends a record.
+    [Fact]
+    public async Task IndexEntries_ReadPathsWithTabsAndLineBreaks_Whole()
+    {
+        var listed =
+            "100644 " + Sha1EmptyTree + " 0\t.tenet/a\tb\0" +
+            "100644 " + Sha256EmptyTree + " 0\t.tenet/c\nd\r\0" +
+            "160000 " + Sha1EmptyTree + " 0\tTENET~1\0";
+        var runner = new RecordingProcessRunner(request => Answer(Subcommand(request) == "config" ? TwoFilters : listed));
+
+        var entries = await Index(runner).EntriesAsync([".tenet"], Token);
+
+        Assert.True(entries.IsSuccess, entries.IsSuccess ? null : entries.Error.Message);
+        Assert.Equal(
+            [new GitIndexEntry(".tenet/a\tb", false), new GitIndexEntry(".tenet/c\nd\r", false), new GitIndexEntry("TENET~1", true)],
+            entries.Value);
+    }
+
     private static GitClient Client(RecordingProcessRunner runner) => new(runner, Root);
+
+    private static GitIndex Index(RecordingProcessRunner runner) => new(runner, Root);
 
     // The config call gets the given config answer; every other call gets a one-commit log answer.
     private static RecordingProcessRunner Scripted(string configOutput) =>
@@ -288,13 +368,15 @@ public sealed class GitClientCommandLineTests
     private static List<string> After(ProcessRequest request, string subcommand) =>
         request.Arguments.SkipWhile(a => a != subcommand).Skip(1).ToList();
 
-    private static Task RunAsync(IGitClient client, string operation) => operation switch
+    private static Task RunAsync(RecordingProcessRunner runner, string operation) => operation switch
     {
-        "log" => client.LogAsync("HEAD", 10, Token),
-        "show" => client.ShowFileAsync("HEAD", "f.txt", Token),
-        "diff" => client.DiffAsync(Token),
-        "staged diff" => client.StagedDiffAsync(Token),
-        "hooks location" => client.HooksLocationAsync(Token),
+        "log" => Client(runner).LogAsync("HEAD", 10, Token),
+        "show" => Client(runner).ShowFileAsync("HEAD", "f.txt", Token),
+        "diff" => Client(runner).DiffAsync(Token),
+        "staged diff" => Client(runner).StagedDiffAsync(Token),
+        "hooks location" => Client(runner).HooksLocationAsync(Token),
+        "has head" => Client(runner).HasHeadCommitAsync(Token),
+        "index entries" => Index(runner).EntriesAsync([".tenet/tenet.db"], Token),
         _ => throw new ArgumentOutOfRangeException(nameof(operation)),
     };
 }

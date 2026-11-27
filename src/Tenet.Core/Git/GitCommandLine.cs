@@ -49,6 +49,8 @@ internal static class GitCommandLine
     private static IEnumerable<string> Safe(GitSafety safety) =>
         Global(safety.RepositoryRoot).Concat(BlankFilters(safety.FilterDrivers));
 
+    // core.attributesFile=/dev/null (owner decision 2026-11-26, SPEC.md §7.13): no file at all, so nothing can be swapped
+    // or linked; Git for Windows maps /dev/null to NUL.
     private static string[] Global(string repositoryRoot) =>
     [
         "-C", repositoryRoot, "--no-lazy-fetch", "--work-tree=" + repositoryRoot,

@@ -1,4 +1,5 @@
 using Tenet.Cli.Tests.Init;
+using Tenet.Core.Capture;
 using Tenet.Core.Config;
 
 namespace Tenet.Cli.Tests.Uninstall;
@@ -90,7 +91,7 @@ public sealed class UninstallCommandTests : IAsyncLifetime
         using var output = new StringWriter();
         using var error = new StringWriter();
         var folders = new ConfigFolders(OperatingSystem.IsWindows(), repository.ConfigHome, repository.ConfigHome, repository.ConfigHome);
-        var exitCode = CompositionRoot.Run(args, new CliEnvironment(output, error, workingDirectory, folders));
+        var exitCode = CompositionRoot.Run(args, new CliEnvironment(output, error, workingDirectory, folders, new ClaudeHome(null, null)));
         return (exitCode, output.ToString(), error.ToString());
     }
 }

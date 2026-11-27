@@ -21,6 +21,7 @@ If a rule blocks a task, stop and ask. Do not work around a rule silently.
 | R-ARCH-6 | Rule files in `.tenet/rules/` are the source of truth. The `rules` table is an index rebuilt from the files. | Rules are reviewed in pull requests like code. |
 | R-ARCH-7 | Nothing marked v2 in REQUIREMENTS.md §3 is built, scaffolded or stubbed in v1. | Scope control. |
 | R-ARCH-8 | An architecture test in `Tenet.Core.Tests` reads every `.csproj` and fails the build when R-ARCH-1 or R-ARCH-2 is broken. | Rules that are not tested decay. |
+| R-ARCH-9 | The APIs named in R-ARCH-4, R-AOT-2, R-CODE-4, R-ERR-3 and R-SOLID-D are listed in `BannedSymbols.txt` at the repository root, and the build fails on any use of them in `src/` (Microsoft.CodeAnalysis.BannedApiAnalyzers, diagnostic RS0030 as an error). The one class that implements an abstraction is exempted by its own file entry in `.editorconfig` and nowhere else: no `#pragma`, no `SuppressMessage`, no `NoWarn`. In force from PLAN.md task T1.18 (owner, 2026-11-27). | A reviewer cannot see every call; the compiler can. |
 
 **Allowed project references (R-ARCH-1):**
 
@@ -98,6 +99,8 @@ Use the pattern named here for the situation named here. Do not add a pattern th
 | R-CODE-8 | Names say what a thing is in the domain language of ARCHITECTURE.md (session, event, AI edit, correction, cluster, rule candidate, rule, violation, handoff). Do not invent synonyms. |
 | R-CODE-9 | Public types and interface members have a one-line XML doc comment. Other comments explain *why*, never *what*. |
 | R-CODE-10 | Time comes from `IClock` in UTC. Paths are normalised to repo-relative forward-slash form at the boundary; code must work on Windows, macOS and Linux. |
+| R-CODE-11 | Behaviour never depends on the machine's language settings (owner, 2026-11-27). String comparison and search name `StringComparison.Ordinal` or `OrdinalIgnoreCase`; changing case uses `ToUpperInvariant` / `ToLowerInvariant`; numbers and dates are formatted and parsed with `CultureInfo.InvariantCulture`. Analyzer rules CA1304, CA1305, CA1309, CA1310 and CA1311 are errors in `src/`, in force from PLAN.md task T1.18. |
+| R-CODE-12 | Output never depends on the order in which the file system, a dictionary or a set happens to return items (owner, 2026-11-27). Before a list is written to a file, standard output, a hash, a snapshot or an LLM request, it is put in an order the code states: ordinal by path or id unless SPEC.md names another. |
 
 ---
 
@@ -150,6 +153,8 @@ Use the pattern named here for the situation named here. Do not add a pattern th
 | R-SEC-13 | LLM requests never offer tools or functions. The only accepted reply is the typed output record. |
 | R-SEC-14 | Only `tenet learn` may open a network connection. `check`, hooks, `doctor`, `review` and every other verb (including `init`, `fix`, `rule export`, `rule import`, `sync --history` and `profiles --scorecard`) work fully offline; a test enforces this. |
 | R-SEC-15 | The only command strings Tenet writes into any hook config are the fixed `tenet hook <tool> <event>` forms, each with a timeout and the Tenet marker (in a shell hook script, the pre-commit line adds only `|| exit $?`; in JSON hook configs, which have no comments, the exact fixed command string is the marker). |
+| R-SEC-16 | Every read of data Tenet does not own (files in the repository, config, rule files, rule packs, transcripts, hook input, the output of git and ast-grep) has a size limit written in SPEC.md (owner, 2026-11-27). The limit is enforced while reading and never trusts a reported length; input over the limit is never read into memory first. It is an expected failure (R-ERR-1), handled by the fail-open / fail-closed table of SPEC.md §4. Each limit has a test with input just over it. Where SPEC.md names no limit for a read, stop and ask (S-11). Reads that exist today are brought in line by PLAN.md task T1.19. |
+| R-SEC-17 | A file Tenet writes, other than the database and the log files, is replaced as a whole and never rewritten in place (owner, 2026-11-27): the new content goes to a temporary file in the same folder, which is then moved over the old one, keeping the old file's Unix permissions. A crash or a kill at any moment leaves the old file or the new one, never part of one. The link checks of R-SEC-6 apply before the move. Writes that exist today are brought in line by PLAN.md task T1.19. |
 
 ---
 
@@ -230,6 +235,7 @@ Added at the owner's request on 2026-11-25.
 | R-REV-3 | Every finding is either fixed or answered in writing. The author does not close a finding by deleting or weakening a test or a check (R-TEST-8). |
 | R-REV-4 | Changes to security-sensitive code need the **owner's** review, not only an agent's: `GitClient`, config loading, the rule file loader, the rule pack reader and writer, the `tenet fix` file writer, the history importer, hook adapters (including the pre-edit note) and anything `tenet init` writes, redaction, LLM request building, and release or CI workflows. |
 | R-REV-5 | A review covers one task. A change that mixes several tasks or unrelated edits is sent back to be split (R-GIT-1). |
+| R-REV-6 | A commit reaches `main` on GitHub only after CI was green on that exact commit: build and test on Windows, macOS and Linux, and the AOT publish for all eight RIDs (owner, 2026-11-27). The merge result is pushed to a branch first; `main` is then fast-forwarded to it. GitHub branch protection on `main` enforces this (required status checks, no force push, no deletion). Only the owner can turn it on; the rule is in force from the day the owner does, and that date is recorded in `docs/DECISIONS.md`. |
 
 ---
 
@@ -245,3 +251,25 @@ Added at the owner's request on 2026-11-25. People put Tenet in hooks and CI, so
 | R-VER-4 | Nothing in the public contract is removed without warning. It is first marked deprecated, prints a warning that names the replacement for at least one minor version, and is removed only in the next major version. |
 | R-VER-5 | Files carry a `version` field. A newer Tenet reads older config and rule files. The database only moves forward through numbered migrations; an older Tenet that meets a newer database stops with a clear message and changes nothing. |
 | R-VER-6 | `CHANGELOG.md` is updated in the same commit as any change a user can see, under Added, Changed, Deprecated, Removed, Fixed or Security. |
+
+---
+
+## 16. Enforcement rules (R-ENF)
+
+Added at the owner's request on 2026-11-27. A rule that only a reviewer checks is forgotten sooner or later (the reason behind R-ARCH-8).
+
+| Id | Rule |
+|---|---|
+| R-ENF-1 | Every rule in this file is enforced by one of: the **compiler** (breaking it does not compile), the **build** (an analyzer or a build step), a **test**, **CI**, or **review**. The enforcement index below lists every rule enforced by something other than review. A rule that is not in the index is checked by review only. |
+| R-ENF-2 | A row is added to the index only after the check was seen to fail on a deliberate break of the rule, as T0.3 did for R-ARCH-8. The row is added in the same commit as the check. |
+| R-ENF-3 | A new rule added to this file names how it is enforced. Review-only is allowed when a mechanical check is not possible, or costs more than it saves, and the rule says so. |
+
+**Enforcement index (R-ENF-1):**
+
+| Rule | Enforced by | Where |
+|---|---|---|
+| R-ARCH-1, R-ARCH-2 | test | The architecture test in `Tenet.Core.Tests` (PLAN.md T0.3) |
+| R-DEP-1 | build | NuGet audit in `Directory.Build.props` (T0.10) |
+| R-DEP-2 | CI | Locked restore (T0.10) |
+| R-DEP-3 | build | SHA-256 check of the ast-grep binaries (T0.11) |
+| R-VER-1 | test | `tenet --version` equals the build's version (T0.12) |

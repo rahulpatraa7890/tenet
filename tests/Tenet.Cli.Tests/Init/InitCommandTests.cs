@@ -1,3 +1,4 @@
+using Tenet.Core.Capture;
 using Tenet.Core.Config;
 
 namespace Tenet.Cli.Tests.Init;
@@ -26,6 +27,18 @@ public sealed class InitCommandTests : IAsyncLifetime
         Assert.True(exitCode == 0, output + error);
         Assert.True(repository.Exists(".tenet/config.yml"));
         Assert.False(Directory.Exists(Path.Combine(subfolder, ".tenet")));
+    }
+
+    // SPEC.md §7.13 (owner decision 2026-11-26): git calls use core.attributesFile=/dev/null, so init creates no
+    // attributes file and adds none to .gitignore.
+    [Fact]
+    public void FR19_Init_CreatesNoAttributesFile()
+    {
+        var (exitCode, output, error) = Run(["init"], repository.Root);
+
+        Assert.True(exitCode == 0, output + error);
+        Assert.False(repository.Exists(".tenet/empty-attributes"));
+        Assert.DoesNotContain("attributes", repository.Read(".gitignore"), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -72,7 +85,7 @@ public sealed class InitCommandTests : IAsyncLifetime
         using var output = new StringWriter();
         using var error = new StringWriter();
         var folders = new ConfigFolders(OperatingSystem.IsWindows(), repository.ConfigHome, repository.ConfigHome, repository.ConfigHome);
-        var exitCode = CompositionRoot.Run(args, new CliEnvironment(output, error, workingDirectory, folders));
+        var exitCode = CompositionRoot.Run(args, new CliEnvironment(output, error, workingDirectory, folders, new ClaudeHome(null, null)));
         return (exitCode, output.ToString(), error.ToString());
     }
 }

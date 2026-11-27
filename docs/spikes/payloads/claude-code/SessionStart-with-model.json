@@ -1,0 +1,9 @@
+{
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "transcript_path": "C:\\Users\\user\\.claude\\projects\\C--Users-user-AppData-Local-Temp-cc-modelswitch-proj\\00000000-0000-4000-8000-000000000001.jsonl",
+  "cwd": "C:\\Users\\user\\AppData\\Local\\Temp\\cc-modelswitch\\proj",
+  "scratchpad_dir": "C:\\Users\\user\\AppData\\Local\\Temp\\claude\\0000000000000000\\00000000-0000-4000-8000-000000000001\\scratchpad",
+  "hook_event_name": "SessionStart",
+  "source": "startup",
+  "model": "claude-sonnet-5-5"
+}

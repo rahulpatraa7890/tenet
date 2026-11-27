@@ -66,5 +66,7 @@ public sealed class PurgeStepTests : IAsyncLifetime
 
         public Task<Result<GitHooksLocation>> HooksLocationAsync(CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Purge does not look for hooks.");
+
+        public Task<Result<bool>> HasHeadCommitAsync(CancellationToken cancellationToken) => throw new InvalidOperationException();
     }
 }
