@@ -9,8 +9,8 @@ public sealed record InitMessage(InitOutcome Outcome, string Text)
     public IReadOnlyList<InstalledItem> Created { get; init; } = [];
 
     /// <summary>
-    /// What this part of <c>tenet uninstall</c> removed that <c>.tenet/installed.yml</c> records, so its flag is cleared
-    /// (SPEC.md §7.15); empty when it removed nothing listed there.
+    /// What this part of <c>tenet uninstall</c> removed, or found already gone, that <c>.tenet/installed.yml</c> records,
+    /// so its flag is cleared (SPEC.md §7.15); empty when it removed nothing listed there.
     /// </summary>
     public IReadOnlyList<InstalledItem> Removed { get; init; } = [];
 }

@@ -67,7 +67,8 @@ internal sealed class HookScripts(GuardedFiles files, GuardedDeletions deletions
     /// Removes the line <see cref="Add"/> writes for <paramref name="hookName"/> from the script at
     /// <paramref name="scriptPath"/> (SPEC.md §7.15), giving back the script as it was before init. Another line that
     /// carries Tenet's marker differs from what Tenet writes, so it is reported and kept. The script is deleted only when
-    /// <paramref name="installed"/> lists it as <paramref name="createdItem"/> and nothing but <c>#!/bin/sh</c> is left.
+    /// <paramref name="installed"/> lists it as <paramref name="createdItem"/> and nothing but <c>#!/bin/sh</c> is left; a
+    /// listed script that is already gone is reported as removed, so its flag is cleared.
     /// </summary>
     public IReadOnlyList<InitMessage> Remove(
         string baseFolder, string scriptPath, string displayPath, string hookName, InstalledItem? createdItem, IReadOnlySet<InstalledItem> installed)
@@ -79,9 +80,12 @@ internal sealed class HookScripts(GuardedFiles files, GuardedDeletions deletions
             return [new InitMessage(InitOutcome.Refused, read.Error.Message)];
         }
 
+        // A recorded script that is already gone has its flag cleared too (owner decision 2026-11-26); a link was refused above.
         if (read.Value is not { } script)
         {
-            return [];
+            return createdItem is { } gone && installed.Contains(gone)
+                ? [new InitMessage(InitOutcome.Note, $"{displayPath}, which tenet init created, is already gone.") { Removed = [gone] }]
+                : [];
         }
 
         var kept = MarkedLines.RemoveLine(script, HookCommand.ScriptLine(HookToolName.Git, hookName, stopsOnFailure: hookName == StoppingHook));

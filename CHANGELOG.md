@@ -42,8 +42,8 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   In `.claude/settings.json` the `hooks` object or an event list left empty is removed only when init created it
   (`tenet init` now records that in `.tenet/installed.yml`: `claude_hooks_object`, `claude_session_start_list`,
   `claude_post_model_switch_list`, `claude_post_tool_use_list`, `claude_stop_list`); an empty one you had is kept.
-  When uninstall removes an item `.tenet/installed.yml` records, it clears that flag, so a later uninstall removes
-  only what the latest `tenet init` created.
+  When uninstall removes an item `.tenet/installed.yml` records, or finds it already gone, it clears that flag, so a
+  later uninstall removes only what the latest `tenet init` created.
   Nothing is written or deleted through a link. `.tenet/rules/`, the repo config, the user config, the `.gitignore`
   entries and the CLAUDE.md include line are kept. `--purge` also deletes Tenet's own files only: `.tenet/tenet.db*`
   and `tenet-*.log` in `.tenet/logs/`; such a file that git tracks (or whose state git cannot report) is kept and

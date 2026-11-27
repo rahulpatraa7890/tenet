@@ -52,7 +52,7 @@ internal sealed class InstalledRecord(GuardedFiles files)
     /// other flag, so a later uninstall removes only what the latest init created (SPEC.md §7.15). No record, nothing to clear.
     /// </summary>
     public InitMessage Clear(string repositoryRoot, IReadOnlyCollection<InstalledItem> removed) =>
-        Change(repositoryRoot, removed, value: false, $"Cleared in {Label} the flags of what uninstall removed.");
+        Change(repositoryRoot, removed, value: false, $"Cleared in {Label} the flags of what uninstall removed or found already gone.");
 
     // Sets the flags of `items` to `value` and writes the record in one step (through a temporary file, never through a link).
     private InitMessage Change(string repositoryRoot, IReadOnlyCollection<InstalledItem> items, bool value, string changed)

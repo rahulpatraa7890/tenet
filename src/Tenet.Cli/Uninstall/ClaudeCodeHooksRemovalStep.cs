@@ -9,7 +9,8 @@ namespace Tenet.Cli.Uninstall;
 /// exactly what init writes is removed; another handler that runs a <c>tenet hook</c> command is reported and kept. An
 /// event list or the <c>hooks</c> object left empty is removed only when <c>.tenet/installed.yml</c> says init created it
 /// (T1.17-i), so a file nobody changed since init comes back byte for byte. The file and the <c>.claude</c> folder are
-/// deleted only when <c>.tenet/installed.yml</c> lists them and nothing else is left.
+/// deleted only when <c>.tenet/installed.yml</c> lists them and nothing else is left. A listed item that is already gone
+/// is reported as removed, so its flag is cleared (owner decision 2026-11-26).
 /// </summary>
 internal sealed class ClaudeCodeHooksRemovalStep(GuardedFiles files, GuardedDeletions deletions, IReadOnlyList<ClaudeCodeHookEntry> entries) : IUninstallStep
 {
@@ -26,6 +27,13 @@ internal sealed class ClaudeCodeHooksRemovalStep(GuardedFiles files, GuardedDele
         if (!read.IsSuccess)
         {
             return Task.FromResult<IReadOnlyList<InitMessage>>([new InitMessage(InitOutcome.Refused, read.Error.Message)]);
+        }
+
+        // A recorded item that is already gone has its flag cleared too (owner decision 2026-11-26); a link was refused above.
+        if (read.Value is null
+            && Gone([InstalledItem.ClaudeSettingsFile, InstalledItem.ClaudeHooksObject, .. entries.Select(entry => entry.List)], context.Installed) is { } gone)
+        {
+            messages.Add(new InitMessage(InitOutcome.Note, $"{Label} is already gone, so there is nothing to remove from it.") { Removed = gone });
         }
 
         // Null when there is no file, or when it was refused: the refusal already says why it is kept.
@@ -49,9 +57,33 @@ internal sealed class ClaudeCodeHooksRemovalStep(GuardedFiles files, GuardedDele
                 : removed.Value ? new InitMessage(InitOutcome.Changed, "Deleted the .claude folder, which tenet init created.") { Removed = [InstalledItem.ClaudeFolder] }
                 : new InitMessage(InitOutcome.Note, "Kept the .claude folder: tenet init created it, but other files are in it now."));
         }
+        else if (context.Installed.Contains(InstalledItem.ClaudeFolder) && IsGone(context.RepositoryRoot, folder))
+        {
+            messages.Add(new InitMessage(InitOutcome.Note, "The .claude folder, which tenet init created, is already gone.") { Removed = [InstalledItem.ClaudeFolder] });
+        }
 
         return Task.FromResult<IReadOnlyList<InitMessage>>(messages);
     }
+
+    // Nothing is at the path, not even a dangling link, and no folder on the way is a link.
+    private static bool IsGone(string repositoryRoot, string path) =>
+        GuardedFiles.Refuse(repositoryRoot, path) is null && !Directory.Exists(path) && !File.Exists(path);
+
+    // The items of `candidates` that installed.yml records, or null when it records none of them.
+    private static IReadOnlyList<InstalledItem>? Gone(IEnumerable<InstalledItem> candidates, IReadOnlySet<InstalledItem> installed) =>
+        candidates.Where(installed.Contains).ToList() is { Count: > 0 } recorded ? recorded : null;
+
+    // The recorded hooks object and event lists that the parsed file no longer holds.
+    private IReadOnlyList<InstalledItem>? GoneBlocks(JsonOutlineObject? hooks, IReadOnlySet<InstalledItem> installed) =>
+        hooks is null
+            ? Gone([InstalledItem.ClaudeHooksObject, .. entries.Select(entry => entry.List)], installed)
+            : Gone(entries.Where(entry => hooks.Find(entry.Event) is null).Select(entry => entry.List), installed);
+
+    // "the `hooks` object, the `Stop` list" for the report.
+    private string Describe(IEnumerable<InstalledItem> blocks) =>
+        string.Join(", ", blocks.Select(block => block == InstalledItem.ClaudeHooksObject
+            ? "the `hooks` object"
+            : $"the `{entries.First(entry => entry.List == block).Event}` list"));
 
     // Removes Tenet's entries and returns the text left in the file, or null when it was left as it is because of a problem.
     private string? Remove(string repositoryRoot, string path, string text, IReadOnlySet<InstalledItem> installed, List<InitMessage> messages)
@@ -61,6 +93,11 @@ internal sealed class ClaudeCodeHooksRemovalStep(GuardedFiles files, GuardedDele
         {
             messages.Add(new InitMessage(InitOutcome.Refused, settings.Error.Message));
             return null;
+        }
+
+        if (GoneBlocks(settings.Value.Hooks, installed) is { } gone)
+        {
+            messages.Add(new InitMessage(InitOutcome.Note, $"{Label}: {Describe(gone)} that tenet init created {(gone.Count == 1 ? "is" : "are")} already gone.") { Removed = gone });
         }
 
         messages.AddRange(LooseEntries(settings.Value.Hooks).Select(command => new InitMessage(
