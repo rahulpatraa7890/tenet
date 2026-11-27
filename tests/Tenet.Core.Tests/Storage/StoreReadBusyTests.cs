@@ -48,6 +48,14 @@ public sealed class StoreReadBusyTests : IAsyncLifetime
     public async Task CommitStore_Get_WhileLocked_ReturnsDatabaseBusy() =>
         AssertBusy(await new SqliteCommitStore(shortWait).GetAsync(TestKeys.Sha, Token));
 
+    [Fact]
+    public async Task CommitStore_GetCount_WhileLocked_ReturnsDatabaseBusy() =>
+        AssertBusy(await new SqliteCommitStore(shortWait).GetCountAsync(Token));
+
+    [Fact]
+    public async Task SessionStore_ListWithTranscript_WhileLocked_ReturnsDatabaseBusy() =>
+        AssertBusy(await new SqliteSessionStore(shortWait).ListWithTranscriptAsync(Token));
+
     private static CancellationToken Token => StoreDatabase.Token;
 
     private static void AssertBusy<T>(Result<T> result)

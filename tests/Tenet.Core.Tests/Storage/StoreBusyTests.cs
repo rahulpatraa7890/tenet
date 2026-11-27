@@ -50,6 +50,11 @@ public sealed class StoreBusyTests : IAsyncLifetime
         AssertBusy(await new SqliteSessionStore(shortWait).NoteTranscriptMissingAsync(TestKeys.Session1, Token));
 
     [Fact]
+    public async Task SessionStore_UpdateState_WhileLocked_ReturnsDatabaseBusy() =>
+        AssertBusy(await new SqliteSessionStore(shortWait).UpdateStateAsync(
+            TestKeys.Session1, database.Redact("m"), SessionStatus.Ended, At, Token));
+
+    [Fact]
     public async Task EventStore_Add_WhileLocked_ReturnsDatabaseBusy()
     {
         var added = await new SqliteEventStore(shortWait).AddAsync(

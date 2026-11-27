@@ -372,4 +372,17 @@ public sealed class GitClientTests : IAsyncLifetime
         var ids = await repository.GitOutputAsync(patch.StandardOutputBytes.ToArray(), "patch-id", "--stable");
         return ids.StandardOutput.Split(' ')[0];
     }
+
+    // T1.13 (owner decision 2026-11-26): a repository with no commit has nothing to record; that is not a git failure.
+    [Fact]
+    public async Task HasHeadCommit_IsFalseBeforeTheFirstCommit_AndTrueAfter()
+    {
+        var before = await client.HasHeadCommitAsync(Token);
+        repository.Write("a.txt", "one\n");
+        await repository.CommitAllAsync("first");
+        var after = await client.HasHeadCommitAsync(Token);
+
+        Assert.Equal((true, false), (before.IsSuccess, before.Value));
+        Assert.True(after.Value);
+    }
 }

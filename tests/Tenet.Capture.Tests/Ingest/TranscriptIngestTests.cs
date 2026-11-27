@@ -91,6 +91,29 @@ public sealed class TranscriptIngestTests : IAsyncLifetime
         Assert.Single(await workspace.EventsAsync());
     }
 
+    // SPEC.md §7.9 step 3 (T1.13): the hook resolves the session's model from the main-thread AI lines it ingested.
+    [Fact]
+    public async Task FR13_StoredLines_ReportTheNewestMainThreadModel()
+    {
+        await workspace.WriteTranscriptAsync(Bytes(User("Never use var."), Edit(Path.Combine(workspace.RepoRoot, "a.ts"), "var a;", "let a;", 1)));
+
+        var report = await workspace.CreateIngest().IngestAsync(workspace.RepoRoot, IngestWorkspace.SessionId, Token);
+
+        Assert.Equal(new IngestReport(IngestOutcome.Stored, Model), report.Value);
+    }
+
+    // Lines read in an earlier call do not name the model again: an ingest that stores nothing reports no model.
+    [Fact]
+    public async Task FR13_NothingNew_ReportsNoModel()
+    {
+        await workspace.WriteTranscriptAsync(Bytes(Edit(Path.Combine(workspace.RepoRoot, "a.ts"), "var a;", "let a;")));
+        await workspace.IngestAsync();
+
+        var again = await workspace.CreateIngest().IngestAsync(workspace.RepoRoot, IngestWorkspace.SessionId, Token);
+
+        Assert.Equal(new IngestReport(IngestOutcome.NothingNew, null), again.Value);
+    }
+
     // SPEC.md §7.1 step 3: the transcript may lag behind the conversation; a half-written last line waits.
     [Fact]
     public async Task FR01_LaggingTranscript_HalfWrittenLastLine_WaitsForTheNextCall_WithoutAnError()
@@ -132,7 +155,7 @@ public sealed class TranscriptIngestTests : IAsyncLifetime
         Assert.True(outcome.IsSuccess);
         Assert.Equal(
             [IngestOutcome.TranscriptMissing, IngestOutcome.TranscriptMissing, IngestOutcome.TranscriptMissing],
-            new[] { outcome.Value, again.Value, third.Value });
+            new[] { outcome.Value, again.Value, third.Value.Outcome });
         var warning = Assert.Single(workspace.Log.Warnings);
         Assert.Contains(IngestWorkspace.SessionId, warning, StringComparison.Ordinal);
         Assert.Empty(await workspace.EventsAsync());
@@ -360,7 +383,7 @@ public sealed class TranscriptIngestTests : IAsyncLifetime
 
         var outcome = await empty.CreateIngest().IngestAsync(empty.RepoRoot, IngestWorkspace.SessionId, Token);
 
-        Assert.Equal(IngestOutcome.SessionNotStored, outcome.Value);
+        Assert.Equal(IngestOutcome.SessionNotStored, outcome.Value.Outcome);
     }
 
     // Reviewer note carried to T1.8: two hooks of one session running at once never store a line twice.
@@ -375,7 +398,7 @@ public sealed class TranscriptIngestTests : IAsyncLifetime
             Task.Run(() => workspace.CreateIngest().IngestAsync(workspace.RepoRoot, IngestWorkspace.SessionId, Token), Token));
 
         Assert.All(outcomes, outcome => Assert.True(outcome.IsSuccess));
-        Assert.Contains(IngestOutcome.Stored, outcomes.Select(outcome => outcome.Value));
+        Assert.Contains(IngestOutcome.Stored, outcomes.Select(outcome => outcome.Value.Outcome));
         Assert.Equal(7, (await workspace.EventsAsync()).Count);
         Assert.Equal(2, (await workspace.AiEditsAsync()).Count);
         Assert.Equal(bytes.Length, await workspace.ReadOffsetAsync());
@@ -387,7 +410,7 @@ public sealed class TranscriptIngestTests : IAsyncLifetime
     {
         await workspace.WriteTranscriptAsync(Bytes(User("Never use var.")));
         var shortWait = new SqliteConnectionFactory(Path.Combine(workspace.RepoRoot, ".tenet", "tenet.db"), TimeSpan.FromMilliseconds(250));
-        Result<IngestOutcome> outcome;
+        Result<IngestReport> outcome;
         await using (var holder = await workspace.Connections.OpenAsync(Token))
         await using (holder.BeginTransaction(deferred: false))
         {

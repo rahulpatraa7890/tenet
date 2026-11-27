@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Tenet.Cli.Doctor;
+using Tenet.Cli.Tests.Capture;
 using Tenet.Cli.Tests.Init;
 using Tenet.Core.Storage;
 using Tenet.Core.Time;
@@ -649,11 +650,13 @@ public sealed class DoctorTests : IAsyncLifetime
         Assert.Equal(before, Snapshot());
     }
 
-    // Committed as `.TENET/Tenet.DB`, which a case-insensitive file system checks out as .tenet/tenet.db.
+    // Committed as `.TENET/Tenet.DB`, which a case-insensitive file system checks out as .tenet/tenet.db. Only a database
+    // file on disk is asked about (SPEC.md §5.7, owner decision 2026-11-27), so the local file is there.
     [Fact]
     public async Task FR20_DatabaseTrackedInAnotherCase_Fails()
     {
         await InitAsync();
+        await MigrateDatabaseAsync();
         Directory.CreateDirectory(repository.Outside);
         var blob = Path.Combine(repository.Outside, "planted");
         File.WriteAllText(blob, "planted");
@@ -663,7 +666,71 @@ public sealed class DoctorTests : IAsyncLifetime
         var run = await DoctorRun.RunAsync(repository);
 
         Assert.Equal("fail", run.Check("database").Status);
-        Assert.Contains("git tracks .tenet/tenet.db", run.Check("database").Text, StringComparison.Ordinal);
+        Assert.Contains(".TENET/Tenet.DB is tracked by git", run.Check("database").Text, StringComparison.Ordinal);
+    }
+
+    // SPEC.md §5.7 (owner decision 2026-11-26, T1.13 security review): git lists no file inside a submodule, so a gitlink
+    // at .tenet refuses the database, although nothing shows on disk.
+    [Fact]
+    public async Task FR20_GitlinkAtDotTenet_Fails()
+    {
+        // Committed before init installs the pre-commit hook, which needs a `tenet` on PATH.
+        await repository.GitAsync(
+            "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--quiet", "--allow-empty", "-m", "a commit for the gitlink to name");
+        var head = (await repository.GitAsync("rev-parse", "HEAD")).Trim();
+        await InitAsync();
+        await repository.GitAsync("update-index", "--add", "--cacheinfo", $"160000,{head},.tenet");
+
+        var run = await DoctorRun.RunAsync(repository);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Equal("fail", run.Check("database").Status);
+        Assert.Contains("submodule or nested repository", run.Check("database").Text, StringComparison.Ordinal);
+    }
+
+    // A nested repository at .tenet (a .git folder) or a submodule's checkout (a .git file): its files may come from
+    // someone else's commit, so the database is refused and not one byte changes.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FR20_NestedRepositoryAtDotTenet_Fails_AndNotOneByteChanges(bool gitFolder)
+    {
+        await InitAsync();
+        await MigrateDatabaseAsync();
+        if (gitFolder)
+        {
+            Directory.CreateDirectory(repository.PathOf(Path.Combine(".tenet", ".git")));
+        }
+        else
+        {
+            repository.Write(".tenet/.git", "gitdir: ../elsewhere\n");
+        }
+
+        var before = Snapshot();
+
+        var run = await DoctorRun.RunAsync(repository);
+
+        Assert.Equal(before, Snapshot());
+        Assert.Equal("fail", run.Check("database").Status);
+        Assert.Contains("submodule or nested repository", run.Check("database").Text, StringComparison.Ordinal);
+    }
+
+    // SPEC.md §5.7 (T1.13 re-review): a database committed as TENET~1/tenet.db is written by git into .tenet/tenet.db
+    // through the 8.3 short name, and the index lists no .tenet/tenet.db; doctor refuses it all the same. Skipped where
+    // the test volume gives no 8.3 short names.
+    [Fact]
+    public async Task FR20_DatabaseCommittedThroughTheShortNameOfDotTenet_Fails()
+    {
+        Assert.SkipUnless(ShortNameProbe.VolumeGivesShortNames(Path.GetTempPath()), "This volume gives no 8.3 short names (or this is not Windows).");
+        using var victim = CaptureRepository.CloneOfAShortNameDatabase();
+        Assert.True(File.Exists(victim.DatabasePath), "git must write the database through the short name");
+        var planted = File.ReadAllBytes(victim.DatabasePath);
+
+        var run = await DoctorRun.RunAsync(repository, victim.Root);
+
+        Assert.Equal("fail", run.Check("database").Status);
+        Assert.Contains("TENET~1/tenet.db is tracked by git", run.Check("database").Text, StringComparison.Ordinal);
+        Assert.Equal(planted, File.ReadAllBytes(victim.DatabasePath));
     }
 
     [Fact]

@@ -5,47 +5,43 @@ using Tenet.Core.Results;
 namespace Tenet.Core.Git;
 
 /// <summary>
-/// <see cref="IGitClient"/> over the git CLI (R-PAT-2, Adapter). Each operation first lists the repository's filter
-/// drivers and object format with a hardened <c>git config</c>, then runs its commands with every flag of SPEC.md
-/// §7.13. The runner it is given carries the time limit (R-PERF-4); the repository root comes
-/// from Tenet, never from repository content.
+/// <see cref="IGitClient"/> over the git CLI (R-PAT-2, Adapter). Every command runs through <see cref="HardenedGit"/>:
+/// each operation first lists the repository's filter drivers and object format with a hardened <c>git config</c>, then
+/// runs its commands with every flag of SPEC.md §7.13. The runner it is given carries the time limit (R-PERF-4); the
+/// repository root comes from Tenet, never from repository content. Questions about the index are <see cref="GitIndex"/>.
 /// </summary>
 public sealed class GitClient : IGitClient
 {
     // %x00 before each record: an empty field marks where the next commit starts, since a file name is never empty.
     private const string LogFormat = "--format=%x00%H%x00%cI%x00%an%x00%B";
-    private const int MaxErrorLength = 300;
 
-    // git config exits with 1 when no key matches: the repository simply names no filter driver.
+    // git config exits with 1 when no key matches.
     private const int ConfigNoMatchExitCode = 1;
 
-    private readonly IProcessRunner runner;
-    private readonly string repositoryRoot;
+    // git rev-parse --verify --quiet exits 1 when the revision names nothing.
+    private const int VerifyNoMatchExitCode = 1;
+
+    private readonly HardenedGit git;
 
     /// <summary>
-    /// Runs git in <paramref name="repositoryRoot"/> through <paramref name="runner"/>.
+    /// Runs git in <paramref name="repositoryRoot"/> through <paramref name="runner"/>. Every call sets
+    /// <c>core.attributesFile=/dev/null</c>, so the user's global attributes name no filter (SPEC.md §7.13).
     /// </summary>
-    public GitClient(IProcessRunner runner, string repositoryRoot)
-    {
-        ArgumentNullException.ThrowIfNull(runner);
-        ArgumentException.ThrowIfNullOrWhiteSpace(repositoryRoot);
-        this.runner = runner;
-        this.repositoryRoot = Path.GetFullPath(repositoryRoot);
-    }
+    public GitClient(IProcessRunner runner, string repositoryRoot) => git = new HardenedGit(runner, repositoryRoot);
 
     /// <inheritdoc />
     public async Task<Result<IReadOnlyList<Commit>>> LogAsync(string revision, int maxCount, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(revision);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxCount, 1);
-        var safety = await SafetyAsync(cancellationToken).ConfigureAwait(false);
+        var safety = await git.SafetyAsync(cancellationToken).ConfigureAwait(false);
         if (!safety.IsSuccess)
         {
             return Result<IReadOnlyList<Commit>>.Failure(safety.Error);
         }
 
         string[] range = [$"--max-count={maxCount}", "--end-of-options", revision, "--"];
-        var metadata = await RunAsync(
+        var metadata = await git.RunAsync(
             GitCommandLine.History(safety.Value, "log", ["-z", "--name-only", LogFormat, .. range]),
             cancellationToken).ConfigureAwait(false);
         if (!metadata.IsSuccess)
@@ -55,7 +51,7 @@ public sealed class GitClient : IGitClient
 
         // git patch-id reads "commit <sha>" headers followed by each commit's patch; the medium format has them.
         // Three lines of context, whatever diff.context says, and git's raw bytes: patch ids must be git's own.
-        var patches = await RunAsync(
+        var patches = await git.RunAsync(
             GitCommandLine.History(safety.Value, "log", ["-p", "-U3", "--format=medium", "--no-decorate", .. range]),
             cancellationToken).ConfigureAwait(false);
         if (!patches.IsSuccess)
@@ -63,7 +59,7 @@ public sealed class GitClient : IGitClient
             return Result<IReadOnlyList<Commit>>.Failure(patches.Error);
         }
 
-        var patchIds = await RunAsync(
+        var patchIds = await git.RunAsync(
             GitCommandLine.Plain(safety.Value, "patch-id", ["--stable"], patches.Value.StandardOutputBytes),
             cancellationToken).ConfigureAwait(false);
         if (!patchIds.IsSuccess)
@@ -82,13 +78,13 @@ public sealed class GitClient : IGitClient
     {
         ArgumentException.ThrowIfNullOrEmpty(revision);
         ArgumentException.ThrowIfNullOrEmpty(path);
-        var safety = await SafetyAsync(cancellationToken).ConfigureAwait(false);
+        var safety = await git.SafetyAsync(cancellationToken).ConfigureAwait(false);
         if (!safety.IsSuccess)
         {
             return Result<string>.Failure(safety.Error);
         }
 
-        var show = await RunAsync(
+        var show = await git.RunAsync(
             GitCommandLine.History(safety.Value, "show", ["--end-of-options", $"{revision}:{path}", "--"]),
             cancellationToken).ConfigureAwait(false);
         return show.IsSuccess ? Result<string>.Success(show.Value.StandardOutput) : Result<string>.Failure(show.Error);
@@ -106,7 +102,7 @@ public sealed class GitClient : IGitClient
     /// <inheritdoc />
     public async Task<Result<GitHooksLocation>> HooksLocationAsync(CancellationToken cancellationToken)
     {
-        var safety = await SafetyAsync(cancellationToken).ConfigureAwait(false);
+        var safety = await git.SafetyAsync(cancellationToken).ConfigureAwait(false);
         if (!safety.IsSuccess)
         {
             return Result<GitHooksLocation>.Failure(safety.Error);
@@ -114,7 +110,7 @@ public sealed class GitClient : IGitClient
 
         // Exit 1: the key is not set, so git uses the hooks folder of the git directory.
         var configQuery = GitCommandLine.Plain(safety.Value, "config", ["--get", "core.hooksPath"]);
-        var configured = await runner.RunAsync(configQuery.Request, cancellationToken).ConfigureAwait(false);
+        var configured = await git.RunAnyExitAsync(configQuery, cancellationToken).ConfigureAwait(false);
         if (!configured.IsSuccess)
         {
             return Result<GitHooksLocation>.Failure(configured.Error);
@@ -122,11 +118,11 @@ public sealed class GitClient : IGitClient
 
         if (configured.Value.ExitCode is not (0 or ConfigNoMatchExitCode))
         {
-            return Result<GitHooksLocation>.Failure(Failed(configQuery, configured.Value));
+            return Result<GitHooksLocation>.Failure(HardenedGit.Failed(configQuery, configured.Value));
         }
 
         // --git-path resolves core.hooksPath (also one set outside the repository) and linked worktrees the way git does.
-        var directory = await RunAsync(
+        var directory = await git.RunAsync(
             GitCommandLine.Plain(safety.Value, "rev-parse", ["--git-path", "hooks"]), cancellationToken).ConfigureAwait(false);
         if (!directory.IsSuccess)
         {
@@ -142,35 +138,39 @@ public sealed class GitClient : IGitClient
 
         return Result<GitHooksLocation>.Success(new GitHooksLocation(
             configuredPath?.Length > 0 ? configuredPath : null,
-            Path.GetFullPath(Path.Combine(repositoryRoot, hooksDirectory))));
+            Path.GetFullPath(Path.Combine(git.RepositoryRoot, hooksDirectory))));
     }
 
     /// <inheritdoc />
-    public async Task<Result<IReadOnlyList<string>>> TrackedFilesAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken)
+    public async Task<Result<bool>> HasHeadCommitAsync(CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(paths);
-        var safety = await SafetyAsync(cancellationToken).ConfigureAwait(false);
+        var safety = await git.SafetyAsync(cancellationToken).ConfigureAwait(false);
         if (!safety.IsSuccess)
         {
-            return Result<IReadOnlyList<string>>.Failure(safety.Error);
+            return Result<bool>.Failure(safety.Error);
         }
 
-        // literal: no character of a path is read as a pattern. icase on every OS: pathspecs are case-sensitive even with
-        // core.ignorecase, and `.TENET/Tenet.DB` is checked out as .tenet/tenet.db on a case-insensitive file system;
-        // refusing too much on Linux is the safe direction. -z so names come back unquoted.
-        var listed = await RunAsync(
-            GitCommandLine.Plain(safety.Value, "ls-files", ["-z", "--", .. paths.Select(path => ":(literal,icase)" + path)]),
-            cancellationToken).ConfigureAwait(false);
-        return listed.IsSuccess
-            ? Result<IReadOnlyList<string>>.Success(listed.Value.StandardOutput.Split('\0', StringSplitOptions.RemoveEmptyEntries))
-            : Result<IReadOnlyList<string>>.Failure(listed.Error);
+        // --quiet: a HEAD that names no commit exits 1 with no message; any other exit code is a failure.
+        var query = GitCommandLine.Plain(safety.Value, "rev-parse", ["--verify", "--quiet", "--end-of-options", "HEAD^{commit}"]);
+        var run = await git.RunAnyExitAsync(query, cancellationToken).ConfigureAwait(false);
+        if (!run.IsSuccess)
+        {
+            return Result<bool>.Failure(run.Error);
+        }
+
+        return run.Value.ExitCode switch
+        {
+            0 => Result<bool>.Success(true),
+            VerifyNoMatchExitCode => Result<bool>.Success(false),
+            _ => Result<bool>.Failure(HardenedGit.Failed(query, run.Value)),
+        };
     }
 
     /// <inheritdoc />
     public async Task<Result<Version>> VersionAsync(CancellationToken cancellationToken)
     {
-        var query = GitCommandLine.VersionQuery(repositoryRoot);
-        var run = await runner.RunAsync(query.Request, cancellationToken).ConfigureAwait(false);
+        var query = GitCommandLine.VersionQuery(git.RepositoryRoot);
+        var run = await git.RunAnyExitAsync(query, cancellationToken).ConfigureAwait(false);
         if (!run.IsSuccess)
         {
             return Result<Version>.Failure(run.Error);
@@ -181,7 +181,7 @@ public sealed class GitClient : IGitClient
         {
             return Result<Version>.Failure(run.Value.StandardError.Contains("--no-lazy-fetch", StringComparison.Ordinal)
                 ? new Error(ErrorCode.GitTooOld, $"git does not know --no-lazy-fetch, so it is older than {GitVersion.Minimum}.")
-                : Failed(query, run.Value));
+                : HardenedGit.Failed(query, run.Value));
         }
 
         return GitVersion.Parse(run.Value.StandardOutput) is { } version
@@ -199,54 +199,16 @@ public sealed class GitClient : IGitClient
 
     private async Task<Result<IReadOnlyList<DiffHunk>>> DiffHunksAsync(string[] what, CancellationToken cancellationToken)
     {
-        var safety = await SafetyAsync(cancellationToken).ConfigureAwait(false);
+        var safety = await git.SafetyAsync(cancellationToken).ConfigureAwait(false);
         if (!safety.IsSuccess)
         {
             return Result<IReadOnlyList<DiffHunk>>.Failure(safety.Error);
         }
 
-        var diff = await RunAsync(
+        var diff = await git.RunAsync(
             GitCommandLine.Diff(safety.Value, ["--unified=0", .. what]), cancellationToken).ConfigureAwait(false);
         return diff.IsSuccess
             ? Result<IReadOnlyList<DiffHunk>>.Success(UnifiedDiffParser.Parse(diff.Value.StandardOutput))
             : Result<IReadOnlyList<DiffHunk>>.Failure(diff.Error);
-    }
-
-    // Listed again for every operation, so a filter driver added since the last call is still blanked.
-    private async Task<Result<GitSafety>> SafetyAsync(CancellationToken cancellationToken)
-    {
-        var query = GitCommandLine.SafetyQuery(repositoryRoot);
-        var run = await runner.RunAsync(query.Request, cancellationToken).ConfigureAwait(false);
-        if (!run.IsSuccess)
-        {
-            return Result<GitSafety>.Failure(run.Error);
-        }
-
-        return run.Value.ExitCode is 0 or ConfigNoMatchExitCode
-            ? GitSafetyParser.Parse(run.Value.ExitCode == 0 ? run.Value.StandardOutputBytes : [], repositoryRoot)
-            : Result<GitSafety>.Failure(Failed(query, run.Value));
-    }
-
-    private async Task<Result<ProcessOutput>> RunAsync(GitInvocation invocation, CancellationToken cancellationToken)
-    {
-        var run = await runner.RunAsync(invocation.Request, cancellationToken).ConfigureAwait(false);
-        if (!run.IsSuccess)
-        {
-            return run;
-        }
-
-        return run.Value.ExitCode == 0 ? run : Result<ProcessOutput>.Failure(Failed(invocation, run.Value));
-    }
-
-    private static Error Failed(GitInvocation invocation, ProcessOutput output) =>
-        new(ErrorCode.GitFailed,
-            $"git {invocation.Subcommand} failed with exit code {output.ExitCode}: {FirstLine(output.StandardError)}");
-
-    private static string FirstLine(string text)
-    {
-        var line = text.AsSpan().TrimStart();
-        var end = line.IndexOfAny('\r', '\n');
-        line = end < 0 ? line : line[..end];
-        return line.Length <= MaxErrorLength ? line.ToString() : line[..MaxErrorLength].ToString();
     }
 }

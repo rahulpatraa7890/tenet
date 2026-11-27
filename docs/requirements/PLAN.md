@@ -55,11 +55,13 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [x] **T1.10** Commit capture with `patch_id` de-duplication.
 - [x] **T1.11** `IHookAdapter` contract tests + `ClaudeCodeHookAdapter` + `GitHookAdapter`; slim composition root; top-level fail-open handler; Tenet's own 2 s budget.
 - [x] **T1.12** `IModelResolver` per SPEC.md §7.9 (model-switch, session-start, transcript, unknown).
-- [ ] **T1.13** Verbs: `tenet hook claude-code session-start|model-switch|post-tool-use|stop` (capture only), `tenet hook git post-commit`, `tenet sync`. Capture one real `PostModelSwitch` payload from an interactive `/model` switch and confirm SPEC.md §3.1 (deferred from T0.8).
+- [x] **T1.13** Verbs: `tenet hook claude-code session-start|model-switch|post-tool-use|stop` (capture only), `tenet hook git post-commit`, `tenet sync`. Capture one real `PostModelSwitch` payload from an interactive `/model` switch and confirm SPEC.md §3.1 (deferred from T0.8).
 - [x] **T1.14** Logging to `.tenet/logs/` (rolling file); no secrets in logs (test).
 - [x] **T1.15** `tenet init` per SPEC.md §7.11: husky, lefthook, pre-commit framework, `core.hooksPath` and existing-script cases; every hook entry has a timeout; LF hook scripts; trust notice (FR-16).
 - [ ] **T1.16** `IDiagnostic` set and `tenet doctor` per SPEC.md §7.14 (checks for parts not built yet are added in their own phases) (FR-20).
 - [ ] **T1.17** `tenet uninstall` per SPEC.md §7.15. *Done when:* hook configs and git hooks are byte-for-byte as before `init` (FR-20).
+- [ ] **T1.18** Static rule checks (R-ARCH-9, R-CODE-11; owner, 2026-11-27): add Microsoft.CodeAnalysis.BannedApiAnalyzers (version in `Directory.Packages.props`, entry in `THIRD-PARTY-NOTICES`), `BannedSymbols.txt`, and in `.editorconfig` the per-file exemptions and the CA1304, CA1305, CA1309, CA1310 and CA1311 error settings; bring the existing code in line; add `BannedSymbols.txt` and `.editorconfig` to `CODEOWNERS`. Owner review (R-REV-4). *Done when:* the build is clean; a hand-made use of each banned API outside its exempted class fails the build; a culture-sensitive call fails the build; the proven rows are in the enforcement index (R-ENF-2).
+- [ ] **T1.19** Size limits and whole-file writes (R-SEC-16, R-SEC-17; owner, 2026-11-27): list every read of data Tenet does not own and every file write in the code so far; where SPEC.md names no limit or no write method for one, stop and ask the owner (S-11) before coding; bring the code in line; add a Release-build test that redacting 400 KB of each hostile redaction input fits the 2 s hook budget (SPEC.md §8, owner decision 2026-11-27). Owner review (R-REV-4). *Done when:* each read has a test with input just over its limit; each write has a test that a failure before the move leaves the old file byte for byte; both lists are in the task report.
 
 **Gate 1:** acceptance rows FR-1, FR-2, FR-3, FR-15, FR-16, FR-20 pass, and the config and git parts of FR-19; AOT publish is warning-free; a real Claude Code session on this repo is captured end to end with no visible delay; the session's model is recorded.
 
@@ -75,7 +77,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [ ] **T2.6** Call C1 and `ChatCorrectionDetector` per SPEC.md §7.3, with the C1 pre-filter of §9.1 (FR-5).
 - [ ] **T2.7** Call C2 and `IClusterer`; cluster lifecycle transitions; independent size per SPEC.md §7.4 (FR-6).
 - [ ] **T2.8** `tenet learn` (find + cluster only) and `--detach`, ending with the cost line of SPEC.md §9.1; Stop and post-commit hooks start it when `learning.auto` is on.
-- [ ] **T2.9** `IHistoryImporter` and `tenet sync --history` per SPEC.md §7.18: the existing Claude Code transcripts of the repository (fixture home folder in tests) and the commits of the last `learning.history_days` days; a second run stores nothing new. Adds `IClaudeHome` (fixture folder in tests), the repo config key `learning.history_days`; history edits are stored with `ai_edits.source = history` (FR-23).
+- [ ] **T2.9** `IHistoryImporter` and `tenet sync --history` per SPEC.md §7.18: the existing Claude Code transcripts of the repository (fixture home folder in tests) and the commits of the last `learning.history_days` days; a second run stores nothing new. Uses `IClaudeHome` (added in T1.13; fixture folder in tests), the repo config key `learning.history_days`; history edits are stored with `ai_edits.source = history` (FR-23).
 
 **Gate 2:** acceptance rows FR-4, FR-5, FR-6 pass, and the history-import part of FR-23. **Dogfood starts here:** install the build on the two test projects and leave it running.
 

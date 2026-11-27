@@ -52,7 +52,8 @@ public sealed class SqliteConnectionFactory : ISqliteConnectionFactory
             Mode = SqliteOpenMode.ReadOnly,
         }.ToString();
 
-        // trusted_schema=OFF: a trigger or view in a planted database cannot call functions (SPEC.md §5.7).
+        // trusted_schema=OFF (SPEC.md §5.7, owner decision 2026-11-26): a trigger or view in a database a repository
+        // planted cannot call functions that are not marked innocuous.
         connectionPragmas = string.Create(
             CultureInfo.InvariantCulture,
             $"PRAGMA busy_timeout={(long)busyTimeout.TotalMilliseconds}; PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF;");

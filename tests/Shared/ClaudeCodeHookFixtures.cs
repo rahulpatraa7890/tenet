@@ -13,14 +13,22 @@ internal static class ClaudeCodeHookFixtures
     /// <summary>The <c>cwd</c> recorded in every fixture.</summary>
     public const string RecordedCwd = @"C:\Users\<USER>\AppData\Local\Temp\claude\<HASH>\<UUID>\scratchpad\cc-capture\proj";
 
+    /// <summary>The <c>cwd</c> recorded in the model-switch capture (owner, 2026-11-26, T1.13).</summary>
+    public const string RecordedModelSwitchCwd = @"C:\Users\user\AppData\Local\Temp\cc-modelswitch\proj";
+
     /// <summary>The <c>cwd</c> a test reads from a fixture on this system.</summary>
     public static string Cwd => OperatingSystem.IsWindows() ? RecordedCwd : "/work/cc-capture/proj";
 
-    /// <summary>The bytes of the fixture <paramref name="name"/>, with <see cref="Cwd"/> as its <c>cwd</c>.</summary>
+    /// <summary>The <c>cwd</c> a test reads from a model-switch-capture fixture on this system.</summary>
+    public static string ModelSwitchCwd => OperatingSystem.IsWindows() ? RecordedModelSwitchCwd : "/work/cc-modelswitch/proj";
+
+    /// <summary>The bytes of the fixture <paramref name="name"/>, with <see cref="Cwd"/> or <see cref="ModelSwitchCwd"/> as its <c>cwd</c>.</summary>
     public static byte[] Read(string name)
     {
         var text = File.ReadAllText(Path.Combine(RepositoryRoot.Find(), "tests", "fixtures", "claude-code-hooks", name));
-        return Encoding.UTF8.GetBytes(text.Replace(JsonString(RecordedCwd), JsonString(Cwd), StringComparison.Ordinal));
+        return Encoding.UTF8.GetBytes(text
+            .Replace(JsonString(RecordedCwd), JsonString(Cwd), StringComparison.Ordinal)
+            .Replace(JsonString(RecordedModelSwitchCwd), JsonString(ModelSwitchCwd), StringComparison.Ordinal));
     }
 
     /// <summary><paramref name="value"/> as a JSON string literal, quotes included.</summary>

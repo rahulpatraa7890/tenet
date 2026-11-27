@@ -1,6 +1,6 @@
 using Tenet.Cli.Init;
 using Tenet.Core.Doctor;
-using Tenet.Core.Git;
+using Tenet.Core.Repository;
 using Tenet.Core.Results;
 using Tenet.Core.Storage;
 
@@ -9,19 +9,20 @@ namespace Tenet.Cli.Doctor;
 /// <summary>
 /// The database <c>.tenet/tenet.db</c> opens, its schema is current and WAL mode is on (SPEC.md §5.7, §7.14), and doctor
 /// changes no byte of it. A repository can plant its own database (§5.7), so, before anything is opened: a
-/// <c>.tenet</c> folder or a database file (<c>tenet.db</c>, <c>-wal</c>, <c>-shm</c>, <c>-journal</c>) that is a link,
-/// or one git tracks, fails; and when a <c>-wal</c>, <c>-shm</c> or <c>-journal</c> file exists the database is in use
-/// or was not closed cleanly, so it is not opened at all (opening it could checkpoint a WAL or roll back a journal).
-/// Otherwise it is read immutable (<see cref="DatabaseInspector"/>). No database yet is fine.
+/// <c>.tenet</c> folder or a database file (<c>tenet.db</c>, <c>-wal</c>, <c>-shm</c>, <c>-journal</c>) that is a link
+/// fails, and so does everything <see cref="CommittedFileGuard"/> refuses (a file git tracks under any spelling, a
+/// submodule or nested repository at <c>.tenet</c>, a short name that cannot be read); and when a <c>-wal</c>,
+/// <c>-shm</c> or <c>-journal</c> file exists the database is in use or was not closed cleanly, so it is not opened at
+/// all (opening it could checkpoint a WAL or roll back a journal). Otherwise it is read immutable
+/// (<see cref="DatabaseInspector"/>). No database yet is fine.
 /// </summary>
 /// <param name="repositoryRoot">The repository's top folder.</param>
-/// <param name="git">The hardened git client, to ask which database files git tracks.</param>
+/// <param name="guard">The git-tracked check of SPEC.md §5.7 shared with session-start, post-commit and sync.</param>
 /// <param name="inspector">Reads the database at <c>.tenet/tenet.db</c> of that repository.</param>
 /// <param name="latestVersion">The newest schema version this Tenet knows (its number of migrations).</param>
-internal sealed class DatabaseDiagnostic(string repositoryRoot, IGitClient git, DatabaseInspector inspector, int latestVersion) : IDiagnostic
+internal sealed class DatabaseDiagnostic(string repositoryRoot, CommittedFileGuard guard, DatabaseInspector inspector, int latestVersion) : IDiagnostic
 {
     private const string Label = ".tenet/tenet.db";
-    private static readonly string[] Companions = ["-wal", "-shm", "-journal"];
 
     /// <inheritdoc />
     public string Name => "database";
@@ -29,9 +30,9 @@ internal sealed class DatabaseDiagnostic(string repositoryRoot, IGitClient git, 
     /// <inheritdoc />
     public async Task<DiagnosticResult> RunAsync(CancellationToken cancellationToken)
     {
-        string[] files = [Label, .. Companions.Select(suffix => Label + suffix)];
-        var folder = new DirectoryInfo(Path.Combine(repositoryRoot, ".tenet"));
-        var entries = files.Select(file => new FileInfo(Path.Combine(repositoryRoot, file))).ToList();
+        // The database first, then its -wal, -shm and -journal files.
+        var folder = new DirectoryInfo(Path.Combine(repositoryRoot, TenetFolder.Name));
+        var entries = TenetFolder.DatabaseFiles.Select(file => new FileInfo(Path.Combine(repositoryRoot, file))).ToList();
         try
         {
             if (GuardedFiles.IsLink(folder) || entries.Any(GuardedFiles.IsLink))
@@ -47,18 +48,16 @@ internal sealed class DatabaseDiagnostic(string repositoryRoot, IGitClient git, 
             return DiagnosticResult.Fail($"{Label} cannot be checked: {exception.Message}", "Check the folder's permissions.");
         }
 
-        var tracked = await git.TrackedFilesAsync(files, cancellationToken).ConfigureAwait(false);
-        if (!tracked.IsSuccess)
+        var committed = await guard.CheckAsync(TenetFolder.DatabaseFiles, cancellationToken).ConfigureAwait(false);
+        if (!committed.IsSuccess)
         {
-            return DiagnosticResult.Fail($"git could not say whether it tracks {Label}: {tracked.Error.Message}", "Check that git works in this repository.");
-        }
-
-        if (tracked.Value.Count > 0)
-        {
-            return DiagnosticResult.Fail(
-                $"git tracks {string.Join(", ", files.Where(file => tracked.Value.Contains(file, StringComparer.OrdinalIgnoreCase)))} "
-                + "(in some letter case): a repository must not ship Tenet's database, so Tenet does not open it.",
-                $"Remove it from git with `git rm --cached` and the name `git ls-files` shows; `tenet init` adds {Label}* to .gitignore.");
+            return committed.Error.Code == ErrorCode.ConfigInvalid
+                ? DiagnosticResult.Fail(
+                    committed.Error.Message,
+                    $"A repository must not ship Tenet's database; `tenet init` adds {Label}* to .gitignore.")
+                : DiagnosticResult.Fail(
+                    $"git could not say whether it tracks {Label}: {committed.Error.Message}",
+                    "Check that git works in this repository.");
         }
 
         // A -wal or -journal created between this check and the open below does no harm: the immutable connection never

@@ -1,0 +1,262 @@
+using Tenet.Core.Processes;
+using Tenet.Core.Repository;
+using Tenet.Core.Results;
+using Tenet.Core.Tests.Git;
+
+namespace Tenet.Core.Tests.Repository;
+
+// SPEC.md §5.7 (owner decisions 2026-11-26): a repository is untrusted, so it could commit Tenet's own files, such as
+// .tenet/tenet.db. A file in .tenet/ is refused when git tracks it, and every file is refused when .tenet is a submodule
+// or nested repository, because git does not list the files inside one (T1.13 security review). Hostile fixtures with
+// real git (R-TEST-11).
+[Trait("Category", "Integration")]
+public sealed class CommittedFileGuardTests : IAsyncLifetime
+{
+    private static readonly IReadOnlyList<string> Database = TenetFolder.DatabaseFiles;
+    private static readonly IShortNames NoShortNames = new FakeShortNames([]);
+
+    private TempGitRepository repository = null!;
+    private RecordingProcessRunner git = null!;
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    public async ValueTask InitializeAsync()
+    {
+        repository = await TempGitRepository.CreateAsync();
+        repository.Write(".tenet/config.yml", "version: 1\n");
+        await repository.CommitAllAsync("set up Tenet");
+        var real = new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(60));
+        git = new RecordingProcessRunner(request => real.RunAsync(request, Token).GetAwaiter().GetResult());
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        repository.Dispose();
+        return ValueTask.CompletedTask;
+    }
+
+    [Fact]
+    public async Task RSec9_AnUntrackedDatabase_InAPlainTenetFolder_IsAccepted()
+    {
+        repository.Write(".tenet/tenet.db", "x");
+
+        var checkedFiles = await CheckAsync();
+
+        Assert.True(checkedFiles.IsSuccess, checkedFiles.IsSuccess ? null : checkedFiles.Error.Message);
+    }
+
+    // SPEC.md §5.7 (owner decision 2026-11-26): a short name that cannot be read for an existing .tenet or database file
+    // is not "no short name"; the database is refused and git is not asked.
+    [Theory]
+    [InlineData(".tenet")]
+    [InlineData(".tenet/tenet.db")]
+    public async Task RSec9_AShortNameThatCannotBeRead_FailsClosed(string unreadable)
+    {
+        repository.Write(".tenet/tenet.db", "x");
+        var failing = new FailingShortNames(Path.GetFullPath(Path.Combine(repository.Root, unreadable)));
+
+        var checkedFiles = await CheckAsync(failing);
+
+        Assert.Equal(ErrorCode.ConfigInvalid, checkedFiles.Error.Code);
+        Assert.Contains("no short name for", checkedFiles.Error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(git.Requests, request => request.Arguments.Contains("ls-files"));
+    }
+
+    [Fact]
+    public async Task RSec9_ATrackedDatabaseFile_IsRefused_NamingIt()
+    {
+        repository.Write(".tenet/tenet.db-wal", "x");
+        await repository.CommitAllAsync("plant a journal");
+
+        var checkedFiles = await CheckAsync();
+
+        Assert.Equal(ErrorCode.ConfigInvalid, checkedFiles.Error.Code);
+        Assert.Contains(".tenet/tenet.db-wal is tracked by git", checkedFiles.Error.Message, StringComparison.Ordinal);
+    }
+
+    // A real submodule at .tenet whose own commit holds a tenet.db: the outer repository's index lists no such file.
+    [Fact]
+    public async Task RSec9_ASubmoduleAtDotTenet_WithACommittedDatabase_IsRefused()
+    {
+        using var planted = await TempGitRepository.CreateAsync();
+        planted.Write("config.yml", "version: 1\n");
+        planted.Write("tenet.db", "planted");
+        await planted.CommitAllAsync("planted database");
+        using var victim = await TempGitRepository.CreateAsync();
+        victim.Write("README.md", "# demo\n");
+        await victim.CommitAllAsync("first");
+        await victim.GitAsync("-c", "protocol.file.allow=always", "submodule", "add", "--quiet", planted.Root.Replace('\\', '/'), ".tenet");
+        await victim.CommitAllAsync("add a submodule at .tenet");
+        Assert.True(File.Exists(Path.Combine(victim.Root, ".tenet", "tenet.db")), "the fixture must check out the planted database");
+
+        var checkedFiles = await new CommittedFileGuard(new Tenet.Core.Git.GitIndex(git, victim.Root), NoShortNames, victim.Root)
+            .CheckAsync(Database, Token);
+
+        Assert.Equal(ErrorCode.ConfigInvalid, checkedFiles.Error.Code);
+        Assert.Contains("submodule or nested repository", checkedFiles.Error.Message, StringComparison.Ordinal);
+    }
+
+    // A submodule that is not checked out has no .tenet/.git; the gitlink in the index still marks it.
+    [Fact]
+    public async Task RSec9_AGitlinkAtDotTenet_WithoutACheckout_IsRefused()
+    {
+        var head = (await repository.GitAsync("rev-parse", "HEAD")).Trim();
+        await repository.GitAsync("rm", "--quiet", "--cached", "-r", "--", ".tenet");
+        await repository.GitAsync("update-index", "--add", "--cacheinfo", $"160000,{head},.tenet");
+
+        var checkedFiles = await CheckAsync();
+
+        Assert.Equal(ErrorCode.ConfigInvalid, checkedFiles.Error.Code);
+        Assert.Contains("submodule or nested repository", checkedFiles.Error.Message, StringComparison.Ordinal);
+    }
+
+    // A nested repository (.tenet/.git a folder) or a submodule's checkout (.tenet/.git a file) is seen without git.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RSec9_ANestedRepositoryAtDotTenet_IsRefused_BeforeAnyGitProcess(bool gitFolder)
+    {
+        repository.Write(".tenet/tenet.db", "planted");
+        if (gitFolder)
+        {
+            Directory.CreateDirectory(Path.Combine(repository.Root, ".tenet", ".git"));
+        }
+        else
+        {
+            repository.Write(".tenet/.git", "gitdir: ../elsewhere\n");
+        }
+
+        var checkedFiles = await CheckAsync();
+
+        Assert.Equal(ErrorCode.ConfigInvalid, checkedFiles.Error.Code);
+        Assert.Contains("submodule or nested repository", checkedFiles.Error.Message, StringComparison.Ordinal);
+        Assert.Empty(git.Requests);
+    }
+
+    // Only a file on disk can be opened, so only those are asked about; the submodule question is always asked.
+    [Fact]
+    public async Task RSec9_FilesNotOnDisk_AreNotAskedAbout()
+    {
+        var checkedFiles = await CheckAsync();
+
+        Assert.True(checkedFiles.IsSuccess, checkedFiles.IsSuccess ? null : checkedFiles.Error.Message);
+        Assert.DoesNotContain(git.Requests, request => request.Arguments.Contains(":(literal,icase).tenet/tenet.db"));
+        Assert.Contains(git.Requests, request => request.Arguments.Contains(":(literal,icase).tenet"));
+    }
+
+    // SPEC.md §5.7 (owner decision 2026-11-26, T1.13 re-review): on Windows git can write a committed TENET~1/tenet.db
+    // through the 8.3 short name of .tenet, so the index holds no .tenet/tenet.db. Every spelling is asked about.
+    [Theory]
+    [InlineData("TENET~1/tenet.db", true, false)]
+    [InlineData(".tenet/TENETD~1.DB-", false, true)]
+    [InlineData("tenet~1/TENETD~1.DB-", true, true)]
+    public async Task RSec9_ADatabaseCommittedUnderAnyShortNameSpelling_IsRefused(string committedAs, bool shortFolder, bool shortFile)
+    {
+        repository.Write(".tenet/tenet.db", "planted");
+        repository.Write(".tenet/tenet.db-wal", "planted");
+        await PlantAsync(committedAs);
+        var names = new Dictionary<string, string>();
+        if (shortFolder)
+        {
+            names[Path.GetFullPath(Path.Combine(repository.Root, ".tenet"))] = "TENET~1";
+        }
+
+        if (shortFile)
+        {
+            names[Path.GetFullPath(Path.Combine(repository.Root, ".tenet", "tenet.db-wal"))] = "TENETD~1.DB-";
+        }
+
+        var checkedFiles = await CheckAsync(new FakeShortNames(names));
+
+        Assert.Equal(ErrorCode.ConfigInvalid, checkedFiles.Error.Code);
+        Assert.Contains($"{committedAs} is tracked by git", checkedFiles.Error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RSec9_AGitlinkAtTheShortNameOfDotTenet_IsRefused()
+    {
+        var head = (await repository.GitAsync("rev-parse", "HEAD")).Trim();
+        await repository.GitAsync("update-index", "--add", "--cacheinfo", $"160000,{head},TENET~1");
+        var names = new Dictionary<string, string> { [Path.GetFullPath(Path.Combine(repository.Root, ".tenet"))] = "TENET~1" };
+
+        var checkedFiles = await CheckAsync(new FakeShortNames(names));
+
+        Assert.Contains("submodule or nested repository", checkedFiles.Error.Message, StringComparison.Ordinal);
+    }
+
+    // Every spelling goes to git in one ls-files call (SPEC.md §6 IGitIndex): the config query and that call, no more.
+    [Fact]
+    public async Task RSec9_AllSpellings_AreAskedInOneGitCall()
+    {
+        foreach (var file in Database)
+        {
+            repository.Write(file, "x");
+        }
+
+        var checkedFiles = await CheckAsync(new FakeShortNames(new() { [Path.GetFullPath(Path.Combine(repository.Root, ".tenet"))] = "TENET~1" }));
+
+        Assert.True(checkedFiles.IsSuccess, checkedFiles.IsSuccess ? null : checkedFiles.Error.Message);
+        var lsFiles = Assert.Single(git.Requests, request => request.Arguments.Contains("ls-files"));
+        Assert.Contains(":(literal,icase)TENET~1/tenet.db-shm", lsFiles.Arguments);
+        Assert.Equal(2, git.Requests.Count);
+    }
+
+    // The attack itself, on a real NTFS volume with 8.3 names on (reproduced with git 2.54.0.windows.1): a clone writes
+    // the committed TENET~1/tenet.db into .tenet/tenet.db. Skipped where the test volume has no 8.3 names.
+    [Fact]
+    public async Task RSec9_ARealCloneWritingTheDatabaseThroughTheShortName_IsRefused()
+    {
+        var shortNames = new Win32ShortNames();
+        Assert.SkipUnless(ShortNameProbe.VolumeGivesShortNames(repository.Outside), "This volume gives no 8.3 short names (or this is not Windows).");
+        await PlantAsync("TENET~1/tenet.db");
+        await repository.GitAsync("commit", "--quiet", "-m", "plant a database through the short name");
+        using var clone = TempGitRepository.Empty();
+        await clone.GitAsync("clone", "--quiet", repository.Root.Replace('\\', '/'), ".");
+        Assert.True(File.Exists(Path.Combine(clone.Root, ".tenet", "tenet.db")), "git must write the database through the alias");
+        Assert.Equal("", await clone.GitAsync("ls-files", "--", ".tenet/tenet.db"));
+
+        var checkedFiles = await new CommittedFileGuard(new Tenet.Core.Git.GitIndex(git, clone.Root), shortNames, clone.Root)
+            .CheckAsync(Database, Token);
+
+        Assert.Equal(ErrorCode.ConfigInvalid, checkedFiles.Error.Code);
+        Assert.Contains("TENET~1/tenet.db is tracked by git", checkedFiles.Error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AGitFailure_IsItsError()
+    {
+        var notARepository = Directory.CreateDirectory(Path.Combine(repository.Outside, "plain")).FullName;
+        Directory.CreateDirectory(Path.Combine(notARepository, ".tenet"));
+
+        var checkedFiles = await new CommittedFileGuard(new Tenet.Core.Git.GitIndex(git, notARepository), NoShortNames, notARepository)
+            .CheckAsync(Database, Token);
+
+        Assert.Equal(ErrorCode.GitFailed, checkedFiles.Error.Code);
+    }
+
+    // Puts a planted blob into the index under the given path, as a hostile commit would.
+    private async Task PlantAsync(string indexPath)
+    {
+        var blob = (await repository.GitOutputAsync("planted database"u8.ToArray(), "hash-object", "-w", "--stdin")).StandardOutput.Trim();
+        await repository.GitAsync("update-index", "--add", "--cacheinfo", $"100644,{blob},{indexPath}");
+    }
+
+    private Task<Result> CheckAsync(IShortNames? shortNames = null) =>
+        new CommittedFileGuard(new Tenet.Core.Git.GitIndex(git, repository.Root), shortNames ?? NoShortNames, repository.Root)
+            .CheckAsync(Database, Token);
+
+    /// <summary>Short names from a fixed table of full paths; none for any other path.</summary>
+    private sealed class FakeShortNames(Dictionary<string, string> names) : IShortNames
+    {
+        public Result<string?> Of(string fullPath) => Result<string?>.Success(names.GetValueOrDefault(Path.GetFullPath(fullPath)));
+    }
+
+    /// <summary>A short-name lookup that fails for one full path, as Windows can for an existing file; none elsewhere.</summary>
+    private sealed class FailingShortNames(string failingPath) : IShortNames
+    {
+        public Result<string?> Of(string fullPath) =>
+            string.Equals(Path.GetFullPath(fullPath), failingPath, StringComparison.OrdinalIgnoreCase)
+                ? Result<string?>.Failure(new Error(ErrorCode.FileWriteFailed, $"no short name for {fullPath}"))
+                : Result<string?>.Success(null);
+    }
+}

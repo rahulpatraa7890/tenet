@@ -26,7 +26,6 @@ internal sealed class TempRepository : IDisposable
     /// <summary>The user config file Tenet would create under <see cref="ConfigHome"/>.</summary>
     public string UserConfigFile => Path.Combine(ConfigHome, "tenet", "config.yml");
 
-
     public static async Task<TempRepository> CreateAsync()
     {
         var root = Path.Combine(Path.GetTempPath(), "tenet-tests-init-" + Guid.NewGuid().ToString("N"));

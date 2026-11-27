@@ -1,0 +1,17 @@
+{
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "transcript_path": "C:\\Users\\user\\.claude\\projects\\C--Users-user-AppData-Local-Temp-cc-modelswitch-proj\\00000000-0000-4000-8000-000000000001.jsonl",
+  "cwd": "C:\\Users\\user\\AppData\\Local\\Temp\\cc-modelswitch\\proj",
+  "scratchpad_dir": "C:\\Users\\user\\AppData\\Local\\Temp\\claude\\0000000000000000\\00000000-0000-4000-8000-000000000001\\scratchpad",
+  "prompt_id": "00000000-0000-4000-8000-000000000002",
+  "hook_event_name": "PreModelSwitch",
+  "from_model": "claude-sonnet-5-5",
+  "to_model": "claude-fable-5-2",
+  "requested_model": "fable",
+  "source": "picker",
+  "context_tokens": 66075,
+  "prompt_cache_warm": true,
+  "cache_ttl": "1h",
+  "estimated_cache_write_usd": 1.0572,
+  "pricing": "catalog"
+}

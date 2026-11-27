@@ -14,4 +14,7 @@ public interface ICommitStore
 
     /// <summary>Returns the commit with <paramref name="sha"/>, or null when none is stored; fails with DatabaseBusy.</summary>
     Task<Result<Commit?>> GetAsync(string sha, CancellationToken cancellationToken);
+
+    /// <summary>The number of stored commits (plain sync records HEAD only when it is 0, SPEC.md §7.1); fails with DatabaseBusy.</summary>
+    Task<Result<long>> GetCountAsync(CancellationToken cancellationToken);
 }

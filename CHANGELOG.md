@@ -34,8 +34,9 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   no other entry runs a `tenet hook` command; the git pre-commit and post-commit hooks run Tenet in the hook manager
   in use (plain `.git/hooks`, `core.hooksPath`, husky, lefthook or the pre-commit framework), no line marked `# tenet`
   differs from what Tenet writes, and in a hook script Tenet's line sits right after `#!` (or husky's loader line);
-  the database opens, its schema is current and WAL mode is on. A database git tracks (in any letter case), or that
-  is a link, fails; one with a `-wal`, `-shm` or `-journal` file beside it is reported as in use or not closed cleanly
+  the database opens, its schema is current and WAL mode is on. A database git tracks (in any letter case, or on
+  Windows through the 8.3 short name of `.tenet`), one in a submodule or nested repository at `.tenet`, or one that
+  is a link, fails, as in the hooks and `tenet sync`; one with a `-wal`, `-shm` or `-journal` file beside it is reported as in use or not closed cleanly
   and is not opened. It only reads: it writes nothing in the repository or the user config, opens the database
   read-only and immutable (a hot WAL or journal is never applied), follows no link and opens no network connection.
   Control characters in its messages (and in `tenet init`'s) are printed as `\xHH`, and invisible format characters
@@ -49,3 +50,26 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   non-blocking error) or exit 0 for git. The budget counts from program start and the work stops about 200 ms before
   2 seconds, so the hook exits under 2 seconds on its own. An unknown tool, an empty `tenet hook` or `--help` exits 0
   with a one-line usage message.
+- The hooks now capture, in a git repository that has a `.tenet/` folder (any other folder is left alone):
+  `session-start` registers the session and its model and reads its transcript (it runs no git command);
+  `post-tool-use` reads the transcript's new lines (redacted before storage); `model-switch` stores the new model;
+  `stop` reads the rest and marks the session ended (a later call of the same session marks it active again);
+  `git post-commit` records the commit, and records nothing, quietly, in a repository with no commit yet. The
+  session's model is taken from the model-switch or session-start payload, else the newest model in the transcript,
+  else the one stored, else `unknown`. `checks.timeout_ms` lowers the hook budget. A locked database, an invalid
+  `.tenet/config.yml`, a link at `.tenet/` or the database, or a database file that git tracks (on Windows also
+  under the 8.3 short name of `.tenet` or of the file, such as `TENET~1/tenet.db`, also in a long path; a short name
+  Windows cannot give for an existing `.tenet` or database file refuses the database too) or that lies in a `.tenet` that is
+  a git submodule or nested repository (checked at session-start and post-commit only, so
+  post-tool-use, stop and model-switch start no git process) fails the hook open with one line
+  `tenet: hook stopped: <reason>`. Every database connection runs with `trusted_schema=OFF`. Git calls
+  use `core.attributesFile=/dev/null`, so no attributes file from the user or the repository names a filter.
+- A `.tenet/logs` folder with more than 32 entries, or with a link in it, gets no log.
+- `tenet sync` reads the unread transcript lines of every recorded session and the commits made since the last one
+  recorded (at most 500, newest back to the first recorded one; only HEAD when none is recorded yet; nothing in a
+  repository with no commit), and prints how many it stored. It reopens a recorded transcript only when it lies under
+  the Claude Code projects folder (`CLAUDE_CONFIG_DIR` or `~/.claude`, then `projects`; no `.` or `..` segment and no link
+  below it); any other is skipped and logged. Exit 0 on success, 1 when it could not be done (a locked database, a git
+  error), 2 outside a Tenet repository, on a config error, a database newer than Tenet, or a refused database (git
+  tracks it, also under an 8.3 short name on Windows, or that short name cannot be read; it is a link, or `.tenet` is a submodule or nested repository), 3 on an internal failure. `--history` is
+  not available yet.

@@ -127,6 +127,46 @@ public sealed class SqliteConnectionFactoryTests : IDisposable
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(4), $"Waited {watch.Elapsed}.");
     }
 
+    // SPEC.md §5.7 (owner decision 2026-11-26, T1.13): every connection sets trusted_schema=OFF, also the one that keeps
+    // the journal mode.
+    [Fact]
+    public async Task EveryConnection_TurnsTrustedSchemaOff()
+    {
+        await using var connection = await Open();
+        await using var plain = await new SqliteConnectionFactory(temp.DatabasePath).OpenWithoutJournalChangeAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(0L, await Scalar(connection, "PRAGMA trusted_schema;"));
+        Assert.Equal(0L, await Scalar(plain, "PRAGMA trusted_schema;"));
+    }
+
+    // A planted database can carry a trigger that calls a function; with trusted_schema=OFF the trigger cannot call it,
+    // so the write fails instead of running it.
+    [Fact]
+    public async Task RSec9_APlantedTriggerThatCallsAFunction_CannotRunIt()
+    {
+        await using (var planter = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = temp.DatabasePath, Pooling = false }.ToString()))
+        {
+            await planter.OpenAsync(TestContext.Current.CancellationToken);
+            await Execute(planter, "CREATE TABLE t (x INTEGER); CREATE TRIGGER planted AFTER INSERT ON t BEGIN SELECT marker(); END;");
+        }
+
+        await using var connection = await Open();
+        var ran = 0;
+        connection.CreateFunction("marker", () => ++ran);
+
+        var refused = await Assert.ThrowsAsync<SqliteException>(() => Execute(connection, "INSERT INTO t VALUES (1);"));
+
+        Assert.Equal(0, ran);
+        Assert.Contains("unsafe use of marker()", refused.Message, StringComparison.Ordinal);
+    }
+
+    private static async Task Execute(SqliteConnection connection, string sql)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
+
     private Task<SqliteConnection> Open() =>
         new SqliteConnectionFactory(temp.DatabasePath).OpenAsync(TestContext.Current.CancellationToken);
 

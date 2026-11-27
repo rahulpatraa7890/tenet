@@ -13,10 +13,6 @@ internal static class GitCommandLine
 
     private const string Executable = "git";
 
-    // SPEC.md §7.13: no global attributes file is read (Git for Windows maps /dev/null to NUL). No file is created, so
-    // nothing can be swapped or linked, and it works before init and in doctor.
-    private const string NoAttributesFile = "/dev/null";
-
     private static readonly string[] FilterCommands = ["clean", "process", "smudge"];
 
     // Pinned output: the user's or repository's diff settings must not change what Tenet parses or the patch ids.
@@ -61,10 +57,12 @@ internal static class GitCommandLine
     private static IEnumerable<string> Safe(GitSafety safety) =>
         Global(safety.RepositoryRoot).Concat(BlankFilters(safety.FilterDrivers));
 
+    // core.attributesFile=/dev/null (owner decision 2026-11-26, SPEC.md §7.13): no file at all, so nothing can be swapped
+    // or linked; Git for Windows maps /dev/null to NUL.
     private static string[] Global(string repositoryRoot) =>
     [
         "-C", repositoryRoot, "--no-lazy-fetch", "--work-tree=" + repositoryRoot,
-        "-c", "core.fsmonitor=false", "-c", "core.pager=cat", "-c", "core.attributesFile=" + NoAttributesFile,
+        "-c", "core.fsmonitor=false", "-c", "core.pager=cat", "-c", "core.attributesFile=/dev/null",
     ];
 
     private static IEnumerable<string> BlankFilters(IEnumerable<string> drivers) =>

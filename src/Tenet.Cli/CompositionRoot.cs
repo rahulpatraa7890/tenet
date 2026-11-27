@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Tenet.Cli.Doctor;
 using Tenet.Cli.Init;
 using Tenet.Cli.Logging;
+using Tenet.Cli.Sync;
 using Tenet.Core.Config;
 using Tenet.Core.Doctor;
 using Tenet.Core.Git;
@@ -10,6 +11,7 @@ using Tenet.Core.Init;
 using Tenet.Core.Logging;
 using Tenet.Core.Processes;
 using Tenet.Core.Redaction;
+using Tenet.Core.Repository;
 using Tenet.Core.Storage;
 using Tenet.Core.Time;
 
@@ -57,6 +59,7 @@ internal static class CompositionRoot
     public static RootCommand CreateRootCommand(CliEnvironment environment)
     {
         var root = new RootCommand(Description);
+        root.Subcommands.Add(SyncCommand.Create(new SyncHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, environment.ClaudeHome)));
         root.Subcommands.Add(InitCommand.Create((noHooks, cancellationToken) => RunInitAsync(environment, noHooks, cancellationToken)));
         root.Subcommands.Add(DoctorCommand.Create((format, cancellationToken) => RunDoctorAsync(environment, format, cancellationToken)));
         return root;
@@ -120,12 +123,17 @@ internal static class CompositionRoot
             new RepoConfigDiagnostic(repoConfig),
             new ClaudeCodeHooksDiagnostic(repositoryRoot, files, repoConfig, ClaudeCodeHookEntry.All),
             new GitHooksDiagnostic(repositoryRoot, git, repoConfig, CreateGitHookSetups(files)),
-            new DatabaseDiagnostic(repositoryRoot, git, database, TenetMigrations.CreateReader().Read().Count),
+            new DatabaseDiagnostic(
+                repositoryRoot,
+                new CommittedFileGuard(new GitIndex(GitRunner(), repositoryRoot), new Win32ShortNames(), repositoryRoot),
+                database,
+                TenetMigrations.CreateReader().Read().Count),
         ];
     }
 
-    private static GitClient CreateGitClient(string repositoryRoot) =>
-        new(new TimeoutProcessRunner(new SystemProcessRunner(), GitTimeout), repositoryRoot);
+    private static GitClient CreateGitClient(string repositoryRoot) => new(GitRunner(), repositoryRoot);
+
+    private static TimeoutProcessRunner GitRunner() => new(new SystemProcessRunner(), GitTimeout);
 
     // The first setup that applies is used: the managers first, plain .git/hooks last (SPEC.md §7.11).
     private static IGitHookSetup[] CreateGitHookSetups(GuardedFiles files)

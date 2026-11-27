@@ -13,8 +13,8 @@ internal sealed class TempGitRepository : IDisposable
     /// <summary>The repository's working tree.</summary>
     public string Root { get; }
 
+    /// <summary>A folder next to the repository, outside its working tree (marker scripts).</summary>
     public string Outside => Root + "-outside";
-
 
     /// <summary>Creates and initialises a repository; <paramref name="initArguments"/> go to <c>git init</c>.</summary>
     public static async Task<TempGitRepository> CreateAsync(params string[] initArguments)
@@ -32,6 +32,10 @@ internal sealed class TempGitRepository : IDisposable
         Directory.CreateDirectory(root + "-outside");
         return new TempGitRepository(root);
     }
+
+    /// <summary>A GitIndex on this repository with a generous time limit.</summary>
+    public GitIndex Index() =>
+        new(new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(60)), Root);
 
     /// <summary>A GitClient on this repository with a generous time limit.</summary>
     public GitClient Client() =>
