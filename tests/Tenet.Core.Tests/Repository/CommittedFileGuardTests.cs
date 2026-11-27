@@ -45,6 +45,23 @@ public sealed class CommittedFileGuardTests : IAsyncLifetime
         Assert.True(checkedFiles.IsSuccess, checkedFiles.IsSuccess ? null : checkedFiles.Error.Message);
     }
 
+    // SPEC.md §5.7 (owner decision 2026-11-26): a short name that cannot be read for an existing .tenet or database file
+    // is not "no short name"; the database is refused and git is not asked.
+    [Theory]
+    [InlineData(".tenet")]
+    [InlineData(".tenet/tenet.db")]
+    public async Task RSec9_AShortNameThatCannotBeRead_FailsClosed(string unreadable)
+    {
+        repository.Write(".tenet/tenet.db", "x");
+        var failing = new FailingShortNames(Path.GetFullPath(Path.Combine(repository.Root, unreadable)));
+
+        var checkedFiles = await CheckAsync(failing);
+
+        Assert.Equal(ErrorCode.ConfigInvalid, checkedFiles.Error.Code);
+        Assert.Contains("no short name for", checkedFiles.Error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(git.Requests, request => request.Arguments.Contains("ls-files"));
+    }
+
     [Fact]
     public async Task RSec9_ATrackedDatabaseFile_IsRefused_NamingIt()
     {
@@ -72,7 +89,7 @@ public sealed class CommittedFileGuardTests : IAsyncLifetime
         await victim.CommitAllAsync("add a submodule at .tenet");
         Assert.True(File.Exists(Path.Combine(victim.Root, ".tenet", "tenet.db")), "the fixture must check out the planted database");
 
-        var checkedFiles = await new CommittedFileGuard(new Tenet.Core.Git.GitClient(git, victim.Root), NoShortNames, victim.Root)
+        var checkedFiles = await new CommittedFileGuard(new Tenet.Core.Git.GitIndex(git, victim.Root), NoShortNames, victim.Root)
             .CheckAsync(Database, Token);
 
         Assert.Equal(ErrorCode.ConfigInvalid, checkedFiles.Error.Code);
@@ -190,8 +207,7 @@ public sealed class CommittedFileGuardTests : IAsyncLifetime
     public async Task RSec9_ARealCloneWritingTheDatabaseThroughTheShortName_IsRefused()
     {
         var shortNames = new Win32ShortNames();
-        var probe = Directory.CreateDirectory(Path.Combine(repository.Outside, "a-long-folder-name-for-the-probe")).FullName;
-        Assert.SkipWhen(shortNames.Of(probe) is null, "This volume gives no 8.3 short names (or this is not Windows).");
+        Assert.SkipUnless(ShortNameProbe.VolumeGivesShortNames(repository.Outside), "This volume gives no 8.3 short names (or this is not Windows).");
         await PlantAsync("TENET~1/tenet.db");
         await repository.GitAsync("commit", "--quiet", "-m", "plant a database through the short name");
         using var clone = TempGitRepository.Empty();
@@ -199,7 +215,7 @@ public sealed class CommittedFileGuardTests : IAsyncLifetime
         Assert.True(File.Exists(Path.Combine(clone.Root, ".tenet", "tenet.db")), "git must write the database through the alias");
         Assert.Equal("", await clone.GitAsync("ls-files", "--", ".tenet/tenet.db"));
 
-        var checkedFiles = await new CommittedFileGuard(new Tenet.Core.Git.GitClient(git, clone.Root), shortNames, clone.Root)
+        var checkedFiles = await new CommittedFileGuard(new Tenet.Core.Git.GitIndex(git, clone.Root), shortNames, clone.Root)
             .CheckAsync(Database, Token);
 
         Assert.Equal(ErrorCode.ConfigInvalid, checkedFiles.Error.Code);
@@ -212,7 +228,7 @@ public sealed class CommittedFileGuardTests : IAsyncLifetime
         var notARepository = Directory.CreateDirectory(Path.Combine(repository.Outside, "plain")).FullName;
         Directory.CreateDirectory(Path.Combine(notARepository, ".tenet"));
 
-        var checkedFiles = await new CommittedFileGuard(new Tenet.Core.Git.GitClient(git, notARepository), NoShortNames, notARepository)
+        var checkedFiles = await new CommittedFileGuard(new Tenet.Core.Git.GitIndex(git, notARepository), NoShortNames, notARepository)
             .CheckAsync(Database, Token);
 
         Assert.Equal(ErrorCode.GitFailed, checkedFiles.Error.Code);
@@ -226,12 +242,21 @@ public sealed class CommittedFileGuardTests : IAsyncLifetime
     }
 
     private Task<Result> CheckAsync(IShortNames? shortNames = null) =>
-        new CommittedFileGuard(new Tenet.Core.Git.GitClient(git, repository.Root), shortNames ?? NoShortNames, repository.Root)
+        new CommittedFileGuard(new Tenet.Core.Git.GitIndex(git, repository.Root), shortNames ?? NoShortNames, repository.Root)
             .CheckAsync(Database, Token);
 
     /// <summary>Short names from a fixed table of full paths; none for any other path.</summary>
     private sealed class FakeShortNames(Dictionary<string, string> names) : IShortNames
     {
-        public string? Of(string fullPath) => names.GetValueOrDefault(Path.GetFullPath(fullPath));
+        public Result<string?> Of(string fullPath) => Result<string?>.Success(names.GetValueOrDefault(Path.GetFullPath(fullPath)));
+    }
+
+    /// <summary>A short-name lookup that fails for one full path, as Windows can for an existing file; none elsewhere.</summary>
+    private sealed class FailingShortNames(string failingPath) : IShortNames
+    {
+        public Result<string?> Of(string fullPath) =>
+            string.Equals(Path.GetFullPath(fullPath), failingPath, StringComparison.OrdinalIgnoreCase)
+                ? Result<string?>.Failure(new Error(ErrorCode.FileWriteFailed, $"no short name for {fullPath}"))
+                : Result<string?>.Success(null);
     }
 }

@@ -33,6 +33,10 @@ internal sealed class TempGitRepository : IDisposable
         return new TempGitRepository(root);
     }
 
+    /// <summary>A GitIndex on this repository with a generous time limit.</summary>
+    public GitIndex Index() =>
+        new(new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(60)), Root);
+
     /// <summary>A GitClient on this repository with a generous time limit.</summary>
     public GitClient Client() =>
         new(new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(60)), Root);

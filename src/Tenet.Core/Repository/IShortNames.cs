@@ -1,3 +1,5 @@
+using Tenet.Core.Results;
+
 namespace Tenet.Core.Repository;
 
 /// <summary>
@@ -9,7 +11,8 @@ public interface IShortNames
 {
     /// <summary>
     /// The short name of the last part of <paramref name="fullPath"/>, or null when it has none that differs from its
-    /// name: not Windows, 8.3 names off on that volume, or no such file or folder.
+    /// name: not Windows, 8.3 names off on that volume, or no such file or folder. Fails with FileWriteFailed when the
+    /// lookup fails while the file or folder may exist, so that a caller never reads a failure as "no short name".
     /// </summary>
-    string? Of(string fullPath);
+    Result<string?> Of(string fullPath);
 }

@@ -34,8 +34,8 @@ public sealed class CommittedFileGuard
     /// <summary>
     /// Success when <c>.tenet</c> is neither a submodule nor a nested repository and git tracks none of
     /// <paramref name="files"/> (repository-relative under <c>.tenet/</c>, forward slashes) that exist on disk, under any
-    /// spelling. One git call answers it all. Fails with ConfigInvalid naming the reason (and the path as git has it), or
-    /// with the git error when git could not be asked.
+    /// spelling. One git call answers it all. Fails with ConfigInvalid naming the reason (and the path as git has it, or
+    /// the short name Windows could not give: fail closed), or with the git error when git could not be asked.
     /// </summary>
     public async Task<Result> CheckAsync(IReadOnlyList<string> files, CancellationToken cancellationToken)
     {
@@ -49,13 +49,28 @@ public sealed class CommittedFileGuard
             return Result.Failure(InSubmodule());
         }
 
-        string[] folderSpellings = [TenetFolder.Name, .. Short(folder)];
+        var folderShort = shortNames.Of(folder);
+        if (!folderShort.IsSuccess)
+        {
+            return Refused(folderShort.Error);
+        }
 
-        // Only a file on disk can be opened, so only those are asked about.
-        var fileSpellings = files
-            .Where(file => File.Exists(Path.Combine(repoRoot, file)))
-            .SelectMany(file => Spellings(folderSpellings, file))
-            .ToArray();
+        string[] folderSpellings = [TenetFolder.Name, .. Spelled(folderShort.Value)];
+
+        // Only a file on disk can be opened, so only those are asked about, under each spelling of the folder, by the
+        // file's name and by its short name. A short name that cannot be read fails the check (fail closed).
+        var fileSpellings = new List<string>();
+        foreach (var file in files.Where(file => File.Exists(Path.Combine(repoRoot, file))))
+        {
+            var fileShort = shortNames.Of(Path.Combine(repoRoot, file));
+            if (!fileShort.IsSuccess)
+            {
+                return Refused(fileShort.Error);
+            }
+
+            string[] names = [Path.GetFileName(file), .. Spelled(fileShort.Value)];
+            fileSpellings.AddRange(folderSpellings.SelectMany(spelling => names.Select(name => $"{spelling}/{name}")));
+        }
 
         var entries = await index.EntriesAsync([.. folderSpellings, .. fileSpellings], cancellationToken).ConfigureAwait(false);
         if (!entries.IsSuccess)
@@ -80,13 +95,8 @@ public sealed class CommittedFileGuard
         ErrorCode.ConfigInvalid,
         $"{TenetFolder.Name} is a git submodule or nested repository, so its files may come from someone else's commit. A repository is untrusted, so Tenet does not use them; make {TenetFolder.Name} a plain folder of this repository (tenet init) and run Tenet again.");
 
-    // The file under each spelling of the folder, by its name and by its short name.
-    private IEnumerable<string> Spellings(string[] folderSpellings, string file)
-    {
-        var name = Path.GetFileName(file);
-        string[] names = [name, .. Short(Path.Combine(repoRoot, file))];
-        return folderSpellings.SelectMany(folder => names.Select(fileName => $"{folder}/{fileName}"));
-    }
+    // A short name that cannot be read refuses the database like any other refusal (SPEC.md §5.7, exit 2 in a verb).
+    private static Result Refused(Error unreadableShortName) => Result.Failure(new Error(ErrorCode.ConfigInvalid, unreadableShortName.Message));
 
-    private string[] Short(string fullPath) => shortNames.Of(fullPath) is { } shortName ? [shortName] : [];
+    private static string[] Spelled(string? shortName) => shortName is null ? [] : [shortName];
 }

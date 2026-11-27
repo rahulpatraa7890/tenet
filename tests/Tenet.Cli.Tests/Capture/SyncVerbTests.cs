@@ -111,10 +111,7 @@ public sealed class SyncVerbTests : IDisposable
     [Fact]
     public void RSec9_Sync_WithADatabaseCommittedThroughTheShortNameOfDotTenet_ExitsTwo()
     {
-        var probe = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "tenet-tests-a-long-probe-" + Guid.NewGuid().ToString("N")));
-        var shortNamesOn = new Tenet.Core.Repository.Win32ShortNames().Of(probe.FullName) is not null;
-        probe.Delete();
-        Assert.SkipUnless(shortNamesOn, "This volume gives no 8.3 short names (or this is not Windows).");
+        Assert.SkipUnless(ShortNameProbe.VolumeGivesShortNames(Path.GetTempPath()), "This volume gives no 8.3 short names (or this is not Windows).");
         using var victim = CaptureRepository.CloneOfAShortNameDatabase();
         Assert.True(File.Exists(victim.DatabasePath), "git must write the database through the short name");
         var planted = File.ReadAllBytes(victim.DatabasePath);

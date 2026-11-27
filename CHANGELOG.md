@@ -43,7 +43,8 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   session's model is taken from the model-switch or session-start payload, else the newest model in the transcript,
   else the one stored, else `unknown`. `checks.timeout_ms` lowers the hook budget. A locked database, an invalid
   `.tenet/config.yml`, a link at `.tenet/` or the database, or a database file that git tracks (on Windows also
-  under the 8.3 short name of `.tenet` or of the file, such as `TENET~1/tenet.db`) or that lies in a `.tenet` that is
+  under the 8.3 short name of `.tenet` or of the file, such as `TENET~1/tenet.db`, also in a long path; a short name
+  Windows cannot give for an existing `.tenet` or database file refuses the database too) or that lies in a `.tenet` that is
   a git submodule or nested repository (checked at session-start and post-commit only, so
   post-tool-use, stop and model-switch start no git process) fails the hook open with one line
   `tenet: hook stopped: <reason>`. Every database connection runs with `trusted_schema=OFF`. Git calls
@@ -55,5 +56,5 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   the Claude Code projects folder (`CLAUDE_CONFIG_DIR` or `~/.claude`, then `projects`; no `.` or `..` segment and no link
   below it); any other is skipped and logged. Exit 0 on success, 1 when it could not be done (a locked database, a git
   error), 2 outside a Tenet repository, on a config error, a database newer than Tenet, or a refused database (git
-  tracks it, also under an 8.3 short name on Windows; it is a link, or `.tenet` is a submodule or nested repository), 3 on an internal failure. `--history` is
+  tracks it, also under an 8.3 short name on Windows, or that short name cannot be read; it is a link, or `.tenet` is a submodule or nested repository), 3 on an internal failure. `--history` is
   not available yet.
