@@ -15,7 +15,7 @@ Run every step and read the output. Do not claim success from memory. Rule ids r
    - no forbidden project reference; no LLM reference outside `Tenet.Agent`;
    - no reflection, `dynamic` or unlisted package;
    - no hard-coded model name, secret or API key;
-   - nothing read from a repository used as a command, executable path, URL or LLM setting; no git command line built outside `GitClient`; no network use outside `tenet learn` (R-SEC-9 … R-SEC-15);
+   - nothing read from a repository used as a command, executable path, URL or LLM setting; no git command line built outside `GitClient` and `GitIndex`, which share one hardened builder; no network use outside `tenet learn` (R-SEC-9 … R-SEC-15);
    - no `switch` on a kind outside a registry; no new static state;
    - no commented-out code, dead code, or `TODO` without a task id;
    - no change outside the task.
