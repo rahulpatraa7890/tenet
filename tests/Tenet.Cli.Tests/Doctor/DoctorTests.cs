@@ -686,6 +686,7 @@ public sealed class DoctorTests : IAsyncLifetime
         Assert.Equal(1, run.ExitCode);
         Assert.Equal("fail", run.Check("database").Status);
         Assert.Contains("submodule or nested repository", run.Check("database").Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(".gitignore", run.Check("database").Text, StringComparison.Ordinal);
     }
 
     // A nested repository at .tenet (a .git folder) or a submodule's checkout (a .git file): its files may come from
@@ -713,6 +714,7 @@ public sealed class DoctorTests : IAsyncLifetime
         Assert.Equal(before, Snapshot());
         Assert.Equal("fail", run.Check("database").Status);
         Assert.Contains("submodule or nested repository", run.Check("database").Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(".gitignore", run.Check("database").Text, StringComparison.Ordinal);
     }
 
     // SPEC.md §5.7 (T1.13 re-review): a database committed as TENET~1/tenet.db is written by git into .tenet/tenet.db

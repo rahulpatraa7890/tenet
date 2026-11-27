@@ -12,7 +12,6 @@ internal static class GitCommandLine
     public const string SafetyKeys = @"^(filter\..*\.(clean|process|smudge)|extensions\.objectformat)$";
 
     private const string Executable = "git";
-
     private static readonly string[] FilterCommands = ["clean", "process", "smudge"];
 
     // Pinned output: the user's or repository's diff settings must not change what Tenet parses or the patch ids.

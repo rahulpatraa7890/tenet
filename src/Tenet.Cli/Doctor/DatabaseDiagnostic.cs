@@ -51,10 +51,12 @@ internal sealed class DatabaseDiagnostic(string repositoryRoot, CommittedFileGua
         var committed = await guard.CheckAsync(TenetFolder.DatabaseFiles, cancellationToken).ConfigureAwait(false);
         if (!committed.IsSuccess)
         {
+            // The guard's message names the reason (a tracked file, a submodule or nested repository, a short name Windows
+            // could not give) and ends with what to do about it, so the hint points to it rather than guessing the case.
             return committed.Error.Code == ErrorCode.ConfigInvalid
                 ? DiagnosticResult.Fail(
                     committed.Error.Message,
-                    $"A repository must not ship Tenet's database; `tenet init` adds {Label}* to .gitignore.")
+                    "Do what the message says, then run `tenet doctor` again.")
                 : DiagnosticResult.Fail(
                     $"git could not say whether it tracks {Label}: {committed.Error.Message}",
                     "Check that git works in this repository.");
