@@ -28,11 +28,28 @@ public sealed partial class NativeCodeSourceTests
     public void TheOnlyNativeCall_IsGetShortPathNameW()
     {
         var imports = File.ReadLines(Path.Combine(RepositoryRoot.Find(), ShortNamesSource))
-            .Where(line => NativeImport().IsMatch(line))
+            .Where(DeclaresNativeCode)
             .ToList();
 
         var import = Assert.Single(imports);
         Assert.Contains("[LibraryImport(\"kernel32.dll\", EntryPoint = \"GetShortPathNameW\"", import, StringComparison.Ordinal);
+    }
+
+    // The scanner itself, on planted lines: a native import or native library use in any spelling counts; a comment, a
+    // string, or a name that only contains the word does not.
+    [Theory]
+    [InlineData("    [LibraryImport(\"x.dll\")]", true)]
+    [InlineData("    [DllImport(\"x.dll\")]", true)]
+    [InlineData("    [System.Runtime.InteropServices.DllImport(\"x.dll\")]", true)]
+    [InlineData("    [Foo, DllImport(\"x.dll\")]", true)]
+    [InlineData("        var handle = NativeLibrary.Load(\"x.dll\");", true)]
+    [InlineData("        _ = System.Runtime.InteropServices.NativeLibrary.TryLoad(path, out _);", true)]
+    [InlineData("    // DllImport in a comment", false)]
+    [InlineData("        var text = \"DllImport\";", false)]
+    [InlineData("    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]", false)]
+    public void TheScanner_SeesEveryNativeImport(string line, bool native)
+    {
+        Assert.Equal(native, DeclaresNativeCode(line));
     }
 
     [Fact]
@@ -67,6 +84,8 @@ public sealed partial class NativeCodeSourceTests
         path.Contains("/obj/", StringComparison.Ordinal) || path.Contains("/bin/", StringComparison.Ordinal)
         || path.StartsWith("artifacts/", StringComparison.Ordinal) || path.StartsWith(".git/", StringComparison.Ordinal);
 
+    private static bool DeclaresNativeCode(string line) => NativeImport().IsMatch(CodeOf(line));
+
     private static string CodeOf(string line)
     {
         var trimmed = line.TrimStart();
@@ -81,7 +100,8 @@ public sealed partial class NativeCodeSourceTests
     [GeneratedRegex(@"\bunsafe\b")]
     private static partial Regex UnsafeKeyword();
 
-    [GeneratedRegex(@"\[\s*(LibraryImport|DllImport)\b")]
+    // Anywhere in code text: an attribute in any position or spelling, and NativeLibrary, which loads native code too.
+    [GeneratedRegex(@"\b(LibraryImport|DllImport|NativeLibrary)\b")]
     private static partial Regex NativeImport();
 
     // A string or character literal on one line, with its escapes.

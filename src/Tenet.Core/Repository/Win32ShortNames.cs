@@ -105,6 +105,8 @@ public sealed partial class Win32ShortNames : IShortNames
         return length;
     }
 
+    // kernel32 is loaded from System32 only, never from a folder a repository or the user controls.
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [LibraryImport("kernel32.dll", EntryPoint = "GetShortPathNameW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
     private static partial uint GetShortPathName(string longPath, [Out] char[] shortPath, uint length);
 }

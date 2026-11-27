@@ -319,6 +319,7 @@ public sealed class GitClientCommandLineTests
     [InlineData("100644 " + Sha1EmptyTree + "\t.tenet/tenet.db\0")]
     [InlineData("100644 nothex 0\t.tenet/tenet.db\0")]
     [InlineData("100644 " + Sha1EmptyTree + " 4\t.tenet/tenet.db\0")]
+    [InlineData("100644 " + Sha1EmptyTree + " 0\n\t.tenet/tenet.db\0")]
     [InlineData("100644 " + Sha1EmptyTree + " 0\t.tenet/tenet.db")]
     [InlineData("100644 " + Sha1EmptyTree + " 0\t.tenet/config.yml\0" + "100644 " + Sha1EmptyTree + " 0\t.tenet/tenet.db")]
     public async Task IndexEntries_AMalformedRecord_FailsClosed(string listed)

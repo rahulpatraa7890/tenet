@@ -70,7 +70,8 @@ public sealed partial class GitIndex : IGitIndex
     private static Result<IReadOnlyList<GitIndexEntry>> Unreadable() =>
         Result<IReadOnlyList<GitIndexEntry>>.Failure(new Error(ErrorCode.GitFailed, "git ls-files returned an index entry Tenet cannot read."));
 
-    // "<six octal digits> <SHA-1 or SHA-256 object id> <stage 0 to 3>".
-    [GeneratedRegex("^[0-7]{6} (?:[0-9a-f]{40}|[0-9a-f]{64}) [0-3]$", RegexOptions.CultureInvariant)]
+    // "<six octal digits> <SHA-1 or SHA-256 object id> <stage 0 to 3>", nothing before or after (\z, not $: $ would
+    // also match before a final line break).
+    [GeneratedRegex(@"\A[0-7]{6} (?:[0-9a-f]{40}|[0-9a-f]{64}) [0-3]\z", RegexOptions.CultureInvariant)]
     private static partial Regex StageInfo();
 }
