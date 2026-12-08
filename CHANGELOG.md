@@ -106,3 +106,9 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   error), 2 outside a Tenet repository, on a config error, a database newer than Tenet, or a refused database (git
   tracks it, also under an 8.3 short name on Windows, or that short name cannot be read; it is a link, or `.tenet` is a submodule or nested repository), 3 on an internal failure. `--history` is
   not available yet.
+
+### Security
+
+- On Linux and macOS, a git filter driver whose name is not valid UTF-8 was not blocked, so git could run the
+  repository's clean filter during a diff Tenet asked for. Tenet now lists every filter driver byte by byte
+  (`git config -z --list`) and blanks or refuses it like any other.

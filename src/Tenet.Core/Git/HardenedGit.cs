@@ -13,9 +13,6 @@ internal sealed class HardenedGit
 {
     private const int MaxErrorLength = 300;
 
-    // git config exits with 1 when no key matches: the repository simply names no filter driver.
-    private const int ConfigNoMatchExitCode = 1;
-
     private readonly IProcessRunner runner;
 
     public HardenedGit(IProcessRunner runner, string repositoryRoot)
@@ -39,8 +36,9 @@ internal sealed class HardenedGit
             return Result<GitSafety>.Failure(run.Error);
         }
 
-        return run.Value.ExitCode is 0 or ConfigNoMatchExitCode
-            ? GitSafetyParser.Parse(run.Value.ExitCode == 0 ? run.Value.StandardOutputBytes : [], RepositoryRoot)
+        // git config --list has no "no match" exit code: any exit other than 0 is a failed call (fail closed).
+        return run.Value.ExitCode == 0
+            ? GitSafetyParser.Parse(run.Value.StandardOutputBytes, RepositoryRoot)
             : Result<GitSafety>.Failure(Failed(query, run.Value));
     }
 

@@ -8,14 +8,6 @@ namespace Tenet.Core.Git;
 /// </summary>
 internal static class GitCommandLine
 {
-    /// <summary>
-    /// The config keys <see cref="SafetyQuery"/> lists: every key under <c>filter.</c>, and the object format. The driver
-    /// name is matched by nothing: in a UTF-8 locale "." in git's regex does not match a byte that is not UTF-8, so a
-    /// driver with such a name would not be listed, not be blanked, and run. <see cref="GitSafetyParser"/> picks the
-    /// filter commands out of the raw bytes.
-    /// </summary>
-    public const string SafetyKeys = @"^(filter\.|extensions\.objectformat$)";
-
     private const string Executable = "git";
     private static readonly string[] FilterCommands = ["clean", "process", "smudge"];
 
@@ -27,12 +19,13 @@ internal static class GitCommandLine
     ];
 
     /// <summary>
-    /// <c>git config -z --get-regexp</c> for <see cref="SafetyKeys"/>. It runs before the filter drivers are known, with
-    /// every other safe option; listing config runs no filter.
+    /// <c>git config -z --list</c>: the whole config, with no regex, so <see cref="GitSafetyParser"/> finds the filter
+    /// drivers and object format in the raw bytes (SPEC.md §7.13). In a UTF-8 locale git's regex does not match a key
+    /// holding a byte that is not UTF-8, so a regex query would miss such a driver, which would then run. It runs before
+    /// the filter drivers are known, with every other safe option; listing config runs no filter.
     /// </summary>
     public static GitInvocation SafetyQuery(string repositoryRoot) =>
-        new("config", new ProcessRequest(
-            Executable, [.. Global(repositoryRoot), "config", "-z", "--get-regexp", SafetyKeys]));
+        new("config", new ProcessRequest(Executable, [.. Global(repositoryRoot), "config", "-z", "--list"]));
 
     /// <summary>
     /// <c>git --version</c> with every safe global option. It needs no repository and reads no filter, so no config
