@@ -38,7 +38,7 @@ internal static class HotDatabase
     public static void WithHotJournal(string databasePath)
     {
         var source = Source(databasePath);
-        using (var connection = Open(source))
+        using (var connection = Open(WithoutLocks(source)))
         {
             Execute(connection, "PRAGMA journal_mode=DELETE; PRAGMA cache_size=1;");
             Execute(connection, "CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);");
@@ -56,6 +56,12 @@ internal static class HotDatabase
 
     private static string Source(string databasePath) =>
         Path.Combine(Path.GetDirectoryName(databasePath)!, "hot-source-" + Guid.NewGuid().ToString("N") + ".db");
+
+    // File.Copy holds a shared flock() on the file it reads. On macOS that conflicts with the fcntl() lock SQLite holds
+    // on the source in the middle of its transaction, so the copy fails; on Linux the two kinds of lock are independent.
+    // The source is opened through SQLite's "unix-none" VFS, which takes no locks; nothing else ever opens that file.
+    private static string WithoutLocks(string path) =>
+        OperatingSystem.IsWindows() ? path : new Uri(path).AbsoluteUri + "?vfs=unix-none";
 
     private static SqliteConnection Open(string path)
     {

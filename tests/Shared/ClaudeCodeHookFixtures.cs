@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace Tenet.Tests.Shared;
@@ -31,6 +32,10 @@ internal static class ClaudeCodeHookFixtures
             .Replace(JsonString(RecordedModelSwitchCwd), JsonString(ModelSwitchCwd), StringComparison.Ordinal));
     }
 
-    /// <summary><paramref name="value"/> as a JSON string literal, quotes included.</summary>
-    public static string JsonString(string value) => "\"" + JsonEncodedText.Encode(value).ToString() + "\"";
+    /// <summary>
+    /// <paramref name="value"/> as a JSON string literal, quotes included, escaped as the fixtures are: the recorded
+    /// <c>&lt;USER&gt;</c> placeholders stay literal, so <see cref="Read"/> finds the recorded <c>cwd</c>.
+    /// </summary>
+    public static string JsonString(string value) =>
+        "\"" + JsonEncodedText.Encode(value, JavaScriptEncoder.UnsafeRelaxedJsonEscaping).ToString() + "\"";
 }

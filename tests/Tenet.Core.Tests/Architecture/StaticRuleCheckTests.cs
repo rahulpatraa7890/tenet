@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
+using Tenet.Core.Tests.Git;
 
 namespace Tenet.Core.Tests.Architecture;
 
@@ -292,6 +293,19 @@ public sealed partial class StaticRuleCheckTests
             startInfo.Environment.Remove(name);
         }
 
+        // Nor the throw-away git home of the test run: on Linux and macOS NuGet's package cache is under the real HOME.
+        foreach (var (name, value) in IsolatedGitHome.OriginalEnvironment)
+        {
+            if (value is null)
+            {
+                startInfo.Environment.Remove(name);
+            }
+            else
+            {
+                startInfo.Environment[name] = value;
+            }
+        }
+
         startInfo.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
         startInfo.Environment["DOTNET_NOLOGO"] = "1";
         startInfo.Environment["DOTNET_CLI_UI_LANGUAGE"] = "en";
@@ -311,7 +325,8 @@ public sealed partial class StaticRuleCheckTests
         }
 
         var text = await output + await error;
-        Assert.DoesNotContain("error NU", text, StringComparison.Ordinal);
+        var restoreErrors = string.Join('\n', text.Split('\n').Where(line => line.Contains("error NU", StringComparison.Ordinal)).Distinct(StringComparer.Ordinal));
+        Assert.True(restoreErrors.Length == 0, restoreErrors);
         return text;
     }
 
