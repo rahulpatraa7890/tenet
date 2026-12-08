@@ -48,7 +48,9 @@ public sealed class GitClientCommandLineTests
         });
     }
 
-    // The filter drivers are listed first, by a call that itself carries the safe options.
+    // The filter drivers are listed first, by a call that itself carries the safe options. The pattern matches the
+    // driver name with nothing at all: in a UTF-8 locale "." in git's regex does not match a byte that is not UTF-8, so
+    // a pattern such as "^filter\..*\.clean$" would not list such a driver and it would not be blanked.
     [Fact]
     public async Task FR19_FilterDrivers_AreListedFirstWithGitConfig()
     {
@@ -59,7 +61,7 @@ public sealed class GitClientCommandLineTests
         var first = runner.Requests[0];
         Assert.Equal("config", Subcommand(first));
         Assert.Equal(
-            ["-z", "--get-regexp", @"^(filter\..*\.(clean|process|smudge)|extensions\.objectformat)$"],
+            ["-z", "--get-regexp", @"^(filter\.|extensions\.objectformat$)"],
             After(first, "config"));
     }
 

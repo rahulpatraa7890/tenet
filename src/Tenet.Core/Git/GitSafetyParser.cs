@@ -42,10 +42,16 @@ internal static class GitSafetyParser
                 continue;
             }
 
-            var lastDot = key.LastIndexOf((byte)'.');
-            if (!key.StartsWith(FilterPrefix) || lastDot < FilterPrefix.Length)
+            if (!key.StartsWith(FilterPrefix))
             {
                 return Failure("git config returned output Tenet cannot read.");
+            }
+
+            // Every key under "filter." is listed; only "filter.<name>.clean|process|smudge" names a program to blank.
+            var lastDot = key.LastIndexOf((byte)'.');
+            if (lastDot < FilterPrefix.Length || !IsFilterCommand(key[(lastDot + 1)..]))
+            {
+                continue;
             }
 
             // "filter..clean" is [filter ""]: an empty name cannot be blanked either, so it is refused too.
@@ -64,6 +70,10 @@ internal static class GitSafetyParser
 
         return Result<GitSafety>.Success(new GitSafety(repositoryRoot, [.. drivers], emptyTree));
     }
+
+    // git lists the variable name in lower case, whatever case the config file uses.
+    private static bool IsFilterCommand(ReadOnlySpan<byte> variable) =>
+        variable.SequenceEqual("clean"u8) || variable.SequenceEqual("process"u8) || variable.SequenceEqual("smudge"u8);
 
     // ASCII letters, digits, '.', '_' and '-' only: such a name is the same bytes in UTF-8, in argv, under any
     // Unicode normalisation, and contains no '=' (which would end the key of "-c filter.<name>.clean=").

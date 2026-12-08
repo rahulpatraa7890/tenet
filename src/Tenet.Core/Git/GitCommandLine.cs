@@ -8,8 +8,13 @@ namespace Tenet.Core.Git;
 /// </summary>
 internal static class GitCommandLine
 {
-    /// <summary>The config keys <see cref="SafetyQuery"/> lists: every filter command, and the object format.</summary>
-    public const string SafetyKeys = @"^(filter\..*\.(clean|process|smudge)|extensions\.objectformat)$";
+    /// <summary>
+    /// The config keys <see cref="SafetyQuery"/> lists: every key under <c>filter.</c>, and the object format. The driver
+    /// name is matched by nothing: in a UTF-8 locale "." in git's regex does not match a byte that is not UTF-8, so a
+    /// driver with such a name would not be listed, not be blanked, and run. <see cref="GitSafetyParser"/> picks the
+    /// filter commands out of the raw bytes.
+    /// </summary>
+    public const string SafetyKeys = @"^(filter\.|extensions\.objectformat$)";
 
     private const string Executable = "git";
     private static readonly string[] FilterCommands = ["clean", "process", "smudge"];
