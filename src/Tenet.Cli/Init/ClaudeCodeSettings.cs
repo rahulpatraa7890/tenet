@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Tenet.Core.Hooks;
@@ -6,100 +7,100 @@ using Tenet.Core.Results;
 namespace Tenet.Cli.Init;
 
 /// <summary>
-/// The text of the project's <c>.claude/settings.json</c> and how Tenet's hook entries go into it (SPEC.md §3.1, §7.11):
-/// which entries are there, and the file with the missing ones inserted. Init writes that result; uninstall checks its
-/// own result against it (§7.15), so both use this one definition of what init adds.
+/// Reads the project's <c>.claude/settings.json</c> and finds Tenet's hook entries in it (SPEC.md §3.1, §7.11), for
+/// <c>tenet init</c>, which adds the missing ones, <c>tenet doctor</c>, which reports what is missing or differs
+/// (§7.13, §7.14), and <c>tenet uninstall</c>, which checks its own result against what init inserts (§7.15), so all
+/// three use this one definition. The exact command string is an entry's Tenet marker, because JSON has no comments
+/// (R-SEC-15).
 /// </summary>
 internal static class ClaudeCodeSettings
 {
-    /// <summary>The file, as the developer sees it.</summary>
+    /// <summary>The file's path as shown to the developer.</summary>
     public const string Label = ".claude/settings.json";
 
     /// <summary>What a new file starts from: an empty object, so the hooks are inserted the same way as into an existing file.</summary>
     public const string EmptySettings = "{\n}\n";
 
-    /// <summary>Whether a Claude Code hook config has one of Tenet's entries.</summary>
-    public enum EntryState
-    {
-        /// <summary>No handler runs the entry's command.</summary>
-        Missing,
+    // Any command that runs Tenet's hook verb, however it is written.
+    private const string TenetHookCommand = "tenet hook";
 
-        /// <summary>A handler is exactly what Tenet writes.</summary>
-        Exact,
+    /// <summary>The full path of the file in <paramref name="repositoryRoot"/>.</summary>
+    public static string PathIn(string repositoryRoot) => Path.Combine(repositoryRoot, ".claude", "settings.json");
 
-        /// <summary>A handler runs Tenet's command but differs in type, timeout, matcher or spacing.</summary>
-        Different,
-    }
-
-    /// <summary>The outline of <paramref name="text"/>, or why Tenet does not edit it.</summary>
-    public static Result<SettingsOutline> Parse(string text)
+    /// <summary>
+    /// The settings in <paramref name="text"/>: a JSON object whose <c>hooks</c>, if present, is an object, with no member
+    /// name used twice in the root or anywhere below <c>hooks</c>. JSON.parse keeps the last of two equal names, so an
+    /// entry in the first would never run; such a file is ambiguous. A failure's message is the reason only.
+    /// </summary>
+    public static Result<ClaudeCodeSettingsOutline> Parse(string text)
     {
         var utf8 = Encoding.UTF8.GetBytes(text);
         var bomLength = utf8.AsSpan().StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF]) ? 3 : 0;
-        var outline = JsonOutline.Parse(utf8, bomLength, Label);
+        var outline = JsonOutline.Parse(utf8, bomLength);
         if (!outline.IsSuccess)
         {
-            return Result<SettingsOutline>.Failure(outline.Error);
+            return Result<ClaudeCodeSettingsOutline>.Failure(outline.Error);
         }
 
         if (outline.Value is not JsonOutlineObject root)
         {
-            return NotEditable("it is not a JSON object");
+            return Invalid("it is not a JSON object");
         }
 
-        // JSON.parse keeps the last of two members with the same name, so an entry inserted into the first would never
-        // run while init reported it added; such a file is ambiguous and left alone.
         var hooks = root.Find("hooks")?.Value;
-        if ((root.DuplicateName() ?? hooks?.FirstDuplicateName()) is { } duplicate)
+        if ((root.DuplicateName() ?? hooks?.FirstDuplicateName()) is not null)
         {
-            return NotEditable($"the name '{duplicate}' appears more than once in one object");
+            // The name is not repeated: it comes from the repository and could carry terminal control text.
+            return Invalid("a name appears more than once in one object");
         }
 
         return hooks is null or JsonOutlineObject
-            ? Result<SettingsOutline>.Success(new SettingsOutline(utf8, root, hooks as JsonOutlineObject))
-            : NotEditable("its 'hooks' is not an object");
+            ? Result<ClaudeCodeSettingsOutline>.Success(new ClaudeCodeSettingsOutline(utf8, root, hooks as JsonOutlineObject))
+            : Invalid("its 'hooks' is not an object");
     }
 
     /// <summary>
     /// Exact: a group with exactly the entry's matcher holds a handler that is exactly what Tenet writes. Different: some
-    /// handler runs Tenet's command (ignoring surrounding spaces) but differs in type, timeout, matcher or spacing, even
-    /// when an exact one is there too, because Claude Code would run both.
+    /// handler of the entry's event runs Tenet's command (ignoring surrounding spaces) but differs in type, timeout,
+    /// matcher or spacing, even when an exact one is there too: Claude Code would run both.
     /// </summary>
-    public static EntryState Find(JsonOutlineObject? hooks, ClaudeCodeHookEntry entry)
+    public static ClaudeCodeEntryState Find(JsonOutlineObject? hooks, ClaudeCodeHookEntry entry)
     {
-        if (hooks?.Find(entry.Event)?.Value is not JsonOutlineArray groups)
-        {
-            return EntryState.Missing;
-        }
-
         var sawExact = false;
         var sawDifferent = false;
-        foreach (var group in groups.Items.OfType<JsonOutlineObject>())
+        foreach (var (group, handler, command) in Handlers(hooks?.Find(entry.Event)?.Value))
         {
-            if (group.Find("hooks")?.Value is not JsonOutlineArray handlers)
+            if (command.Trim() != entry.Command)
             {
                 continue;
             }
 
-            foreach (var handler in handlers.Items.OfType<JsonOutlineObject>())
-            {
-                if (handler.Find("command")?.Value is not JsonOutlineValue { Text: { } command } || command.Trim() != entry.Command)
-                {
-                    continue;
-                }
-
-                var exact = command == entry.Command
-                    && handler.Find("type")?.Value is JsonOutlineValue { Text: "command" }
-                    && handler.Find("timeout")?.Value is JsonOutlineValue { Literal: { } timeout }
-                    && timeout == TimeoutText
-                    && (group.Find("matcher")?.Value is JsonOutlineValue { Text: var matcher } ? matcher == entry.Matcher : entry.Matcher is null);
-                sawExact |= exact;
-                sawDifferent |= !exact;
-            }
+            var exact = command == entry.Command
+                && handler.Find("type")?.Value is JsonOutlineValue { Text: "command" }
+                && handler.Find("timeout")?.Value is JsonOutlineValue { Literal: { } timeout }
+                && timeout == TimeoutText
+                && (group.Find("matcher")?.Value is JsonOutlineValue { Text: var matcher } ? matcher == entry.Matcher : entry.Matcher is null);
+            sawExact |= exact;
+            sawDifferent |= !exact;
         }
 
-        return sawDifferent ? EntryState.Different : sawExact ? EntryState.Exact : EntryState.Missing;
+        return sawDifferent ? ClaudeCodeEntryState.Different : sawExact ? ClaudeCodeEntryState.Exact : ClaudeCodeEntryState.Missing;
     }
+
+    /// <summary>
+    /// How many handlers run a <c>tenet hook</c> command that is none of <paramref name="entries"/> of their event: an
+    /// unknown event word, extra shell text, or Tenet's command under another event. Tenet never writes such an entry.
+    /// </summary>
+    public static int CountForeignTenetCommands(JsonOutlineObject? hooks, IReadOnlyList<ClaudeCodeHookEntry> entries) =>
+        hooks?.Members.Sum(member => Handlers(member.Value).Count(handler =>
+            handler.Command.Contains(TenetHookCommand, StringComparison.Ordinal)
+            && !entries.Any(entry => entry.Event == member.Name && entry.Command == handler.Command.Trim()))) ?? 0;
+
+    /// <summary>What Tenet writes for <paramref name="entry"/>, said when an entry differs from it.</summary>
+    public static string Differs(ClaudeCodeHookEntry entry) =>
+        $"the {entry.Event} entry running `{entry.Command}` is not exactly what Tenet writes "
+        + $"(type \"command\", \"timeout\": {HookCommand.TimeoutSeconds}"
+        + (entry.Matcher is { } matcher ? $", matcher \"{matcher}\"" : ", no matcher") + ")";
 
     /// <summary>
     /// True when <paramref name="group"/> is exactly a group Tenet writes for <paramref name="entry"/>: its matcher (when
@@ -116,9 +117,10 @@ internal static class ClaudeCodeSettings
 
     /// <summary>
     /// The settings with <paramref name="missing"/> inserted, in the file's own layout: a new <c>hooks</c> object, new
-    /// events at the end of it, or new groups at the end of an event's list. Insertions only (DECISIONS T1.15-h).
+    /// events at the end of it, or new groups at the end of an event's list. Insertions only (DECISIONS T1.15-h). A
+    /// failure's message is the reason only.
     /// </summary>
-    public static Result<string> Insert(SettingsOutline settings, IReadOnlyList<ClaudeCodeHookEntry> missing)
+    public static Result<string> Insert(ClaudeCodeSettingsOutline settings, IReadOnlyList<ClaudeCodeHookEntry> missing)
     {
         var insertions = new JsonInsertions(settings.Utf8);
         if (settings.Hooks is not { } hooksObject)
@@ -139,7 +141,7 @@ internal static class ClaudeCodeSettings
                         insertions.AddItems(groups, [.. group.Select(entry => (Action<Utf8JsonWriter>)(writer => WriteGroup(writer, entry)))]);
                         break;
                     default:
-                        return Result<string>.Failure(NotEditableError($"its '{group.Key}' hooks are not a list"));
+                        return Result<string>.Failure(new Error(ErrorCode.FileNotEditable, $"its '{group.Key}' hooks are not a list"));
                 }
             }
 
@@ -152,11 +154,7 @@ internal static class ClaudeCodeSettings
         return Result<string>.Success(Encoding.UTF8.GetString(insertions.ApplyTo()));
     }
 
-    private static string TimeoutText => HookCommand.TimeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
-
-    private static Result<SettingsOutline> NotEditable(string reason) => Result<SettingsOutline>.Failure(NotEditableError(reason));
-
-    private static Error NotEditableError(string reason) => new(ErrorCode.FileNotEditable, $"{Label} was not changed: {reason}.");
+    private static string TimeoutText => HookCommand.TimeoutSeconds.ToString(CultureInfo.InvariantCulture);
 
     private static void WriteEvents(Utf8JsonWriter writer, IEnumerable<ClaudeCodeHookEntry> missing)
     {
@@ -200,7 +198,49 @@ internal static class ClaudeCodeSettings
         writer.WriteEndArray();
         writer.WriteEndObject();
     }
+
+    // Every handler object with a string command, in the groups of one event's value. It takes the value, not the event
+    // name: looking each name up again would make a scan over every event quadratic in their number.
+    private static IEnumerable<(JsonOutlineObject Group, JsonOutlineObject Handler, string Command)> Handlers(JsonOutlineNode? eventValue)
+    {
+        if (eventValue is not JsonOutlineArray groups)
+        {
+            yield break;
+        }
+
+        foreach (var group in groups.Items.OfType<JsonOutlineObject>())
+        {
+            if (group.Find("hooks")?.Value is not JsonOutlineArray handlers)
+            {
+                continue;
+            }
+
+            foreach (var handler in handlers.Items.OfType<JsonOutlineObject>())
+            {
+                if (handler.Find("command")?.Value is JsonOutlineValue { Text: { } command })
+                {
+                    yield return (group, handler, command);
+                }
+            }
+        }
+    }
+
+    private static Result<ClaudeCodeSettingsOutline> Invalid(string reason) =>
+        Result<ClaudeCodeSettingsOutline>.Failure(new Error(ErrorCode.FileNotEditable, reason));
 }
 
-/// <summary>A parsed <c>.claude/settings.json</c>: its UTF-8 bytes, the root object and its <c>hooks</c> object (null when absent).</summary>
-internal sealed record SettingsOutline(byte[] Utf8, JsonOutlineObject Root, JsonOutlineObject? Hooks);
+/// <summary>A parsed <c>.claude/settings.json</c>: its UTF-8 bytes, the root object and its <c>hooks</c> object, if any.</summary>
+internal sealed record ClaudeCodeSettingsOutline(byte[] Utf8, JsonOutlineObject Root, JsonOutlineObject? Hooks);
+
+/// <summary>Whether one of Tenet's Claude Code hook entries is in the settings (<see cref="ClaudeCodeSettings.Find"/>).</summary>
+internal enum ClaudeCodeEntryState
+{
+    /// <summary>No handler of the event runs Tenet's command.</summary>
+    Missing,
+
+    /// <summary>Exactly what Tenet writes is there, and nothing that differs.</summary>
+    Exact,
+
+    /// <summary>A handler runs Tenet's command but differs from what Tenet writes.</summary>
+    Different,
+}

@@ -192,6 +192,9 @@ public sealed class CommitSyncTests
         public Task<Result<GitHooksLocation>> HooksLocationAsync(CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Commit capture does not look for hooks.");
 
+        public Task<Result<Version>> VersionAsync(CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Commit capture does not ask for git's version.");
+
         public bool HasHead { get; set; } = true;
 
         public Task<Result<bool>> HasHeadCommitAsync(CancellationToken cancellationToken) => Task.FromResult(Result<bool>.Success(HasHead));

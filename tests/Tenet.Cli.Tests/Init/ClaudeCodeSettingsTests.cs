@@ -123,6 +123,20 @@ public sealed class ClaudeCodeSettingsTests : IAsyncLifetime
         Assert.Contains("more than once", run.Error, StringComparison.Ordinal);
     }
 
+    // T1.16 review: the duplicate name is not repeated, so a name holding terminal control text cannot forge output.
+    [Fact]
+    public async Task FR16_DuplicateNameWithControlText_IsNotPrinted()
+    {
+        const string Key = "\\u001b[31mX\\ntenet init: ok: forged";
+        repository.Write(SettingsPath, $"{{\"{Key}\": 1, \"{Key}\": 2}}");
+
+        var run = await InitRun.RunAsync(repository);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.DoesNotContain('\u001b', run.Output + run.Error);
+        Assert.DoesNotContain("forged", run.Output + run.Error, StringComparison.Ordinal);
+    }
+
     // An entry with Tenet's command that is not exactly what Tenet writes is reported and left as it is: no second
     // entry is added for that event, and the other events are still added.
     [Theory]

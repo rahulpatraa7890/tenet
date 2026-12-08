@@ -1,16 +1,19 @@
 using System.CommandLine;
 using Microsoft.Extensions.Logging;
+using Tenet.Cli.Doctor;
 using Tenet.Cli.Init;
 using Tenet.Cli.Logging;
 using Tenet.Cli.Sync;
 using Tenet.Cli.Uninstall;
 using Tenet.Core.Config;
+using Tenet.Core.Doctor;
 using Tenet.Core.Git;
 using Tenet.Core.Init;
 using Tenet.Core.Logging;
 using Tenet.Core.Processes;
 using Tenet.Core.Redaction;
 using Tenet.Core.Repository;
+using Tenet.Core.Storage;
 using Tenet.Core.Time;
 
 namespace Tenet.Cli;
@@ -60,6 +63,7 @@ internal static class CompositionRoot
         root.Subcommands.Add(SyncCommand.Create(new SyncHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, environment.ClaudeHome)));
         root.Subcommands.Add(InitCommand.Create((noHooks, cancellationToken) => RunInitAsync(environment, noHooks, cancellationToken)));
         root.Subcommands.Add(UninstallCommand.Create((purge, cancellationToken) => RunUninstallAsync(environment, purge, cancellationToken)));
+        root.Subcommands.Add(DoctorCommand.Create((format, cancellationToken) => RunDoctorAsync(environment, format, cancellationToken)));
         return root;
     }
 
@@ -99,7 +103,7 @@ internal static class CompositionRoot
     {
         var files = new GuardedFiles();
         var deletions = new GuardedDeletions();
-        var committedFiles = new CommittedFileGuard(new GitIndex(CreateGitRunner(), repositoryRoot), shortNames, repositoryRoot);
+        var committedFiles = new CommittedFileGuard(new GitIndex(GitRunner(), repositoryRoot), shortNames, repositoryRoot);
         IUninstallStep[] steps =
         [
             new ClaudeCodeHooksRemovalStep(files, deletions, ClaudeCodeHookEntry.All),
@@ -110,23 +114,67 @@ internal static class CompositionRoot
         return new UninstallService(repositoryRoot, committedFiles, new InstalledRecord(files), steps);
     }
 
-    private static GitClient CreateGitClient(string repositoryRoot) => new(CreateGitRunner(), repositoryRoot);
+    /// <summary>
+    /// The checks of <c>tenet doctor</c> run in <paramref name="workingDirectory"/> (SPEC.md §7.14), in the order they are
+    /// printed. Outside a repository only the checks that need none run.
+    /// </summary>
+    internal static IReadOnlyList<IDiagnostic> CreateDiagnostics(string workingDirectory, ConfigFolders configFolders)
+    {
+        var repositoryRoot = RepositoryRootFinder.Find(workingDirectory);
 
-    private static TimeoutProcessRunner CreateGitRunner() => new(new SystemProcessRunner(), GitTimeout);
+        // `git --version` needs no repository; outside one, git runs in the working folder.
+        var git = CreateGitClient(repositoryRoot ?? Path.GetFullPath(workingDirectory));
+        var userConfig = new UserConfigDiagnostic(UserConfigPath.Resolve(configFolders), path => new YamlUserConfig(path));
+        if (repositoryRoot is null)
+        {
+            return [new GitDiagnostic(git), new RepositoryDiagnostic(null), userConfig];
+        }
+
+        var files = new GuardedFiles();
+        var repoConfig = new YamlRepoConfig(repositoryRoot);
+        var databasePath = Path.Combine(repositoryRoot, ".tenet", "tenet.db");
+        var database = new DatabaseInspector(databasePath, new SqliteConnectionFactory(databasePath));
+        return
+        [
+            new GitDiagnostic(git),
+            new RepositoryDiagnostic(repositoryRoot),
+            new TenetFolderDiagnostic(repositoryRoot),
+            userConfig,
+            new RepoConfigDiagnostic(repoConfig),
+            new ClaudeCodeHooksDiagnostic(repositoryRoot, files, repoConfig, ClaudeCodeHookEntry.All),
+
+            // Inspect only reads; the deletions are there because the setups also serve uninstall.
+            new GitHooksDiagnostic(repositoryRoot, git, repoConfig, CreateGitHookSetups(files, new GuardedDeletions())),
+            new DatabaseDiagnostic(
+                repositoryRoot,
+                new CommittedFileGuard(new GitIndex(GitRunner(), repositoryRoot), new Win32ShortNames(), repositoryRoot),
+                database,
+                TenetMigrations.CreateReader().Read().Count),
+        ];
+    }
+
+    private static GitClient CreateGitClient(string repositoryRoot) => new(GitRunner(), repositoryRoot);
+
+    private static TimeoutProcessRunner GitRunner() => new(new SystemProcessRunner(), GitTimeout);
 
     // The first setup that applies is used: the managers first, plain .git/hooks last (SPEC.md §7.11).
     private static IGitHookSetup[] CreateGitHookSetups(GuardedFiles files, GuardedDeletions deletions)
     {
         var scripts = new HookScripts(files, deletions);
+        var yamlCheck = new YamlHookConfigCheck(files);
         return
         [
             new HuskySetup(scripts),
-            new LefthookSetup(files),
-            new PreCommitFrameworkSetup(files),
+            new LefthookSetup(files, yamlCheck),
+            new PreCommitFrameworkSetup(files, yamlCheck),
             new HooksPathSetup(scripts),
             new GitHooksFolderSetup(scripts),
         ];
     }
+
+    private static Task<int> RunDoctorAsync(CliEnvironment environment, DoctorFormat format, CancellationToken cancellationToken) =>
+        new DoctorHandler(new DoctorService(CreateDiagnostics(environment.WorkingDirectory, environment.ConfigFolders)), environment.Output)
+            .RunAsync(format, cancellationToken);
 
     private static Task<int> RunInitAsync(CliEnvironment environment, bool noHooks, CancellationToken cancellationToken) =>
         RunInRepositoryAsync(environment, "init", repositoryRoot =>

@@ -1,3 +1,4 @@
+using Tenet.Core.Doctor;
 using Tenet.Core.Hooks;
 using Tenet.Core.Init;
 
@@ -16,6 +17,21 @@ internal sealed class HooksPathSetup(HookScripts scripts) : IGitHookSetup
 
     /// <inheritdoc />
     public bool Applies(GitHookSite site) => site.Location.ConfiguredPath is not null;
+
+    /// <inheritdoc />
+    public DiagnosticResult Inspect(GitHookSite site, IReadOnlyList<string> hookNames)
+    {
+        var folder = site.Location.Directory;
+        if (RelativeFolder(site) is not { } relative)
+        {
+            return DiagnosticResult.Warn(
+                $"git runs hooks from {folder} (core.hooksPath), which is outside this repository, so Tenet does not check them.",
+                "Make sure they run " + string.Join(" and ", hookNames.Select(hook => $"`{HookCommand.For(HookToolName.Git, hook)}` ({hook})")) + ".");
+        }
+
+        return DiagnosticResult.Combine([.. hookNames.Select(hook => scripts.Inspect(
+            site.RepositoryRoot, ScriptPath(site, hook), Display(relative, hook), hook, afterHuskyLoader: false))]);
+    }
 
     /// <inheritdoc />
     public IReadOnlyList<InitMessage> Install(GitHookSite site, IReadOnlyList<string> hookNames)

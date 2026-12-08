@@ -91,7 +91,7 @@ internal sealed class ClaudeCodeHooksRemovalStep(GuardedFiles files, GuardedDele
         var settings = ClaudeCodeSettings.Parse(text);
         if (!settings.IsSuccess)
         {
-            messages.Add(new InitMessage(InitOutcome.Refused, settings.Error.Message));
+            messages.Add(new InitMessage(InitOutcome.Refused, $"{Label} was not changed: {settings.Error.Message}."));
             return null;
         }
 
@@ -152,7 +152,7 @@ internal sealed class ClaudeCodeHooksRemovalStep(GuardedFiles files, GuardedDele
     // The text without Tenet's groups; an event list or the hooks object left empty goes too, but only when installed.yml
     // says init created it (T1.17-i), because an empty one the developer had looks byte for byte the same. Every range
     // comes from this one outline. With it, the blocks installed.yml records that go. Null when a node cannot be removed cleanly.
-    private (string Text, IReadOnlyList<InstalledItem> Blocks)? Removed(SettingsOutline settings, IReadOnlySet<InstalledItem> installed)
+    private (string Text, IReadOnlyList<InstalledItem> Blocks)? Removed(ClaudeCodeSettingsOutline settings, IReadOnlySet<InstalledItem> installed)
     {
         if (settings.Hooks is not { } hooks)
         {

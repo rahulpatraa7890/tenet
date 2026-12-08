@@ -1,3 +1,4 @@
+using Tenet.Core.Doctor;
 using Tenet.Core.Hooks;
 using Tenet.Core.Init;
 using Tenet.Core.Results;
@@ -9,13 +10,23 @@ namespace Tenet.Cli.Init;
 /// installs runs them. Tenet adds one <c>repo: local</c> entry with a <c>system</c> hook per git hook, keeping every
 /// other line as it is; <c>uninstall</c> takes those lines out again (§7.15).
 /// </summary>
-internal sealed class PreCommitFrameworkSetup(GuardedFiles files) : IGitHookSetup
+internal sealed class PreCommitFrameworkSetup(GuardedFiles files, YamlHookConfigCheck check) : IGitHookSetup
 {
     private const string FileName = ".pre-commit-config.yaml";
     private const int DefaultIndent = 2;
 
+    // Every line Tenet may write: the `repos:` key and a local repository with a hook for each git hook it handles.
+    private static readonly string[] TenetLines =
+        ["repos:", .. LocalRepository(0, DefaultIndent, [GitHooksStep.PreCommit, GitHooksStep.PostCommit])];
+
     /// <inheritdoc />
     public bool Applies(GitHookSite site) => File.Exists(Path.Combine(site.RepositoryRoot, FileName));
+
+    /// <inheritdoc />
+    public DiagnosticResult Inspect(GitHookSite site, IReadOnlyList<string> hookNames) =>
+        check.Inspect(
+            site, FileName, hookNames, hook => "entry: " + HookCommand.For(HookToolName.Git, hook), TenetLines,
+            hook => "pre-commit install --hook-type " + hook);
 
     /// <inheritdoc />
     public IReadOnlyList<InitMessage> Install(GitHookSite site, IReadOnlyList<string> hookNames)

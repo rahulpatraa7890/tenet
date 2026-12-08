@@ -1,3 +1,4 @@
+using Tenet.Core.Doctor;
 using Tenet.Core.Init;
 
 namespace Tenet.Cli.Init;
@@ -26,6 +27,22 @@ internal sealed class HuskySetup(HookScripts scripts) : IGitHookSetup
         var husky = Path.Combine(site.RepositoryRoot, Folder);
         var hooks = Path.TrimEndingDirectorySeparator(Path.GetFullPath(site.Location.Directory));
         return string.Equals(hooks, husky, comparison) || string.Equals(hooks, Path.Combine(husky, GeneratedFolder), comparison);
+    }
+
+    /// <inheritdoc />
+    public DiagnosticResult Inspect(GitHookSite site, IReadOnlyList<string> hookNames)
+    {
+        var results = hookNames
+            .Select(hook => scripts.Inspect(site.RepositoryRoot, Path.Combine(site.RepositoryRoot, Folder, hook), $"{Folder}/{hook}", hook, afterHuskyLoader: true))
+            .ToList();
+        if (site.Location.ConfiguredPath is null)
+        {
+            results.Add(DiagnosticResult.Warn(
+                "husky is not installed in this clone (git's core.hooksPath is not set), so git does not run the .husky scripts.",
+                "Install the project's dependencies (for example `npm install`) to set it up."));
+        }
+
+        return DiagnosticResult.Combine(results);
     }
 
     /// <inheritdoc />

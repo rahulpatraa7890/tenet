@@ -1,4 +1,3 @@
-using Tenet.Core.Hooks;
 using Tenet.Core.Init;
 
 namespace Tenet.Cli.Init;
@@ -26,7 +25,7 @@ internal sealed class ClaudeCodeHooksStep(GuardedFiles files, IReadOnlyList<Clau
 
     private IReadOnlyList<InitMessage> Merge(string repositoryRoot)
     {
-        var path = Path.Combine(repositoryRoot, ".claude", "settings.json");
+        var path = ClaudeCodeSettings.PathIn(repositoryRoot);
         var read = files.ReadText(repositoryRoot, path);
         var folderExisted = Directory.Exists(Path.GetDirectoryName(path));
         if (!read.IsSuccess)
@@ -34,10 +33,11 @@ internal sealed class ClaudeCodeHooksStep(GuardedFiles files, IReadOnlyList<Clau
             return [new InitMessage(InitOutcome.Refused, read.Error.Message)];
         }
 
+        // An ambiguous file (a name used twice) is left alone: an entry inserted into the ignored copy would never run.
         var settings = ClaudeCodeSettings.Parse(read.Value ?? ClaudeCodeSettings.EmptySettings);
         if (!settings.IsSuccess)
         {
-            return [new InitMessage(InitOutcome.Refused, settings.Error.Message)];
+            return [Refused(settings.Error.Message)];
         }
 
         var messages = new List<InitMessage>();
@@ -46,15 +46,13 @@ internal sealed class ClaudeCodeHooksStep(GuardedFiles files, IReadOnlyList<Clau
         {
             switch (ClaudeCodeSettings.Find(settings.Value.Hooks, entry))
             {
-                case ClaudeCodeSettings.EntryState.Exact:
+                case ClaudeCodeEntryState.Exact:
                     break;
-                case ClaudeCodeSettings.EntryState.Different:
+                case ClaudeCodeEntryState.Different:
                     messages.Add(new InitMessage(
                         InitOutcome.Refused,
-                        $"{Label}: the {entry.Event} entry running `{entry.Command}` is not exactly what Tenet writes "
-                        + $"(type \"command\", \"timeout\": {HookCommand.TimeoutSeconds}"
-                        + (entry.Matcher is { } matcher ? $", matcher \"{matcher}\"" : ", no matcher")
-                        + "), so Tenet did not change it. Fix it by hand, or remove it and run `tenet init` again."));
+                        $"{Label}: {ClaudeCodeSettings.Differs(entry)}, so Tenet did not change it. Fix it by hand, or remove it "
+                        + "and run `tenet init` again."));
                     break;
                 default:
                     missing.Add(entry);
@@ -70,7 +68,7 @@ internal sealed class ClaudeCodeHooksStep(GuardedFiles files, IReadOnlyList<Clau
         var merged = ClaudeCodeSettings.Insert(settings.Value, missing);
         if (!merged.IsSuccess)
         {
-            return [.. messages, new InitMessage(InitOutcome.Refused, merged.Error.Message)];
+            return [.. messages, Refused(merged.Error.Message)];
         }
 
         var written = files.WriteText(repositoryRoot, path, merged.Value, executable: false);
@@ -87,6 +85,8 @@ internal sealed class ClaudeCodeHooksStep(GuardedFiles files, IReadOnlyList<Clau
             : new InitMessage(InitOutcome.Refused, written.Error.Message));
         return messages;
     }
+
+    private static InitMessage Refused(string reason) => new(InitOutcome.Refused, $"{Label} was not changed: {reason}.");
 
     // The hooks object and event lists this insertion creates, for .tenet/installed.yml (T1.17-i): uninstall removes an
     // emptied one only when it is recorded, so an empty one the developer had comes back as it was.

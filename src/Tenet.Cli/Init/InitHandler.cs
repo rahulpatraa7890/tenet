@@ -26,7 +26,7 @@ internal sealed class InitHandler(InitService service, TextWriter output, TextWr
                 InitOutcome.Refused => (error, "refused"),
                 _ => (error, "error"),
             };
-            await writer.WriteLineAsync($"tenet init: {label}: {message.Text}").ConfigureAwait(false);
+            await writer.WriteLineAsync($"tenet init: {label}: {TerminalText.Escape(message.Text)}").ConfigureAwait(false);
         }
 
         return messages.Any(message => message.Outcome == InitOutcome.ConfigError) ? ConfigError
