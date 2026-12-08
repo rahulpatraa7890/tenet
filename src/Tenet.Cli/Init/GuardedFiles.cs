@@ -71,7 +71,7 @@ internal sealed class GuardedFiles
             }
 
             return total > maxBytes
-                ? Result<string?>.Failure(NotEditable(path, $"it is larger than {maxBytes} bytes"))
+                ? Result<string?>.Failure(NotEditable(path, FormattableString.Invariant($"it is larger than {maxBytes} bytes")))
                 : Result<string?>.Success(StrictUtf8.GetString(buffer, 0, total));
         }
         catch (System.Text.DecoderFallbackException)
@@ -98,6 +98,17 @@ internal sealed class GuardedFiles
             return Result.Failure(refused);
         }
 
+        // Encoded first: text that is not valid UTF-16 (a lone surrogate) is refused before any file is made.
+        byte[] bytes;
+        try
+        {
+            bytes = StrictUtf8.GetBytes(text);
+        }
+        catch (System.Text.EncoderFallbackException)
+        {
+            return Result.Failure(NotEditable(path, "the new text cannot be written as UTF-8"));
+        }
+
         var fullPath = Path.GetFullPath(path);
         var folder = Path.GetDirectoryName(fullPath)!;
         var temporary = Path.Combine(folder, $".{Path.GetFileName(fullPath)}.tenet-{Guid.NewGuid():N}.tmp");
@@ -106,8 +117,9 @@ internal sealed class GuardedFiles
             CreateFolders(baseFolder, folder);
             var exists = File.Exists(fullPath);
 
-            // Checked once more right before the replace: a link created since the first check is refused. The rename
-            // replaces a link itself rather than following it, and a new file is never moved over anything.
+            // Checked once more after the folders are made and before the temporary file is written: a link created since the
+            // first check is refused. A link made after this check is not followed either: the move replaces a link itself
+            // rather than writing through it, and a new file is never moved over anything (overwrite is false).
             if (Refuse(baseFolder, fullPath) is { } link)
             {
                 return Result.Failure(link);
@@ -122,7 +134,7 @@ internal sealed class GuardedFiles
             using (var stream = new FileStream(temporary, options))
             {
                 beforeStep(WriteStep.Write);
-                stream.Write(StrictUtf8.GetBytes(text));
+                stream.Write(bytes);
                 beforeStep(WriteStep.Flush);
                 stream.Flush(flushToDisk: true);
             }

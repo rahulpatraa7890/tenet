@@ -183,6 +183,22 @@ public sealed class GuardedFilesTests : IDisposable
         Assert.Empty(Directory.GetFiles(root));
     }
 
+    // Text that cannot be written as UTF-8 (a lone surrogate) is refused before any file is made: the old file stays
+    // byte for byte and no temporary file is left.
+    [Fact]
+    public void RSec17_TextThatCannotBeEncoded_IsRefusedBeforeAnyFileIsMade()
+    {
+        var path = Path.Combine(root, "AGENTS.md");
+        File.WriteAllText(path, "old\n");
+
+        var result = files.WriteText(root, path, "new \uD800 text\n", executable: false);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCode.FileNotEditable, result.Error.Code);
+        Assert.Equal("old\n", File.ReadAllText(path));
+        Assert.Equal(["AGENTS.md"], Directory.GetFiles(root).Select(Path.GetFileName));
+    }
+
     private static GuardedFiles FailingAt(WriteStep failing) => new(step =>
     {
         if (step == failing)

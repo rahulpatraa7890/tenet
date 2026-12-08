@@ -122,10 +122,16 @@ public sealed class TranscriptIngest
         }
 
         // A FIFO or device reports a length of 0, and opening one for reading can wait for a writer (owner decision Q7,
-        // 2026-12-08): a transcript that reports no content is not opened; there is nothing in it to read.
+        // 2026-12-08): a transcript that reports no content is not opened; there is nothing in it to read. After lines
+        // were read it was replaced (step 4), so the offset goes back to 0.
         if (ReportsNoContent(path))
         {
-            return new TranscriptParseResult([], [], session.ReadOffset, null);
+            if (session.ReadOffset > 0)
+            {
+                IngestLog.TranscriptReplaced(logger, session.Id, session.ReadOffset, 0);
+            }
+
+            return new TranscriptParseResult([], [], 0, null);
         }
 
         if (OpenReadOnly(path) is not { } transcript)

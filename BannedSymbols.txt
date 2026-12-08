@@ -184,3 +184,5 @@ M:System.IO.StreamWriter.#ctor(System.String,System.Text.Encoding,System.IO.File
 M:System.IO.FileStream.#ctor(System.String,System.IO.FileStreamOptions);R-SEC-17: write, move and delete files through GuardedFiles and GuardedDeletions
 T:System.IO.FileStreamOptions;R-SEC-17: write, move and delete files through GuardedFiles and GuardedDeletions
 T:System.IO.RandomAccess;R-SEC-17: write, move and delete files through GuardedFiles and GuardedDeletions
+M:System.IO.FileStream.#ctor(System.String,System.IO.FileMode);R-SEC-17: write, move and delete files through GuardedFiles and GuardedDeletions
+M:System.IO.Path.GetTempFileName;R-SEC-17: write, move and delete files through GuardedFiles and GuardedDeletions

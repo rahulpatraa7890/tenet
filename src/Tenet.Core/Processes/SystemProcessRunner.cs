@@ -46,17 +46,19 @@ public sealed class SystemProcessRunner : IProcessRunner
         {
             await WriteStandardInputAsync(process, request.StandardInput, cancellationToken).ConfigureAwait(false);
             await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-            if (await standardOutput.WaitAsync(cancellationToken).ConfigureAwait(false) is not { } outputBytes)
+            var outputBytes = await standardOutput.WaitAsync(cancellationToken).ConfigureAwait(false);
+            var errorText = await standardError.WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (outputBytes is null)
             {
                 return Result<ProcessOutput>.Failure(new Error(
                     ErrorCode.ProcessOutputTooLarge,
-                    $"'{request.FileName}' wrote more than {request.MaxOutputBytes} bytes and was stopped."));
+                    FormattableString.Invariant($"'{request.FileName}' wrote more than {request.MaxOutputBytes} bytes and was stopped.")));
             }
 
             return Result<ProcessOutput>.Success(new ProcessOutput(
                 process.ExitCode,
                 Utf8.GetString(outputBytes),
-                Utf8.GetString(await standardError.WaitAsync(cancellationToken).ConfigureAwait(false)))
+                errorText)
             {
                 StandardOutputBytes = outputBytes,
             });
@@ -89,8 +91,8 @@ public sealed class SystemProcessRunner : IProcessRunner
         return buffer.ToArray();
     }
 
-    // The first `keptBytes` of the stream; the rest is read and dropped, so the child never blocks on a full pipe.
-    private static async Task<byte[]> ReadStartAsync(Stream stream, int keptBytes)
+    // The first `keptBytes` of the stream as text; the rest is read and dropped, so the child never blocks on a full pipe.
+    private static async Task<string> ReadStartAsync(Stream stream, int keptBytes)
     {
         using var buffer = new MemoryStream();
         var chunk = new byte[ChunkBytes];
@@ -100,7 +102,7 @@ public sealed class SystemProcessRunner : IProcessRunner
             buffer.Write(chunk, 0, (int)Math.Min(read, keptBytes - buffer.Length));
         }
 
-        return buffer.ToArray();
+        return Utf8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
     }
 
     // The child never reads Tenet's own stdin (a hook payload): it gets the request's input or nothing, then end of file.
