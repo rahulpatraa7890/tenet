@@ -334,6 +334,36 @@ public sealed class CommittedFileGuardTests : IAsyncLifetime
         Assert.Empty(git.Requests);
     }
 
+    // A submodule's checkout has a .git FILE, not a folder; it is refused the same way.
+    [Fact]
+    public async Task RSec9_AGitFileAtANamedFolder_WithNoFileInIt_IsRefused_BeforeAnyGitProcess()
+    {
+        repository.Write(".tenet/logs/.git", "gitdir: ../../elsewhere\n");
+        repository.Write(".tenet/tenet.db", "x");
+
+        var tracked = await Guard().TrackedAsync(Database, [".tenet/logs"], Token);
+
+        Assert.Equal(ErrorCode.ConfigInvalid, tracked.Error.Code);
+        Assert.Contains(".tenet/logs is a git submodule or nested repository", tracked.Error.Message, StringComparison.Ordinal);
+        Assert.Empty(git.Requests);
+    }
+
+    [Fact]
+    public async Task AFolderOutsideDotTenet_IsAnArgumentErrorNamingFolders()
+    {
+        var thrown = await Assert.ThrowsAsync<ArgumentException>(() => Guard().TrackedAsync(Database, ["logs"], Token));
+
+        Assert.Equal("folders", thrown.ParamName);
+    }
+
+    [Fact]
+    public async Task AFileOutsideDotTenet_IsAnArgumentErrorNamingFiles()
+    {
+        var thrown = await Assert.ThrowsAsync<ArgumentException>(() => Guard().TrackedAsync(["tenet.db"], [".tenet/logs"], Token));
+
+        Assert.Equal("files", thrown.ParamName);
+    }
+
     [Fact]
     public async Task RSec9_APlainNamedFolder_IsAccepted()
     {

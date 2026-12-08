@@ -82,7 +82,7 @@ internal static class MarkedLines
     /// <paramref name="text"/> without every line that is <paramref name="line"/> (ignoring surrounding spaces): the
     /// inverse of <see cref="Insert"/>, which takes the line's own line break, or the one before a last line without one.
     /// </summary>
-    public static string RemoveLines(string text, string line) =>
+    public static string RemoveTrimmedLines(string text, string line) =>
         string.Join('\n', text.Split('\n').Where(current => current.Trim() != line));
 
     /// <summary>Every line that ends with Tenet's marker, without its indentation and line break.</summary>
@@ -137,18 +137,18 @@ internal static class MarkedLines
     /// a line at the end with no line break takes the LF before it, which <see cref="Insert"/> added. A line that differs in
     /// any byte (indentation, a CR, other text) stays.
     /// </summary>
-    public static string RemoveLine(string text, string line) => RemoveLines(text, content => content == line, crlfBeforeLast: false);
+    public static string RemoveExactLines(string text, string line) => RemoveLinesWhere(text, content => content == line, crlfBeforeLast: false);
 
     /// <summary>
     /// Removes every line that ends with Tenet's marker, with its line break; a marked last line with no line break takes
     /// the line break before it (CRLF when the text has one there). The inverse of what <see cref="YamlInsertions"/> adds.
     /// </summary>
     public static string RemoveMarkedLines(string text) =>
-        RemoveLines(text, content => IsMarked(content.TrimEnd('\r')), crlfBeforeLast: true);
+        RemoveLinesWhere(text, content => IsMarked(content.TrimEnd('\r')), crlfBeforeLast: true);
 
     private static bool IsMarked(string line) => line.EndsWith(" " + Core.Hooks.HookCommand.Marker, StringComparison.Ordinal);
 
-    private static string RemoveLines(string text, Func<string, bool> remove, bool crlfBeforeLast)
+    private static string RemoveLinesWhere(string text, Func<string, bool> remove, bool crlfBeforeLast)
     {
         var kept = new System.Text.StringBuilder(text.Length);
         for (var start = 0; start < text.Length;)

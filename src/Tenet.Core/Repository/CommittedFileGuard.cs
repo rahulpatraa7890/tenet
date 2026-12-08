@@ -71,10 +71,8 @@ public sealed class CommittedFileGuard
     {
         ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(folders);
-        if (files.Concat(folders).FirstOrDefault(path => !path.StartsWith(TenetFolder.Name + "/", StringComparison.Ordinal)) is { } outside)
-        {
-            throw new ArgumentException($"{outside} is not below {TenetFolder.Name}/.", nameof(files));
-        }
+        ThrowIfOutsideTenet(files, nameof(files));
+        ThrowIfOutsideTenet(folders, nameof(folders));
 
         // Only a file on disk can be opened, so only those are asked about. .tenet and the named folders are always asked
         // about; another folder below .tenet only when it holds such a file (a submodule deeper inside .tenet does not
@@ -96,7 +94,6 @@ public sealed class CommittedFileGuard
     private async Task<Result<IReadOnlyList<TrackedFile>>> AskAsync(
         List<string> onDisk, SortedSet<string> folders, CancellationToken cancellationToken)
     {
-
         // A checked-out submodule or a nested repository shows on disk, so it is refused without starting git.
         if (folders.FirstOrDefault(folder => HasGit(Path.Combine(repoRoot, folder))) is { } nested)
         {
@@ -178,6 +175,14 @@ public sealed class CommittedFileGuard
 
         known[path] = spelled;
         return Result<string[]>.Success(spelled);
+    }
+
+    private static void ThrowIfOutsideTenet(IReadOnlyList<string> paths, string parameterName)
+    {
+        if (paths.FirstOrDefault(path => !path.StartsWith(TenetFolder.Name + "/", StringComparison.Ordinal)) is { } outside)
+        {
+            throw new ArgumentException($"{outside} is not below {TenetFolder.Name}/.", parameterName);
+        }
     }
 
     private static bool HasGit(string folder)

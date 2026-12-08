@@ -89,7 +89,7 @@ internal sealed class HookScripts(GuardedFiles files, GuardedDeletions deletions
                 : [];
         }
 
-        var kept = MarkedLines.RemoveLine(script, HookCommand.ScriptLine(HookToolName.Git, hookName, stopsOnFailure: hookName == StoppingHook));
+        var kept = MarkedLines.RemoveExactLines(script, HookCommand.ScriptLine(HookToolName.Git, hookName, stopsOnFailure: hookName == StoppingHook));
         var messages = MarkedLines.MarkedLinesOf(kept)
             .Select(line => new InitMessage(
                 InitOutcome.Refused,
@@ -161,7 +161,7 @@ internal sealed class HookScripts(GuardedFiles files, GuardedDeletions deletions
 
         // Where init puts the line: the script without it, given to init's own insertion, must give the script back.
         // Anywhere later, an earlier `exit` or `exec` (or a failing command under `set -e`) would skip Tenet.
-        var withoutTenet = MarkedLines.RemoveLines(text, line);
+        var withoutTenet = MarkedLines.RemoveTrimmedLines(text, line);
         var placed = afterHuskyLoader
             ? MarkedLines.InsertAfterHuskyLoaderLine(withoutTenet, line)
             : MarkedLines.InsertAfterInterpreterLine(withoutTenet, line);

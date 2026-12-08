@@ -158,7 +158,7 @@ public sealed class MarkedLinesTests
     {
         var inserted = MarkedLines.InsertAfterInterpreterLine(existing, Line);
 
-        Assert.Equal(existing, MarkedLines.RemoveLine(inserted, Line));
+        Assert.Equal(existing, MarkedLines.RemoveExactLines(inserted, Line));
     }
 
     [Theory]
@@ -168,7 +168,7 @@ public sealed class MarkedLinesTests
     {
         var inserted = MarkedLines.InsertAfterHuskyLoaderLine(existing, Line);
 
-        Assert.Equal(existing, MarkedLines.RemoveLine(inserted, Line));
+        Assert.Equal(existing, MarkedLines.RemoveExactLines(inserted, Line));
     }
 
     [Theory]
@@ -178,7 +178,7 @@ public sealed class MarkedLinesTests
     [InlineData("tenet hook git pre-commit # tenet\n")]
     public void FR20_RemoveLine_KeepsALineThatDiffersInAnyByte(string script)
     {
-        Assert.Equal(script, MarkedLines.RemoveLine(script, Line));
+        Assert.Equal(script, MarkedLines.RemoveExactLines(script, Line));
         Assert.Single(MarkedLines.MarkedLinesOf(script));
     }
 

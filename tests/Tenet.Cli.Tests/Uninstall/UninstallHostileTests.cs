@@ -617,6 +617,42 @@ public sealed class UninstallHostileTests : IAsyncLifetime
         Assert.DoesNotContain(".tenet/logs/", run.Output, StringComparison.Ordinal);
     }
 
+    // A submodule's checkout holds a .git FILE (gitdir: …), not a folder; it refuses the purge the same way.
+    [Fact]
+    public async Task FR20_PurgeWithAGitFileAtLogs_DeletesNothing()
+    {
+        repository.Write(".tenet/logs/.git", "gitdir: ../../.git/modules/logs\n");
+        repository.Write(".tenet/logs/tenet-20261126.log", "line\n");
+        repository.Write(".tenet/tenet.db", "db");
+
+        var run = await UninstallRun.RunAsync(repository, purge: true);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Contains(".tenet/logs is a git submodule or nested repository", run.Error, StringComparison.Ordinal);
+        Assert.Equal("db", repository.Read(".tenet/tenet.db"));
+        Assert.Equal("line\n", repository.Read(".tenet/logs/tenet-20261126.log"));
+        Assert.Equal("gitdir: ../../.git/modules/logs\n", repository.Read(".tenet/logs/.git"));
+    }
+
+    // A gitlink committed in another letter case, with no folder on disk at all, still purges nothing.
+    [Fact]
+    public async Task FR20_PurgeWithAnUpperCaseGitlinkAtLogs_AndNoFolder_DeletesNothing()
+    {
+        repository.Write("seed.txt", "x\n");
+        await repository.GitAsync("add", "seed.txt");
+        await repository.GitAsync("commit", "--quiet", "-m", "seed");
+        var head = (await repository.GitAsync("rev-parse", "HEAD")).Trim();
+        await repository.GitAsync("update-index", "--add", "--cacheinfo", $"160000,{head},.TENET/LOGS");
+        repository.Write(".tenet/tenet.db", "db");
+        Assert.False(Directory.Exists(repository.PathOf(Path.Combine(".tenet", "logs"))));
+
+        var run = await UninstallRun.RunAsync(repository, purge: true);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Contains(".tenet/logs is a git submodule or nested repository", run.Error, StringComparison.Ordinal);
+        Assert.Equal("db", repository.Read(".tenet/tenet.db"));
+    }
+
     // SPEC.md §7.14 (T1.16 security review): text read from the repository reaches the terminal escaped. A hook line, a
     // settings command carry a control character and a bidi override, and a purged file name a bidi override (Windows
     // allows no control character in a file name).
