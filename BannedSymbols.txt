@@ -24,6 +24,13 @@ M:Microsoft.Data.Sqlite.SqliteConnection.#ctor(System.String);R-ARCH-4: open con
 
 # R-ARCH-4, R-SEC-3: the network only behind IChatClient in Tenet.Agent; no class implements it with HttpClient yet.
 T:System.Net.Http.HttpClient;R-ARCH-4: network calls go through IChatClient
+T:System.Net.Http.SocketsHttpHandler;R-ARCH-4: network calls go through IChatClient
+T:System.Net.Sockets.Socket;R-ARCH-4: network calls go through IChatClient
+T:System.Net.Sockets.TcpClient;R-ARCH-4: network calls go through IChatClient
+T:System.Net.Sockets.UdpClient;R-ARCH-4: network calls go through IChatClient
+T:System.Net.WebRequest;R-ARCH-4: network calls go through IChatClient
+T:System.Net.HttpWebRequest;R-ARCH-4: network calls go through IChatClient
+T:System.Net.WebClient;R-ARCH-4: network calls go through IChatClient
 
 # R-AOT-2: no type lookup by name, reflection-based creation or runtime code generation.
 M:System.Type.GetType(System.String);R-AOT-2: no type lookup by name
@@ -40,6 +47,13 @@ M:System.Linq.Expressions.Expression`1.Compile;R-AOT-2: no runtime code generati
 M:System.Linq.Expressions.Expression`1.Compile(System.Boolean);R-AOT-2: no runtime code generation
 M:System.Linq.Expressions.Expression`1.Compile(System.Runtime.CompilerServices.DebugInfoGenerator);R-AOT-2: no runtime code generation
 N:System.Reflection.Emit;R-AOT-2: no runtime code generation
+M:System.Type.GetTypeFromProgID(System.String);R-AOT-2: no type lookup by name
+M:System.Type.GetTypeFromProgID(System.String,System.Boolean);R-AOT-2: no type lookup by name
+M:System.Type.GetTypeFromProgID(System.String,System.String);R-AOT-2: no type lookup by name
+M:System.Type.GetTypeFromProgID(System.String,System.String,System.Boolean);R-AOT-2: no type lookup by name
+M:System.Reflection.Assembly.GetType(System.String);R-AOT-2: no type lookup by name
+M:System.Reflection.Assembly.GetType(System.String,System.Boolean);R-AOT-2: no type lookup by name
+M:System.Reflection.Assembly.GetType(System.String,System.Boolean,System.Boolean);R-AOT-2: no type lookup by name
 
 # R-CODE-4: no blocking on a task; await it.
 P:System.Threading.Tasks.Task`1.Result;R-CODE-4: await the task
@@ -50,6 +64,18 @@ M:System.Threading.Tasks.Task.Wait(System.TimeSpan);R-CODE-4: await the task
 M:System.Threading.Tasks.Task.Wait(System.Threading.CancellationToken);R-CODE-4: await the task
 M:System.Threading.Tasks.Task.Wait(System.Int32,System.Threading.CancellationToken);R-CODE-4: await the task
 M:System.Threading.Tasks.Task.Wait(System.TimeSpan,System.Threading.CancellationToken);R-CODE-4: await the task
+M:System.Threading.Tasks.Task.WaitAll(System.Threading.Tasks.Task[]);R-CODE-4: await Task.WhenAll
+M:System.Threading.Tasks.Task.WaitAll(System.ReadOnlySpan{System.Threading.Tasks.Task});R-CODE-4: await Task.WhenAll
+M:System.Threading.Tasks.Task.WaitAll(System.Collections.Generic.IEnumerable{System.Threading.Tasks.Task},System.Threading.CancellationToken);R-CODE-4: await Task.WhenAll
+M:System.Threading.Tasks.Task.WaitAll(System.Threading.Tasks.Task[],System.Int32);R-CODE-4: await Task.WhenAll
+M:System.Threading.Tasks.Task.WaitAll(System.Threading.Tasks.Task[],System.Int32,System.Threading.CancellationToken);R-CODE-4: await Task.WhenAll
+M:System.Threading.Tasks.Task.WaitAll(System.Threading.Tasks.Task[],System.Threading.CancellationToken);R-CODE-4: await Task.WhenAll
+M:System.Threading.Tasks.Task.WaitAll(System.Threading.Tasks.Task[],System.TimeSpan);R-CODE-4: await Task.WhenAll
+M:System.Threading.Tasks.Task.WaitAny(System.Threading.Tasks.Task[]);R-CODE-4: await Task.WhenAny
+M:System.Threading.Tasks.Task.WaitAny(System.Threading.Tasks.Task[],System.Int32);R-CODE-4: await Task.WhenAny
+M:System.Threading.Tasks.Task.WaitAny(System.Threading.Tasks.Task[],System.Int32,System.Threading.CancellationToken);R-CODE-4: await Task.WhenAny
+M:System.Threading.Tasks.Task.WaitAny(System.Threading.Tasks.Task[],System.Threading.CancellationToken);R-CODE-4: await Task.WhenAny
+M:System.Threading.Tasks.Task.WaitAny(System.Threading.Tasks.Task[],System.TimeSpan);R-CODE-4: await Task.WhenAny
 
 # R-ERR-3: exit codes leave through Main (SPEC.md section 4).
 M:System.Environment.Exit(System.Int32);R-ERR-3: return the exit code from Main
@@ -57,3 +83,5 @@ M:System.Environment.Exit(System.Int32);R-ERR-3: return the exit code from Main
 # R-SOLID-D: no service locator; dependencies come through the constructor.
 M:System.IServiceProvider.GetService(System.Type);R-SOLID-D: take the dependency through the constructor
 T:Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions;R-SOLID-D: take the dependency through the constructor
+T:Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions;R-SOLID-D: take the dependency through the constructor
+T:Microsoft.Extensions.DependencyInjection.ActivatorUtilities;R-SOLID-D: take the dependency through the constructor

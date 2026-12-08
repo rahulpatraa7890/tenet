@@ -50,6 +50,11 @@
 # R-ARCH-9, R-CODE-11: the banned API list and the analyzer settings with their per-file exemptions
 /BannedSymbols.txt                @rahulpatraa7890
 /.editorconfig                    @rahulpatraa7890
+# The exempted classes (each may use every banned API) and the test that proves the bans
+/src/Tenet.Core/Processes/SystemProcessRunner.cs             @rahulpatraa7890
+/src/Tenet.Core/Time/SystemClock.cs                          @rahulpatraa7890
+/src/Tenet.Core/Storage/SqliteConnectionFactory.cs           @rahulpatraa7890
+/tests/Tenet.Core.Tests/Architecture/StaticRuleCheckTests.cs @rahulpatraa7890
 
 # The binding documents and agent rules: changes need the owner's approval (R-DOC-1, AGENTS.md §7)
 /AGENTS.md                        @rahulpatraa7890

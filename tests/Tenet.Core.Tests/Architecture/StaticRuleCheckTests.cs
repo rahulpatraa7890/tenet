@@ -60,13 +60,39 @@ public sealed partial class StaticRuleCheckTests
         ("src/Probe/DateTimeOffsetUtcNow.cs", "_ = System.DateTimeOffset.UtcNow;", ["RS0030"]),
         ("src/Probe/SqliteConnectionNew.cs", "using var connection = new Microsoft.Data.Sqlite.SqliteConnection(\"Data Source=x\");", ["RS0030"]),
         ("src/Probe/SqliteConnectionNewEmpty.cs", "using var connection = new Microsoft.Data.Sqlite.SqliteConnection();", ["RS0030"]),
+        ("src/Probe/ProcessStartArguments.cs", "_ = System.Diagnostics.Process.Start(\"git\", \"status\");", ["RS0030"]),
+        ("src/Probe/ProcessStartSecureString.cs", "_ = System.Diagnostics.Process.Start(\"git\", \"user\", new System.Security.SecureString(), \"domain\");", ["CA1416", "RS0030"]),
+        ("src/Probe/ProcessStartArgumentsSecureString.cs", "_ = System.Diagnostics.Process.Start(\"git\", \"status\", \"user\", new System.Security.SecureString(), \"domain\");", ["CA1416", "RS0030"]),
         ("src/Probe/HttpClientNew.cs", "using var client = new System.Net.Http.HttpClient();", ["RS0030"]),
+        ("src/Probe/TcpClientNew.cs", "using var client = new System.Net.Sockets.TcpClient();", ["RS0030"]),
+        ("src/Probe/UdpClientNew.cs", "using var client = new System.Net.Sockets.UdpClient();", ["RS0030"]),
+        ("src/Probe/SocketNew.cs", "using var socket = new System.Net.Sockets.Socket(System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp);", ["RS0030"]),
+        ("src/Probe/SocketsHttpHandlerNew.cs", "using var handler = new System.Net.Http.SocketsHttpHandler();", ["RS0030"]),
+        ("src/Probe/WebRequestType.cs", "_ = typeof(System.Net.WebRequest);", ["RS0030"]),
+        ("src/Probe/HttpWebRequestType.cs", "_ = typeof(System.Net.HttpWebRequest);", ["RS0030"]),
+        ("src/Probe/WebClientType.cs", "_ = typeof(System.Net.WebClient);", ["RS0030"]),
 
         // R-AOT-2: no reflection-based creation, type lookup by name or runtime code generation.
+        ("src/Probe/TypeGetTypeName.cs", "_ = System.Type.GetType(\"System.String\");", ["RS0030"]),
         ("src/Probe/TypeGetType.cs", "_ = System.Type.GetType(\"System.String\", throwOnError: true);", ["RS0030"]),
+        ("src/Probe/TypeGetTypeIgnoreCase.cs", "_ = System.Type.GetType(\"System.String\", throwOnError: true, ignoreCase: false);", ["RS0030"]),
+        ("src/Probe/TypeGetTypeResolvers.cs", "_ = System.Type.GetType(\"System.String\", assemblyResolver: null, typeResolver: null);", ["RS0030"]),
+        ("src/Probe/TypeGetTypeResolversThrow.cs", "_ = System.Type.GetType(\"System.String\", assemblyResolver: null, typeResolver: null, throwOnError: true);", ["RS0030"]),
+        ("src/Probe/TypeGetTypeResolversIgnoreCase.cs", "_ = System.Type.GetType(\"System.String\", assemblyResolver: null, typeResolver: null, throwOnError: true, ignoreCase: false);", ["RS0030"]),
+        ("src/Probe/TypeGetTypeFromProgId.cs", "_ = System.Type.GetTypeFromProgID(\"x\");", ["CA1416", "RS0030"]),
+        ("src/Probe/TypeGetTypeFromProgIdThrow.cs", "_ = System.Type.GetTypeFromProgID(\"x\", throwOnError: true);", ["CA1416", "RS0030"]),
+        ("src/Probe/TypeGetTypeFromProgIdServer.cs", "_ = System.Type.GetTypeFromProgID(\"x\", \"server\");", ["CA1416", "RS0030"]),
+        ("src/Probe/TypeGetTypeFromProgIdServerThrow.cs", "_ = System.Type.GetTypeFromProgID(\"x\", \"server\", throwOnError: true);", ["CA1416", "RS0030"]),
+        ("src/Probe/AssemblyGetType.cs", "_ = typeof(string).Assembly.GetType(\"System.String\");", ["IL2026", "RS0030"]),
+        ("src/Probe/AssemblyGetTypeThrow.cs", "_ = typeof(string).Assembly.GetType(\"System.String\", throwOnError: true);", ["IL2026", "RS0030"]),
+        ("src/Probe/AssemblyGetTypeIgnoreCase.cs", "_ = typeof(string).Assembly.GetType(\"System.String\", throwOnError: true, ignoreCase: false);", ["IL2026", "RS0030"]),
         ("src/Probe/ActivatorCreateInstance.cs", "_ = System.Activator.CreateInstance<System.Text.StringBuilder>();", ["RS0030"]),
         ("src/Probe/ExpressionCompile.cs", "System.Linq.Expressions.Expression<System.Func<int>> lambda = () => 1; _ = lambda.Compile();", ["RS0030"]),
+        ("src/Probe/ExpressionCompileInterpreted.cs", "System.Linq.Expressions.Expression<System.Func<int>> lambda = () => 1; _ = lambda.Compile(preferInterpretation: true);", ["RS0030"]),
+        ("src/Probe/ExpressionCompileDebugInfo.cs", "System.Linq.Expressions.Expression<System.Func<int>> lambda = () => 1; _ = lambda.Compile(debugInfoGenerator: null!);", ["RS0030"]),
         ("src/Probe/LambdaExpressionCompile.cs", "System.Linq.Expressions.LambdaExpression lambda = (System.Linq.Expressions.Expression<System.Func<int>>)(() => 1); _ = lambda.Compile();", ["RS0030"]),
+        ("src/Probe/LambdaExpressionCompileInterpreted.cs", "System.Linq.Expressions.LambdaExpression lambda = (System.Linq.Expressions.Expression<System.Func<int>>)(() => 1); _ = lambda.Compile(preferInterpretation: true);", ["RS0030"]),
+        ("src/Probe/LambdaExpressionCompileDebugInfo.cs", "System.Linq.Expressions.LambdaExpression lambda = (System.Linq.Expressions.Expression<System.Func<int>>)(() => 1); _ = lambda.Compile(debugInfoGenerator: null!);", ["RS0030"]),
         ("src/Probe/ReflectionEmit.cs", "_ = System.Reflection.Emit.OpCodes.Nop;", ["RS0030"]),
 
         // R-CODE-4: no blocking on a task.
@@ -74,6 +100,22 @@ public sealed partial class StaticRuleCheckTests
         ("src/Probe/ValueTaskResult.cs", "_ = new System.Threading.Tasks.ValueTask<int>(1).Result;", ["RS0030"]),
         ("src/Probe/TaskWait.cs", "System.Threading.Tasks.Task.CompletedTask.Wait();", ["RS0030"]),
         ("src/Probe/TaskWaitTimeout.cs", "_ = System.Threading.Tasks.Task.CompletedTask.Wait(1);", ["RS0030"]),
+        ("src/Probe/TaskWaitTimeSpan.cs", "_ = System.Threading.Tasks.Task.CompletedTask.Wait(System.TimeSpan.Zero);", ["RS0030"]),
+        ("src/Probe/TaskWaitToken.cs", "System.Threading.Tasks.Task.CompletedTask.Wait(System.Threading.CancellationToken.None);", ["RS0030"]),
+        ("src/Probe/TaskWaitTimeoutToken.cs", "_ = System.Threading.Tasks.Task.CompletedTask.Wait(1, System.Threading.CancellationToken.None);", ["RS0030"]),
+        ("src/Probe/TaskWaitTimeSpanToken.cs", "_ = System.Threading.Tasks.Task.CompletedTask.Wait(System.TimeSpan.Zero, System.Threading.CancellationToken.None);", ["RS0030"]),
+        ("src/Probe/TaskWaitAll.cs", "System.Threading.Tasks.Task.WaitAll(new[] { System.Threading.Tasks.Task.CompletedTask });", ["RS0030"]),
+        ("src/Probe/TaskWaitAllSpan.cs", "System.Threading.Tasks.Task.WaitAll(System.Threading.Tasks.Task.CompletedTask);", ["RS0030"]),
+        ("src/Probe/TaskWaitAllEnumerable.cs", "System.Threading.Tasks.Task.WaitAll(new System.Collections.Generic.List<System.Threading.Tasks.Task>(), System.Threading.CancellationToken.None);", ["RS0030"]),
+        ("src/Probe/TaskWaitAllTimeout.cs", "_ = System.Threading.Tasks.Task.WaitAll(new[] { System.Threading.Tasks.Task.CompletedTask }, 1);", ["RS0030"]),
+        ("src/Probe/TaskWaitAllTimeoutToken.cs", "_ = System.Threading.Tasks.Task.WaitAll(new[] { System.Threading.Tasks.Task.CompletedTask }, 1, System.Threading.CancellationToken.None);", ["RS0030"]),
+        ("src/Probe/TaskWaitAllToken.cs", "System.Threading.Tasks.Task.WaitAll(new[] { System.Threading.Tasks.Task.CompletedTask }, System.Threading.CancellationToken.None);", ["RS0030"]),
+        ("src/Probe/TaskWaitAllTimeSpan.cs", "_ = System.Threading.Tasks.Task.WaitAll(new[] { System.Threading.Tasks.Task.CompletedTask }, System.TimeSpan.Zero);", ["RS0030"]),
+        ("src/Probe/TaskWaitAny.cs", "_ = System.Threading.Tasks.Task.WaitAny(new[] { System.Threading.Tasks.Task.CompletedTask });", ["RS0030"]),
+        ("src/Probe/TaskWaitAnyTimeout.cs", "_ = System.Threading.Tasks.Task.WaitAny(new[] { System.Threading.Tasks.Task.CompletedTask }, 1);", ["RS0030"]),
+        ("src/Probe/TaskWaitAnyTimeoutToken.cs", "_ = System.Threading.Tasks.Task.WaitAny(new[] { System.Threading.Tasks.Task.CompletedTask }, 1, System.Threading.CancellationToken.None);", ["RS0030"]),
+        ("src/Probe/TaskWaitAnyToken.cs", "_ = System.Threading.Tasks.Task.WaitAny(new[] { System.Threading.Tasks.Task.CompletedTask }, System.Threading.CancellationToken.None);", ["RS0030"]),
+        ("src/Probe/TaskWaitAnyTimeSpan.cs", "_ = System.Threading.Tasks.Task.WaitAny(new[] { System.Threading.Tasks.Task.CompletedTask }, System.TimeSpan.Zero);", ["RS0030"]),
 
         // R-ERR-3: exit codes leave through Main only.
         ("src/Probe/EnvironmentExit.cs", "System.Environment.Exit(0);", ["RS0030"]),
@@ -81,6 +123,8 @@ public sealed partial class StaticRuleCheckTests
         // R-SOLID-D: no service locator.
         ("src/Probe/ServiceProviderGetService.cs", "System.IServiceProvider services = null!; _ = services.GetService(typeof(string));", ["RS0030"]),
         ("src/Probe/ServiceProviderExtension.cs", "System.IServiceProvider services = null!; _ = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<string>(services);", ["RS0030"]),
+        ("src/Probe/ServiceProviderKeyedExtension.cs", "System.IServiceProvider services = null!; _ = Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetKeyedService<string>(services, \"key\");", ["RS0030"]),
+        ("src/Probe/ActivatorUtilitiesType.cs", "_ = typeof(Microsoft.Extensions.DependencyInjection.ActivatorUtilities);", ["RS0030"]),
 
         // R-CODE-11: culture-sensitive calls.
         ("src/Probe/ToLowerCurrentCulture.cs", "_ = \"A\".ToLower();", ["CA1304", "CA1311"]),
@@ -132,6 +176,20 @@ public sealed partial class StaticRuleCheckTests
         Assert.Contains("BannedSymbols.txt", props, StringComparison.Ordinal);
     }
 
+    // The compiler may report a probe file under another spelling of the temp folder (macOS: /var is a link to
+    // /private/var), so a reported path is read from the probe folder's own name onwards.
+    [Theory]
+    [InlineData("/private/var/folders/ab/T/tenet-banned-probe-x1/src/Probe/A.cs(3,5): error RS0030: banned")]
+    [InlineData("/var/folders/ab/T/tenet-banned-probe-x1/src/Probe/A.cs(3,5): error RS0030: banned [/var/p.csproj]")]
+    [InlineData(@"C:\Users\me\AppData\Local\Temp\tenet-banned-probe-x1\src\Probe\A.cs(3,5): error RS0030: banned")]
+    [InlineData("  /tmp/tenet-banned-probe-x1/src/Probe/A.cs(3,5): error RS0030: banned")]
+    public void ReportedPaths_AreReadBelowTheProbeFolder(string line)
+    {
+        var errors = ParseErrors("tenet-banned-probe-x1", line + "\n");
+
+        Assert.Equal(["RS0030"], Assert.Contains("src/Probe/A.cs", errors));
+    }
+
     private static async Task<Dictionary<string, string[]>> BuildProbeAsync()
     {
         var root = RepositoryRoot.Find();
@@ -156,11 +214,34 @@ public sealed partial class StaticRuleCheckTests
             }
 
             var output = await RunBuildAsync(probe.FullName, project);
-            return ParseErrors(probe.FullName, output);
+            return ParseErrors(probe.Name, output);
         }
         finally
         {
-            probe.Delete(recursive: true);
+            await DeleteBestEffortAsync(probe);
+        }
+    }
+
+    // After a timeout the killed build may still hold files for a moment (Windows); cleanup retries and never throws,
+    // so it cannot hide the test's own failure. A folder left behind is only temp-folder litter.
+    private static async Task DeleteBestEffortAsync(DirectoryInfo folder)
+    {
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            try
+            {
+                folder.Refresh();
+                if (folder.Exists)
+                {
+                    folder.Delete(recursive: true);
+                }
+
+                return;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(200 * (attempt + 1)));
+            }
         }
     }
 
@@ -235,16 +316,25 @@ public sealed partial class StaticRuleCheckTests
     }
 
     // "<path>(<line>,<col>): error <id>: ..." per diagnostic; each file lists each id once.
-    private static Dictionary<string, string[]> ParseErrors(string probeRoot, string output) =>
+    private static Dictionary<string, string[]> ParseErrors(string probeFolderName, string output) =>
         output.Split('\n')
             .Select(line => ErrorLine().Match(line.Trim()))
             .Where(match => match.Success)
             .Select(match => (
-                File: Path.GetRelativePath(probeRoot, match.Groups["path"].Value).Replace(Path.DirectorySeparatorChar, '/'),
+                File: BelowProbeFolder(probeFolderName, match.Groups["path"].Value),
                 Id: match.Groups["id"].Value))
             .Distinct()
             .GroupBy(error => error.File, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.Select(error => error.Id).ToArray(), StringComparer.Ordinal);
+
+    // The part of a reported path after "/<probe folder>/", with forward slashes; the whole path when it is not there.
+    private static string BelowProbeFolder(string probeFolderName, string reportedPath)
+    {
+        var path = reportedPath.Replace('\\', '/');
+        var marker = "/" + probeFolderName + "/";
+        var at = path.LastIndexOf(marker, StringComparison.Ordinal);
+        return at < 0 ? path : path[(at + marker.Length)..];
+    }
 
     private static string DotnetHost() =>
         Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") is { Length: > 0 } host ? host : "dotnet";
