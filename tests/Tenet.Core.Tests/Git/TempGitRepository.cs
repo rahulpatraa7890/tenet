@@ -13,7 +13,7 @@ internal sealed class TempGitRepository : IDisposable
     /// <summary>The repository's working tree.</summary>
     public string Root { get; }
 
-    /// <summary>A folder next to the repository, outside its working tree (marker scripts).</summary>
+    /// <summary>A folder next to the repository, outside its working tree (marker scripts, link targets).</summary>
     public string Outside => Root + "-outside";
 
     /// <summary>Creates and initialises a repository; <paramref name="initArguments"/> go to <c>git init</c>.</summary>

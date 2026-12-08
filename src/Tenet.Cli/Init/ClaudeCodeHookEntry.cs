@@ -1,4 +1,5 @@
 using Tenet.Core.Hooks;
+using Tenet.Core.Init;
 
 namespace Tenet.Cli.Init;
 
@@ -6,7 +7,8 @@ namespace Tenet.Cli.Init;
 /// <param name="Event">Claude Code's event name, for example <c>PostToolUse</c>.</param>
 /// <param name="Matcher">The tool-name matcher, or null for an event that has none.</param>
 /// <param name="HookEvent">The <c>&lt;event&gt;</c> word of <c>tenet hook claude-code &lt;event&gt;</c>.</param>
-internal sealed record ClaudeCodeHookEntry(string Event, string? Matcher, string HookEvent)
+/// <param name="List">The <c>.tenet/installed.yml</c> flag that says init created this event's list (T1.17-i).</param>
+internal sealed record ClaudeCodeHookEntry(string Event, string? Matcher, string HookEvent, InstalledItem List)
 {
     /// <summary>
     /// The entries for the events this build of Tenet handles. PreToolUse (<c>pre-tool-use</c>, matcher <c>Bash</c>)
@@ -15,10 +17,10 @@ internal sealed record ClaudeCodeHookEntry(string Event, string? Matcher, string
     /// </summary>
     public static IReadOnlyList<ClaudeCodeHookEntry> All { get; } =
     [
-        new("SessionStart", null, "session-start"),
-        new("PostModelSwitch", null, "model-switch"),
-        new("PostToolUse", "Edit|Write", "post-tool-use"),
-        new("Stop", null, "stop"),
+        new("SessionStart", null, "session-start", InstalledItem.ClaudeSessionStartList),
+        new("PostModelSwitch", null, "model-switch", InstalledItem.ClaudePostModelSwitchList),
+        new("PostToolUse", "Edit|Write", "post-tool-use", InstalledItem.ClaudePostToolUseList),
+        new("Stop", null, "stop", InstalledItem.ClaudeStopList),
     ];
 
     /// <summary>The fixed command, <c>tenet hook claude-code &lt;event&gt;</c>.</summary>

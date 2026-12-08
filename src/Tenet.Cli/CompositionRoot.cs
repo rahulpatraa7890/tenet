@@ -4,6 +4,7 @@ using Tenet.Cli.Doctor;
 using Tenet.Cli.Init;
 using Tenet.Cli.Logging;
 using Tenet.Cli.Sync;
+using Tenet.Cli.Uninstall;
 using Tenet.Core.Config;
 using Tenet.Core.Doctor;
 using Tenet.Core.Git;
@@ -61,6 +62,7 @@ internal static class CompositionRoot
         var root = new RootCommand(Description);
         root.Subcommands.Add(SyncCommand.Create(new SyncHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, environment.ClaudeHome)));
         root.Subcommands.Add(InitCommand.Create((noHooks, cancellationToken) => RunInitAsync(environment, noHooks, cancellationToken)));
+        root.Subcommands.Add(UninstallCommand.Create((purge, cancellationToken) => RunUninstallAsync(environment, purge, cancellationToken)));
         root.Subcommands.Add(DoctorCommand.Create((format, cancellationToken) => RunDoctorAsync(environment, format, cancellationToken)));
         return root;
     }
@@ -79,8 +81,6 @@ internal static class CompositionRoot
     internal static InitService CreateInitService(string repositoryRoot, ConfigFolders configFolders)
     {
         var files = new GuardedFiles();
-        var git = CreateGitClient(repositoryRoot);
-        var gitHookSetups = CreateGitHookSetups(files);
         IInitStep[] steps =
         [
             new UserConfigStep(files, UserConfigPath.Resolve(configFolders)),
@@ -88,10 +88,30 @@ internal static class CompositionRoot
             new AgentsBlockStep(files),
             new ClaudeIncludeStep(files),
             new ClaudeCodeHooksStep(files, ClaudeCodeHookEntry.All),
-            new GitHooksStep(git, gitHookSetups),
+            new GitHooksStep(CreateGitClient(repositoryRoot), CreateGitHookSetups(files, new GuardedDeletions())),
         ];
         return new InitService(
             repositoryRoot, new RepoConfigFile(files), new YamlRepoConfig(repositoryRoot), steps, new InstalledRecord(files), new TrustNoticeStep());
+    }
+
+    /// <summary>The object graph of <c>tenet uninstall</c> for the repository at <paramref name="repositoryRoot"/>.</summary>
+    internal static UninstallService CreateUninstallService(string repositoryRoot, bool purge) =>
+        CreateUninstallService(repositoryRoot, purge, new Win32ShortNames());
+
+    /// <summary>The object graph of <c>tenet uninstall</c>, with 8.3 short names from <paramref name="shortNames"/> (tests fake them).</summary>
+    internal static UninstallService CreateUninstallService(string repositoryRoot, bool purge, IShortNames shortNames)
+    {
+        var files = new GuardedFiles();
+        var deletions = new GuardedDeletions();
+        var committedFiles = new CommittedFileGuard(new GitIndex(GitRunner(), repositoryRoot), shortNames, repositoryRoot);
+        IUninstallStep[] steps =
+        [
+            new ClaudeCodeHooksRemovalStep(files, deletions, ClaudeCodeHookEntry.All),
+            new GitHooksRemovalStep(CreateGitClient(repositoryRoot), CreateGitHookSetups(files, deletions)),
+            new AgentsBlockRemovalStep(files),
+            .. purge ? [new PurgeStep(deletions, committedFiles)] : Array.Empty<IUninstallStep>(),
+        ];
+        return new UninstallService(repositoryRoot, committedFiles, new InstalledRecord(files), steps);
     }
 
     /// <summary>
@@ -122,7 +142,9 @@ internal static class CompositionRoot
             userConfig,
             new RepoConfigDiagnostic(repoConfig),
             new ClaudeCodeHooksDiagnostic(repositoryRoot, files, repoConfig, ClaudeCodeHookEntry.All),
-            new GitHooksDiagnostic(repositoryRoot, git, repoConfig, CreateGitHookSetups(files)),
+
+            // Inspect only reads; the deletions are there because the setups also serve uninstall.
+            new GitHooksDiagnostic(repositoryRoot, git, repoConfig, CreateGitHookSetups(files, new GuardedDeletions())),
             new DatabaseDiagnostic(
                 repositoryRoot,
                 new CommittedFileGuard(new GitIndex(GitRunner(), repositoryRoot), new Win32ShortNames(), repositoryRoot),
@@ -136,9 +158,9 @@ internal static class CompositionRoot
     private static TimeoutProcessRunner GitRunner() => new(new SystemProcessRunner(), GitTimeout);
 
     // The first setup that applies is used: the managers first, plain .git/hooks last (SPEC.md §7.11).
-    private static IGitHookSetup[] CreateGitHookSetups(GuardedFiles files)
+    private static IGitHookSetup[] CreateGitHookSetups(GuardedFiles files, GuardedDeletions deletions)
     {
-        var scripts = new HookScripts(files);
+        var scripts = new HookScripts(files, deletions);
         var yamlCheck = new YamlHookConfigCheck(files);
         return
         [
@@ -154,16 +176,26 @@ internal static class CompositionRoot
         new DoctorHandler(new DoctorService(CreateDiagnostics(environment.WorkingDirectory, environment.ConfigFolders)), environment.Output)
             .RunAsync(format, cancellationToken);
 
-    private static async Task<int> RunInitAsync(CliEnvironment environment, bool noHooks, CancellationToken cancellationToken)
+    private static Task<int> RunInitAsync(CliEnvironment environment, bool noHooks, CancellationToken cancellationToken) =>
+        RunInRepositoryAsync(environment, "init", repositoryRoot =>
+            new InitHandler(CreateInitService(repositoryRoot, environment.ConfigFolders), environment.Output, environment.Error)
+                .RunAsync(noHooks, cancellationToken));
+
+    private static Task<int> RunUninstallAsync(CliEnvironment environment, bool purge, CancellationToken cancellationToken) =>
+        RunInRepositoryAsync(environment, "uninstall", repositoryRoot =>
+            new UninstallHandler(CreateUninstallService(repositoryRoot, purge), environment.Output, environment.Error)
+                .RunAsync(cancellationToken));
+
+    // Finds the repository the verb runs in; outside a repository it is exit 1.
+    private static async Task<int> RunInRepositoryAsync(CliEnvironment environment, string verb, Func<string, Task<int>> run)
     {
         if (RepositoryRootFinder.Find(environment.WorkingDirectory) is not { } repositoryRoot)
         {
-            await environment.Error.WriteLineAsync("tenet init: refused: this folder is not inside a git repository; run it in your project's folder.")
+            await environment.Error.WriteLineAsync($"tenet {verb}: refused: this folder is not inside a git repository; run it in your project's folder.")
                 .ConfigureAwait(false);
             return NotInRepositoryExitCode;
         }
 
-        var service = CreateInitService(repositoryRoot, environment.ConfigFolders);
-        return await new InitHandler(service, environment.Output, environment.Error).RunAsync(noHooks, cancellationToken).ConfigureAwait(false);
+        return await run(repositoryRoot).ConfigureAwait(false);
     }
 }

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using Tenet.Core.Hooks;
 using Tenet.Core.Results;
 
@@ -7,13 +8,18 @@ namespace Tenet.Cli.Init;
 
 /// <summary>
 /// Reads the project's <c>.claude/settings.json</c> and finds Tenet's hook entries in it (SPEC.md §3.1, §7.11), for
-/// <c>tenet init</c>, which adds the missing ones, and <c>tenet doctor</c>, which reports what is missing or differs
-/// (§7.13, §7.14). The exact command string is an entry's Tenet marker, because JSON has no comments (R-SEC-15).
+/// <c>tenet init</c>, which adds the missing ones, <c>tenet doctor</c>, which reports what is missing or differs
+/// (§7.13, §7.14), and <c>tenet uninstall</c>, which checks its own result against what init inserts (§7.15), so all
+/// three use this one definition. The exact command string is an entry's Tenet marker, because JSON has no comments
+/// (R-SEC-15).
 /// </summary>
 internal static class ClaudeCodeSettings
 {
     /// <summary>The file's path as shown to the developer.</summary>
     public const string Label = ".claude/settings.json";
+
+    /// <summary>What a new file starts from: an empty object, so the hooks are inserted the same way as into an existing file.</summary>
+    public const string EmptySettings = "{\n}\n";
 
     // Any command that runs Tenet's hook verb, however it is written.
     private const string TenetHookCommand = "tenet hook";
@@ -72,7 +78,7 @@ internal static class ClaudeCodeSettings
             var exact = command == entry.Command
                 && handler.Find("type")?.Value is JsonOutlineValue { Text: "command" }
                 && handler.Find("timeout")?.Value is JsonOutlineValue { Literal: { } timeout }
-                && timeout == HookCommand.TimeoutSeconds.ToString(CultureInfo.InvariantCulture)
+                && timeout == TimeoutText
                 && (group.Find("matcher")?.Value is JsonOutlineValue { Text: var matcher } ? matcher == entry.Matcher : entry.Matcher is null);
             sawExact |= exact;
             sawDifferent |= !exact;
@@ -95,6 +101,103 @@ internal static class ClaudeCodeSettings
         $"the {entry.Event} entry running `{entry.Command}` is not exactly what Tenet writes "
         + $"(type \"command\", \"timeout\": {HookCommand.TimeoutSeconds}"
         + (entry.Matcher is { } matcher ? $", matcher \"{matcher}\"" : ", no matcher") + ")";
+
+    /// <summary>
+    /// True when <paramref name="group"/> is exactly a group Tenet writes for <paramref name="entry"/>: its matcher (when
+    /// the entry has one) and one handler with only the type, Tenet's command and Tenet's timeout. Layout is not compared.
+    /// </summary>
+    public static bool IsTenetGroup(JsonOutlineNode group, ClaudeCodeHookEntry entry) =>
+        group is JsonOutlineObject { Members.Count: var count } groupObject
+        && count == (entry.Matcher is null ? 1 : 2)
+        && (entry.Matcher is null || groupObject.Find("matcher")?.Value is JsonOutlineValue { Text: var matcher } && matcher == entry.Matcher)
+        && groupObject.Find("hooks")?.Value is JsonOutlineArray { Items: [JsonOutlineObject { Members.Count: 3 } handler] }
+        && handler.Find("type")?.Value is JsonOutlineValue { Text: "command" }
+        && handler.Find("command")?.Value is JsonOutlineValue { Text: var command } && command == entry.Command
+        && handler.Find("timeout")?.Value is JsonOutlineValue { Literal: var timeout } && timeout == TimeoutText;
+
+    /// <summary>
+    /// The settings with <paramref name="missing"/> inserted, in the file's own layout: a new <c>hooks</c> object, new
+    /// events at the end of it, or new groups at the end of an event's list. Insertions only (DECISIONS T1.15-h). A
+    /// failure's message is the reason only.
+    /// </summary>
+    public static Result<string> Insert(ClaudeCodeSettingsOutline settings, IReadOnlyList<ClaudeCodeHookEntry> missing)
+    {
+        var insertions = new JsonInsertions(settings.Utf8);
+        if (settings.Hooks is not { } hooksObject)
+        {
+            insertions.AddMembers(settings.Root, [("hooks", writer => WriteEvents(writer, missing))]);
+        }
+        else
+        {
+            var newEvents = new List<(string Name, Action<Utf8JsonWriter> Value)>();
+            foreach (var group in missing.GroupBy(entry => entry.Event))
+            {
+                switch (hooksObject.Find(group.Key)?.Value)
+                {
+                    case null:
+                        newEvents.Add((group.Key, writer => WriteGroups(writer, group)));
+                        break;
+                    case JsonOutlineArray groups:
+                        insertions.AddItems(groups, [.. group.Select(entry => (Action<Utf8JsonWriter>)(writer => WriteGroup(writer, entry)))]);
+                        break;
+                    default:
+                        return Result<string>.Failure(new Error(ErrorCode.FileNotEditable, $"its '{group.Key}' hooks are not a list"));
+                }
+            }
+
+            if (newEvents.Count > 0)
+            {
+                insertions.AddMembers(hooksObject, newEvents);
+            }
+        }
+
+        return Result<string>.Success(Encoding.UTF8.GetString(insertions.ApplyTo()));
+    }
+
+    private static string TimeoutText => HookCommand.TimeoutSeconds.ToString(CultureInfo.InvariantCulture);
+
+    private static void WriteEvents(Utf8JsonWriter writer, IEnumerable<ClaudeCodeHookEntry> missing)
+    {
+        writer.WriteStartObject();
+        foreach (var group in missing.GroupBy(entry => entry.Event))
+        {
+            writer.WritePropertyName(group.Key);
+            WriteGroups(writer, group);
+        }
+
+        writer.WriteEndObject();
+    }
+
+    private static void WriteGroups(Utf8JsonWriter writer, IEnumerable<ClaudeCodeHookEntry> group)
+    {
+        writer.WriteStartArray();
+        foreach (var entry in group)
+        {
+            WriteGroup(writer, entry);
+        }
+
+        writer.WriteEndArray();
+    }
+
+    // {"matcher": "...", "hooks": [{"type": "command", "command": "tenet hook claude-code <event>", "timeout": 2}]}
+    private static void WriteGroup(Utf8JsonWriter writer, ClaudeCodeHookEntry entry)
+    {
+        writer.WriteStartObject();
+        if (entry.Matcher is { } matcher)
+        {
+            writer.WriteString("matcher", matcher);
+        }
+
+        writer.WritePropertyName("hooks");
+        writer.WriteStartArray();
+        writer.WriteStartObject();
+        writer.WriteString("type", "command");
+        writer.WriteString("command", entry.Command);
+        writer.WriteNumber("timeout", HookCommand.TimeoutSeconds);
+        writer.WriteEndObject();
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+    }
 
     // Every handler object with a string command, in the groups of one event's value. It takes the value, not the event
     // name: looking each name up again would make a scan over every event quadratic in their number.

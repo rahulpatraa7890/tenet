@@ -22,4 +22,14 @@ internal sealed class InstalledDocument
     public bool HuskyPreCommit { get; set; }
 
     public bool HuskyPostCommit { get; set; }
+
+    public bool ClaudeHooksObject { get; set; }
+
+    public bool ClaudeSessionStartList { get; set; }
+
+    public bool ClaudePostModelSwitchList { get; set; }
+
+    public bool ClaudePostToolUseList { get; set; }
+
+    public bool ClaudeStopList { get; set; }
 }

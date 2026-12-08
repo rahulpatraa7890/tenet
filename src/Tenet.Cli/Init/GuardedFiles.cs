@@ -155,8 +155,8 @@ internal sealed class GuardedFiles
         }
     }
 
-    // Null when the path is inside the base folder and no part of it below the base folder is a link.
-    private static Error? Refuse(string baseFolder, string path)
+    /// <summary>Null when the path is inside the base folder and no part of it below the base folder is a link; else why not.</summary>
+    internal static Error? Refuse(string baseFolder, string path)
     {
         var fullBase = Path.TrimEndingDirectorySeparator(Path.GetFullPath(baseFolder));
         var fullPath = Path.GetFullPath(path);
@@ -189,10 +189,11 @@ internal sealed class GuardedFiles
         }
     }
 
-    /// <summary>True when <paramref name="entry"/> is a symbolic link, junction or other reparse point.</summary>
+    /// <summary>True when <paramref name="entry"/> is a symbolic link, junction or other reparse point (also a dangling one).</summary>
     internal static bool IsLink(FileSystemInfo entry) =>
         entry.LinkTarget is not null || (entry.Exists && entry.Attributes.HasFlag(FileAttributes.ReparsePoint));
 
-    private static Error NotEditable(string path, string reason) =>
+    /// <summary>The error for a file Tenet leaves as it is, with the reason.</summary>
+    internal static Error NotEditable(string path, string reason) =>
         new(ErrorCode.FileNotEditable, $"{path} was not changed: {reason}.");
 }

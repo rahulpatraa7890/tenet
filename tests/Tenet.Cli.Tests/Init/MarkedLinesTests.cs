@@ -142,4 +142,58 @@ public sealed class MarkedLinesTests
     {
         Assert.Equal(expected, MarkedLines.IsShellScript(text));
     }
+
+    // SPEC.md §7.15: uninstall removes exactly the line init inserted, whatever the script looked like.
+    [Theory]
+    [InlineData("#!/bin/sh\nnpm test\n")]
+    [InlineData("#!/bin/sh\nnpm test")]
+    [InlineData("#!/bin/sh\r\nnpm test\r\n")]
+    [InlineData("#!/bin/sh")]
+    [InlineData("#!/bin/sh\r")]
+    [InlineData("﻿#!/bin/sh\nnpm test\n")]
+    [InlineData("echo a \\")]
+    [InlineData("")]
+    [InlineData("\n\n")]
+    public void FR20_RemoveLine_UndoesInsertAfterInterpreterLine(string existing)
+    {
+        var inserted = MarkedLines.InsertAfterInterpreterLine(existing, Line);
+
+        Assert.Equal(existing, MarkedLines.RemoveExactLines(inserted, Line));
+    }
+
+    [Theory]
+    [InlineData("#!/bin/sh\n. \"$(dirname -- \"$0\")/_/husky.sh\"\n\nnpx lint-staged\n")]
+    [InlineData("#!/bin/sh\n. \"$(dirname \"$0\")/_/husky.sh\"")]
+    public void FR20_RemoveLine_UndoesInsertAfterHuskyLoaderLine(string existing)
+    {
+        var inserted = MarkedLines.InsertAfterHuskyLoaderLine(existing, Line);
+
+        Assert.Equal(existing, MarkedLines.RemoveExactLines(inserted, Line));
+    }
+
+    [Theory]
+    [InlineData("  " + Line + "\n")]
+    [InlineData(Line + "\r\n")]
+    [InlineData(Line + " \n")]
+    [InlineData("tenet hook git pre-commit # tenet\n")]
+    public void FR20_RemoveLine_KeepsALineThatDiffersInAnyByte(string script)
+    {
+        Assert.Equal(script, MarkedLines.RemoveExactLines(script, Line));
+        Assert.Single(MarkedLines.MarkedLinesOf(script));
+    }
+
+    [Theory]
+    [InlineData("a: 1\nb: 2\n")]
+    [InlineData("a: 1\r\nb: 2")]
+    [InlineData("a: 1\nb: 2")]
+    [InlineData("")]
+    public void FR20_RemoveMarkedLines_UndoesAnInsertionInTheFilesOwnLineBreaks(string existing)
+    {
+        var lineBreak = TextLines.LineBreakOf(existing);
+        var atEnd = MarkedLines.Insert(existing, existing.Length, ["x: # tenet", "  y: 1 # tenet"], lineBreak);
+        var atStart = MarkedLines.Insert(existing, 0, ["x: # tenet"], lineBreak);
+
+        Assert.Equal(existing, MarkedLines.RemoveMarkedLines(atEnd));
+        Assert.Equal(existing, MarkedLines.RemoveMarkedLines(atStart));
+    }
 }

@@ -35,6 +35,11 @@ public sealed class InstalledRecordTests : IAsyncLifetime
                 ["git_post_commit"] = "true",
                 ["husky_pre_commit"] = "false",
                 ["husky_post_commit"] = "false",
+                ["claude_hooks_object"] = "true",
+                ["claude_session_start_list"] = "true",
+                ["claude_post_model_switch_list"] = "true",
+                ["claude_post_tool_use_list"] = "true",
+                ["claude_stop_list"] = "true",
             },
             Flags());
         Assert.DoesNotContain(repository.ConfigHome.Replace('\\', '/'), repository.Read(RecordPath).Replace('\\', '/'), StringComparison.OrdinalIgnoreCase);
@@ -78,6 +83,36 @@ public sealed class InstalledRecordTests : IAsyncLifetime
         Assert.Equal("true", Flags()["husky_pre_commit"]);
         Assert.Equal("true", Flags()["husky_post_commit"]);
         Assert.Equal("false", Flags()["git_pre_commit"]);
+    }
+
+    // Each flag maps to one fixed path (SPEC.md §7.15): a script init creates in a core.hooksPath folder is not recorded,
+    // so uninstall never deletes a file there (T1.17 security review).
+    [Fact]
+    public async Task FR16_ScriptCreatedInCoreHooksPath_IsNotRecorded()
+    {
+        await repository.GitAsync("config", "core.hooksPath", "tools/githooks");
+        repository.Write("tools/githooks/pre-commit", "#!/bin/sh\necho hi\n");
+
+        await InitRun.RunAsync(repository);
+
+        Assert.Equal("false", Flags()["git_pre_commit"]);
+        Assert.Equal("false", Flags()["git_post_commit"]);
+    }
+
+    // T1.17-i: the hooks object and each event list are recorded only when init created them.
+    [Fact]
+    public async Task FR16_ExistingHooksObjectAndEventList_AreNotRecordedAsCreated()
+    {
+        repository.Write(".claude/settings.json", "{\n  \"hooks\": {\n    \"Stop\": []\n  }\n}\n");
+
+        await InitRun.RunAsync(repository);
+
+        var flags = Flags();
+        Assert.Equal("false", flags["claude_hooks_object"]);
+        Assert.Equal("false", flags["claude_stop_list"]);
+        Assert.Equal("true", flags["claude_session_start_list"]);
+        Assert.Equal("true", flags["claude_post_model_switch_list"]);
+        Assert.Equal("true", flags["claude_post_tool_use_list"]);
     }
 
     [Fact]

@@ -51,6 +51,25 @@ public sealed class GitHooksLocationTests : IAsyncLifetime
         Assert.Equal(Path.GetFullPath(outside), Path.GetFullPath(result.Value.Directory));
     }
 
+    // uninstall cleans the git directory's own hooks folder too, and that is the fixed path of the git_* flags
+    // (SPEC.md §7.15), whatever core.hooksPath says now.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("githooks")]
+    [InlineData(".husky/_")]
+    public async Task HooksLocation_GitDirectoryHooks_IsDotGitHooksWhateverTheHooksPath(string? hooksPath)
+    {
+        if (hooksPath is not null)
+        {
+            await repository.GitAsync("config", "core.hooksPath", hooksPath);
+        }
+
+        var result = await repository.Client().HooksLocationAsync(Token);
+
+        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
+        Assert.Equal(Path.Combine(repository.Root, ".git", "hooks"), result.Value.GitDirectoryHooks);
+    }
+
     [Fact]
     public async Task HooksLocation_RunsHardenedGitOnly()
     {

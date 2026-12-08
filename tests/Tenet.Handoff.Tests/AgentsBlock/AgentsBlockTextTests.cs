@@ -74,4 +74,46 @@ public sealed class AgentsBlockTextTests
 
         Assert.Equal(existing + "\n" + EmptyBlock + "\n", AgentsBlockText.Merge(existing, EmptyBlock, "\n").Value);
     }
+
+    // SPEC.md §7.15: uninstall takes out exactly what Merge put in. A file that had no final line break before init gets
+    // one back (Merge's blank line cannot tell the two apart), so it is not in this list.
+    [Theory]
+    [InlineData("", "\n")]
+    [InlineData("# Rules\n", "\n")]
+    [InlineData("# Rules\r\n\r\nUse tabs.\r\n", "\r\n")]
+    [InlineData("# Rules\n\n\n", "\n")]
+    public void FR20_Remove_UndoesMerge(string existing, string lineBreak)
+    {
+        var merged = AgentsBlockText.Merge(existing, AgentsBlockText.Render([], lineBreak), lineBreak).Value;
+
+        Assert.Equal(existing, AgentsBlockText.Remove(merged, lineBreak).Value);
+    }
+
+    [Fact]
+    public void FR20_Remove_BlockInTheMiddle_KeepsTheTextAroundIt()
+    {
+        const string existing = "before\n" + EmptyBlock + "\nafter\n";
+
+        Assert.Equal("before\nafter\n", AgentsBlockText.Remove(existing, "\n").Value);
+    }
+
+    [Fact]
+    public void FR20_Remove_WithoutABlock_ChangesNothing()
+    {
+        const string existing = "Tenet writes `<!-- tenet:begin` and `<!-- tenet:end -->` markers.\n";
+
+        Assert.Equal(existing, AgentsBlockText.Remove(existing, "\n").Value);
+    }
+
+    [Theory]
+    [InlineData("<!-- tenet:begin (generated; do not edit by hand) -->\nno end\n")]
+    [InlineData("no begin\n<!-- tenet:end -->\n")]
+    [InlineData("<!-- tenet:end -->\n<!-- tenet:begin (generated; do not edit by hand) -->\n")]
+    public void FR20_Remove_WithOnlyOneMarker_IsRefused(string existing)
+    {
+        var removed = AgentsBlockText.Remove(existing, "\n");
+
+        Assert.False(removed.IsSuccess);
+        Assert.Equal(ErrorCode.FileNotEditable, removed.Error.Code);
+    }
 }

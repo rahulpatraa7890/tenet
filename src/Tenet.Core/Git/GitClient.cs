@@ -121,24 +121,28 @@ public sealed class GitClient : IGitClient
             return Result<GitHooksLocation>.Failure(HardenedGit.Failed(configQuery, configured.Value));
         }
 
-        // --git-path resolves core.hooksPath (also one set outside the repository) and linked worktrees the way git does.
+        // --git-path resolves core.hooksPath (also one set outside the repository) and linked worktrees the way git does;
+        // --git-common-dir is the git directory whose own hooks folder git uses when core.hooksPath is not set.
         var directory = await git.RunAsync(
-            GitCommandLine.Plain(safety.Value, "rev-parse", ["--git-path", "hooks"]), cancellationToken).ConfigureAwait(false);
+            GitCommandLine.Plain(safety.Value, "rev-parse", ["--git-path", "hooks", "--git-common-dir"]), cancellationToken).ConfigureAwait(false);
         if (!directory.IsSuccess)
         {
             return Result<GitHooksLocation>.Failure(directory.Error);
         }
 
         var configuredPath = configured.Value.ExitCode == 0 ? SingleLine(configured.Value.StandardOutput) : null;
-        var hooksDirectory = SingleLine(directory.Value.StandardOutput);
-        if (string.IsNullOrEmpty(hooksDirectory) || (configured.Value.ExitCode == 0 && configuredPath is null))
+        var lines = directory.Value.StandardOutput.Split('\n', 3);
+        var hooksDirectory = lines.Length == 3 && lines[2].Length == 0 ? SingleLine(lines[0]) : null;
+        var commonDirectory = lines.Length == 3 && lines[2].Length == 0 ? SingleLine(lines[1]) : null;
+        if (string.IsNullOrEmpty(hooksDirectory) || string.IsNullOrEmpty(commonDirectory) || (configured.Value.ExitCode == 0 && configuredPath is null))
         {
             return Result<GitHooksLocation>.Failure(new Error(ErrorCode.GitFailed, "git returned no usable hooks folder."));
         }
 
         return Result<GitHooksLocation>.Success(new GitHooksLocation(
             configuredPath?.Length > 0 ? configuredPath : null,
-            Path.GetFullPath(Path.Combine(git.RepositoryRoot, hooksDirectory))));
+            Path.GetFullPath(Path.Combine(git.RepositoryRoot, hooksDirectory)),
+            Path.GetFullPath(Path.Combine(git.RepositoryRoot, commonDirectory, "hooks"))));
     }
 
     /// <inheritdoc />

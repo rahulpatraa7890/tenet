@@ -10,7 +10,7 @@ namespace Tenet.Cli.Init;
 /// the top when it has none), so the script's own last command still decides its status; a script in another language
 /// is left alone, because a shell line would break it. In pre-commit the line ends the hook when Tenet blocks.
 /// </summary>
-internal sealed class HookScripts(GuardedFiles files)
+internal sealed class HookScripts(GuardedFiles files, GuardedDeletions deletions)
 {
     private const string NewScriptHeader = "#!/bin/sh\n";
 
@@ -65,6 +65,67 @@ internal sealed class HookScripts(GuardedFiles files)
     }
 
     /// <summary>
+    /// Removes the line <see cref="Add"/> writes for <paramref name="hookName"/> from the script at
+    /// <paramref name="scriptPath"/> (SPEC.md §7.15), giving back the script as it was before init. Another line that
+    /// carries Tenet's marker differs from what Tenet writes, so it is reported and kept. The script is deleted only when
+    /// <paramref name="installed"/> lists it as <paramref name="createdItem"/> and nothing but <c>#!/bin/sh</c> is left; a
+    /// listed script that is already gone is reported as removed, so its flag is cleared.
+    /// </summary>
+    public IReadOnlyList<InitMessage> Remove(
+        string baseFolder, string scriptPath, string displayPath, string hookName, InstalledItem? createdItem, IReadOnlySet<InstalledItem> installed)
+    {
+        var command = HookCommand.For(HookToolName.Git, hookName);
+        var read = files.ReadText(baseFolder, scriptPath);
+        if (!read.IsSuccess)
+        {
+            return [new InitMessage(InitOutcome.Refused, read.Error.Message)];
+        }
+
+        // A recorded script that is already gone has its flag cleared too (owner decision 2026-11-26); a link was refused above.
+        if (read.Value is not { } script)
+        {
+            return createdItem is { } gone && installed.Contains(gone)
+                ? [new InitMessage(InitOutcome.Note, $"{displayPath}, which tenet init created, is already gone.") { Removed = [gone] }]
+                : [];
+        }
+
+        var kept = MarkedLines.RemoveExactLines(script, HookCommand.ScriptLine(HookToolName.Git, hookName, stopsOnFailure: hookName == StoppingHook));
+        var messages = MarkedLines.MarkedLinesOf(kept)
+            .Select(line => new InitMessage(
+                InitOutcome.Refused,
+                $"{displayPath}: the line `{line.Trim()}` carries Tenet's marker but is not what Tenet writes, so Tenet kept it. Remove it yourself if you do not need it."))
+            .ToList();
+        var created = createdItem is { } item && installed.Contains(item);
+        if (created && kept == NewScriptHeader)
+        {
+            var deleted = deletions.DeleteFile(baseFolder, scriptPath);
+            messages.Add(deleted.IsSuccess
+                ? new InitMessage(InitOutcome.Changed, $"Deleted {displayPath}, which tenet init created.") { Removed = [createdItem!.Value] }
+                : new InitMessage(InitOutcome.Refused, deleted.Error.Message));
+            return messages;
+        }
+
+        if (kept != script)
+        {
+            var written = files.WriteText(baseFolder, scriptPath, kept, executable: true);
+            messages.Add(written.IsSuccess
+                ? new InitMessage(InitOutcome.Changed, $"Removed `{command}` from {displayPath}.")
+                : new InitMessage(InitOutcome.Refused, written.Error.Message));
+        }
+        else if (messages.Count == 0)
+        {
+            messages.Add(new InitMessage(InitOutcome.Unchanged, $"{displayPath} does not run Tenet."));
+        }
+
+        if (created)
+        {
+            messages.Add(new InitMessage(InitOutcome.Note, $"Kept {displayPath}: tenet init created it, but it has other content now."));
+        }
+
+        return messages;
+    }
+
+    /// <summary>
     /// Checks, reading only, that the script at <paramref name="scriptPath"/> has exactly the line <see cref="Add"/> writes
     /// for <paramref name="hookName"/>, once and where <see cref="Add"/> puts it (after husky 8's loader when
     /// <paramref name="afterHuskyLoader"/>), and no other line carrying Tenet's marker (SPEC.md §7.13, §7.14). No line of the
@@ -100,7 +161,7 @@ internal sealed class HookScripts(GuardedFiles files)
 
         // Where init puts the line: the script without it, given to init's own insertion, must give the script back.
         // Anywhere later, an earlier `exit` or `exec` (or a failing command under `set -e`) would skip Tenet.
-        var withoutTenet = MarkedLines.RemoveLines(text, line);
+        var withoutTenet = MarkedLines.RemoveTrimmedLines(text, line);
         var placed = afterHuskyLoader
             ? MarkedLines.InsertAfterHuskyLoaderLine(withoutTenet, line)
             : MarkedLines.InsertAfterInterpreterLine(withoutTenet, line);

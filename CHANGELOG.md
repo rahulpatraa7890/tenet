@@ -27,6 +27,35 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   Tenet entry that differs from what Tenet writes. A second run changes nothing. It ends by saying that the AI tool
   may ask you to trust the new hooks. Exit 0 when done, 1 when a part could not be written (reported on stderr), 2
   for an invalid repo config.
+- `tenet uninstall [--purge]` removes what `tenet init` added: Tenet's Claude Code hook entries in
+  `.claude/settings.json`, Tenet's line in the git pre-commit and post-commit hooks and Tenet's lines in the lefthook
+  or pre-commit framework config, in every hook setup that has them (`.git/hooks`, husky, lefthook, the pre-commit
+  framework, a `core.hooksPath` folder), not only the one in use now; and the AGENTS.md block. When nothing else
+  changed in a file since init, it is restored byte for byte. Files and folders that `.tenet/installed.yml` says init
+  created are deleted when nothing but Tenet's content is left in them; a file the developer has written into since
+  is kept and reported. In a `core.hooksPath` folder no file is ever deleted: Tenet's line is removed and the file
+  kept, with a note. The record is not trusted when git tracks it (it could come from someone else's commit), when
+  `.tenet` is a submodule or nested repository, when it is a link or when Tenet did not write it: then no file is
+  deleted. An entry or line that looks like Tenet's but is not exactly what init writes is reported and kept; so is a
+  YAML config whose Tenet lines changed since init, a settings file with more Tenet entries than init writes, and a
+  settings file with a comment inside one of Tenet's entries or inside an event list or `hooks` object it would remove.
+  In `.claude/settings.json` the `hooks` object or an event list left empty is removed only when init created it
+  (`tenet init` now records that in `.tenet/installed.yml`: `claude_hooks_object`, `claude_session_start_list`,
+  `claude_post_model_switch_list`, `claude_post_tool_use_list`, `claude_stop_list`); an empty one you had is kept.
+  When uninstall removes an item `.tenet/installed.yml` records, or finds it already gone, it clears that flag, so a
+  later uninstall removes only what the latest `tenet init` created.
+  Nothing is written or deleted through a link. `.tenet/rules/`, the repo config, the user config, the `.gitignore`
+  entries and the CLAUDE.md include line are kept. `--purge` also deletes Tenet's own files only: `.tenet/tenet.db*`
+  and `tenet-*.log` in `.tenet/logs/`, then `.tenet/logs/` itself when it is left empty; such a file that git tracks
+  (or whose state git cannot report) is kept and reported. When `.tenet` or `.tenet/logs` is a git submodule or nested
+  repository (a gitlink in the index, or a `.git` folder or file in it), `--purge` deletes nothing at all, not the
+  database and not `.tenet/logs/`, even when that folder is empty or holds no log file, and says why (exit 1). On
+  Windows a record, database or log committed under an 8.3 short name (such as `TENET~1/tenet.db`) counts as tracked,
+  and a short name that cannot be read keeps everything (the same check as the hooks). Control characters and invisible
+  format characters in its messages are printed escaped, as in `tenet doctor`. Running it twice changes nothing the
+  second time. Exit 0 when done, 1 when something was refused or kept for you to handle (reported on stderr), 2 for a
+  usage error, 3 for an internal failure.
+- Git is run with `core.attributesFile=/dev/null`; Tenet no longer creates a temporary empty attributes file.
 - `tenet doctor [--format text|json]` checks the installation and prints one line per check, `ok`, `warn` or
   `fail`, with a fix hint: git is found and is 2.45 or later; the folder is inside a git repository; `.tenet/` is
   there; the user config and the repo config load (a forbidden key such as an `llm` section fails, with the reason);

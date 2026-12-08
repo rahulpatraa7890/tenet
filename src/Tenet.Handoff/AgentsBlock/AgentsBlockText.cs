@@ -63,6 +63,41 @@ public static class AgentsBlockText
         return Result<string>.Success(existing + separator + block + lineBreak);
     }
 
+    /// <summary>
+    /// <paramref name="existing"/> without the block (<c>tenet uninstall</c>, SPEC.md §7.15): the text from the start of
+    /// the first line that begins with the begin marker to the end of the end-marker text on the first line that begins
+    /// with the end marker (which must come after it), plus <paramref name="lineBreak"/> when it follows right there, and
+    /// the blank line <see cref="Merge"/> put before a block it appended at the end. Anything after the end marker on its
+    /// line is kept.
+    /// A file without the block is returned as it is; a file with only one of the two markers is refused.
+    /// </summary>
+    public static Result<string> Remove(string existing, string lineBreak)
+    {
+        ArgumentNullException.ThrowIfNull(existing);
+        var begin = LineStartingWith(existing, BeginPrefix);
+        var end = LineStartingWith(existing, End);
+        if (begin < 0 && end < 0)
+        {
+            return Result<string>.Success(existing);
+        }
+
+        if (end < begin || begin < 0)
+        {
+            return Result<string>.Failure(new Error(
+                ErrorCode.FileNotEditable, "AGENTS.md was not changed: it has only one of Tenet's block markers. Remove Tenet's block by hand."));
+        }
+
+        var before = existing[..begin];
+        var after = existing[(end + End.Length)..];
+        after = after.StartsWith(lineBreak, StringComparison.Ordinal) ? after[lineBreak.Length..] : after;
+        if (after.Length == 0 && before.EndsWith(lineBreak + lineBreak, StringComparison.Ordinal))
+        {
+            before = before[..^lineBreak.Length];
+        }
+
+        return Result<string>.Success(before + after);
+    }
+
     private static int LineStartingWith(string text, string prefix)
     {
         for (var index = text.IndexOf(prefix, StringComparison.Ordinal); index >= 0; index = text.IndexOf(prefix, index + 1, StringComparison.Ordinal))
