@@ -1,3 +1,4 @@
+using Tenet.Capture.ClaudeCode;
 using Tenet.Capture.Commits;
 using Tenet.Capture.Ingest;
 using Tenet.Capture.Tests.Ingest;
@@ -48,6 +49,21 @@ public sealed class RepositorySyncTests : IAsyncLifetime
         Assert.Single(await workspace.EventsAsync());
         Assert.Equal(2, (await new SqliteEventStore(workspace.Connections).ListBySessionAsync(OtherSession, Token)).Value.Count);
         Assert.NotNull((await new SqliteCommitStore(workspace.Connections).GetAsync(HeadSha, Token)).Value);
+    }
+
+    // SPEC.md §7.1 step 4 (owner decision 2026-12-08): sync repeats batches of at most the per-call limit to the end.
+    [Fact]
+    public async Task FR01_Sync_ReadsALargeTranscriptInBatches_ToTheEnd()
+    {
+        var lines = Enumerable.Range(1, 5).Select(i => User("line " + i, i)).ToArray();
+        await workspace.WriteTranscriptAsync(Bytes(lines));
+        var parser = new ClaudeCodeTranscriptParser(ClaudeCodeTranscriptParser.MaxLineBytes, maxBytesPerCall: 1);
+
+        var report = await CreateSync(parser: parser).RunAsync(workspace.RepoRoot, Token);
+
+        Assert.Equal(new SyncReport(1, 1), report.Value);
+        Assert.Equal(5, (await workspace.EventsAsync()).Count);
+        Assert.Equal(Bytes(lines).Length, await workspace.ReadOffsetAsync());
     }
 
     [Fact]
@@ -180,9 +196,10 @@ public sealed class RepositorySyncTests : IAsyncLifetime
 
     private SqliteSessionStore Sessions => new(workspace.Connections);
 
-    private RepositorySync CreateSync(RecordingLogger<RepositorySync>? log = null, IClaudeHome? claudeHome = null) => new(
+    private RepositorySync CreateSync(
+        RecordingLogger<RepositorySync>? log = null, IClaudeHome? claudeHome = null, ClaudeCodeTranscriptParser? parser = null) => new(
         Sessions,
-        workspace.CreateIngest(),
+        workspace.CreateIngest(parser: parser),
         new CommitRecorder(git, workspace.Redactor, new SqliteCommitStore(workspace.Connections), new RecordingLogger<CommitRecorder>()),
         workspace.Redactor,
         new FixedClock(),
@@ -204,13 +221,13 @@ public sealed class RepositorySyncTests : IAsyncLifetime
                 ? Result<IReadOnlyList<Commit>>.Failure(error)
                 : Result<IReadOnlyList<Commit>>.Success([new Commit(HeadSha, null, Now, "Dev", "first", ["a.ts"])]));
 
-        public Task<Result<string>> ShowFileAsync(string revision, string path, CancellationToken cancellationToken) =>
+        public Task<Result<string>> ShowFileAsync(string revision, string path, int maxOutputBytes, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Sync does not read files.");
 
-        public Task<Result<IReadOnlyList<DiffHunk>>> DiffAsync(CancellationToken cancellationToken) =>
+        public Task<Result<IReadOnlyList<DiffHunk>>> DiffAsync(int maxOutputBytes, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Sync does not diff.");
 
-        public Task<Result<IReadOnlyList<DiffHunk>>> StagedDiffAsync(CancellationToken cancellationToken) =>
+        public Task<Result<IReadOnlyList<DiffHunk>>> StagedDiffAsync(int maxOutputBytes, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Sync does not diff.");
 
         public Task<Result<GitHooksLocation>> HooksLocationAsync(CancellationToken cancellationToken) =>

@@ -180,13 +180,13 @@ public sealed class CommitSyncTests
                 : Result<IReadOnlyList<Commit>>.Success([.. History.Take(maxCount)]));
         }
 
-        public Task<Result<string>> ShowFileAsync(string revision, string path, CancellationToken cancellationToken) =>
+        public Task<Result<string>> ShowFileAsync(string revision, string path, int maxOutputBytes, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Commit capture does not read files.");
 
-        public Task<Result<IReadOnlyList<DiffHunk>>> DiffAsync(CancellationToken cancellationToken) =>
+        public Task<Result<IReadOnlyList<DiffHunk>>> DiffAsync(int maxOutputBytes, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Commit capture does not diff.");
 
-        public Task<Result<IReadOnlyList<DiffHunk>>> StagedDiffAsync(CancellationToken cancellationToken) =>
+        public Task<Result<IReadOnlyList<DiffHunk>>> StagedDiffAsync(int maxOutputBytes, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Commit capture does not diff.");
 
         public Task<Result<GitHooksLocation>> HooksLocationAsync(CancellationToken cancellationToken) =>

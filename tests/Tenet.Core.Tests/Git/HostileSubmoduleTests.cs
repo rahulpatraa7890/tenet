@@ -80,9 +80,9 @@ public sealed class HostileSubmoduleTests : IAsyncLifetime
         var succeeded = operation switch
         {
             "log" => (await client.LogAsync("HEAD", 10, Token)).IsSuccess,
-            "show" => (await client.ShowFileAsync("HEAD", "x.txt", Token)).IsSuccess,
-            "diff" => (await client.DiffAsync(Token)).IsSuccess,
-            "staged diff" => (await client.StagedDiffAsync(Token)).IsSuccess,
+            "show" => (await client.ShowFileAsync("HEAD", "x.txt", 1 << 24, Token)).IsSuccess,
+            "diff" => (await client.DiffAsync(1 << 24, Token)).IsSuccess,
+            "staged diff" => (await client.StagedDiffAsync(1 << 24, Token)).IsSuccess,
             _ => throw new ArgumentOutOfRangeException(nameof(operation)),
         };
 

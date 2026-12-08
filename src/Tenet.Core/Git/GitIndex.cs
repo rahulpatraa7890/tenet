@@ -37,7 +37,8 @@ public sealed partial class GitIndex : IGitIndex
         // ls-files reads the index only. `literal` makes a glob character in a path plain text; `icase` counts a file
         // committed as `.Tenet/TENET.db`, which a case-insensitive file system checks out as the same file.
         var listed = await git.RunAsync(
-            GitCommandLine.Plain(safety.Value, "ls-files", ["-z", "--stage", "--", .. paths.Select(path => ":(literal,icase)" + path)]),
+            GitCommandLine.Plain(
+                safety.Value, "ls-files", ["-z", "--stage", "--", .. paths.Select(path => ":(literal,icase)" + path)], GitOutputLimits.IndexListing),
             cancellationToken).ConfigureAwait(false);
         return listed.IsSuccess ? Entries(listed.Value.StandardOutput) : Result<IReadOnlyList<GitIndexEntry>>.Failure(listed.Error);
     }

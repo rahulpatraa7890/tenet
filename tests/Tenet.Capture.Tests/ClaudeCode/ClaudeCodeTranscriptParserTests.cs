@@ -119,6 +119,46 @@ public sealed class ClaudeCodeTranscriptParserTests
     [Fact]
     public void MaxLineBytes_Is64MiB() => Assert.Equal(64 * 1024 * 1024, ClaudeCodeTranscriptParser.MaxLineBytes);
 
+    [Fact]
+    public void MaxBytesPerCall_Is64MiB() => Assert.Equal(64 * 1024 * 1024, ClaudeCodeTranscriptParser.MaxBytesPerCall);
+
+    // SPEC.md §7.1 step 4 (owner decision 2026-12-08): one call stops after the complete line that reaches the per-call
+    // limit, says so, and the next call goes on from there.
+    [Fact]
+    public async Task FR01_OneCall_StopsAfterTheLineThatReachesTheLimit_AndTheNextCallContinues()
+    {
+        var line = Encoding.UTF8.GetBytes(NextLine + "\n");
+        var bytes = line.Concat(line).Concat(line).ToArray();
+        var parser = new ClaudeCodeTranscriptParser(ClaudeCodeTranscriptParser.MaxLineBytes, maxBytesPerCall: line.Length + 1);
+        await using var stream = new MemoryStream(bytes, writable: false);
+
+        var first = await parser.ParseAsync(stream, 0, Token);
+        var second = await parser.ParseAsync(stream, first.NextOffset, Token);
+
+        Assert.Equal(2 * line.Length, first.NextOffset);
+        Assert.True(first.ReachedLimit);
+        Assert.Equal(2, first.Lines.Count);
+        Assert.Equal(bytes.Length, second.NextOffset);
+        Assert.False(second.ReachedLimit);
+        Assert.Single(second.Lines);
+    }
+
+    // A line over the per-line limit still counts towards the per-call limit, though its bytes are never kept.
+    [Fact]
+    public async Task FR01_ASkippedLongLine_CountsTowardsThePerCallLimit()
+    {
+        var longLine = Encoding.UTF8.GetBytes(new string('x', 300) + "\n");
+        var line = Encoding.UTF8.GetBytes(NextLine + "\n");
+        var parser = new ClaudeCodeTranscriptParser(maxLineBytes: 100, maxBytesPerCall: 200);
+        await using var stream = new MemoryStream([.. longLine, .. line], writable: false);
+
+        var result = await parser.ParseAsync(stream, 0, Token);
+
+        Assert.Equal(longLine.Length, result.NextOffset);
+        Assert.True(result.ReachedLimit);
+        Assert.Single(result.Warnings);
+    }
+
     // Review of T1.7: a line longer than the cap is skipped with a warning once it is complete; reading goes on after it.
     [Fact]
     public async Task FR03_LineLongerThanTheCap_IsSkippedWithAWarning_AndTheNextLineIsRead()

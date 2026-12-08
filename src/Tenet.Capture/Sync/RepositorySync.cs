@@ -95,25 +95,34 @@ public sealed class RepositorySync
             : Result<SyncReport>.Failure(recorded.Error);
     }
 
+    // SPEC.md §7.1 step 4: batches of at most the per-call limit, each stored on its own, until the end of the transcript.
     // SPEC.md §7.9 step 3: a model named on the lines read overrides the stored one; the session's status is kept.
     private async Task<Result<bool>> ReadSessionAsync(string repoRoot, Session session, CancellationToken cancellationToken)
     {
-        var report = await ingest.IngestAsync(repoRoot, session.Id, cancellationToken).ConfigureAwait(false);
-        if (!report.IsSuccess)
+        var stored = false;
+        while (true)
         {
-            return Result<bool>.Failure(report.Error);
-        }
-
-        if (report.Value.NewestModel is { } model)
-        {
-            var updated = await sessions.UpdateStateAsync(
-                session.Id, redactor.Redact(model), session.Status, session.EndedAt ?? clock.UtcNow, cancellationToken).ConfigureAwait(false);
-            if (!updated.IsSuccess)
+            var report = await ingest.IngestAsync(repoRoot, session.Id, cancellationToken).ConfigureAwait(false);
+            if (!report.IsSuccess)
             {
-                return Result<bool>.Failure(updated.Error);
+                return Result<bool>.Failure(report.Error);
+            }
+
+            if (report.Value.NewestModel is { } model)
+            {
+                var updated = await sessions.UpdateStateAsync(
+                    session.Id, redactor.Redact(model), session.Status, session.EndedAt ?? clock.UtcNow, cancellationToken).ConfigureAwait(false);
+                if (!updated.IsSuccess)
+                {
+                    return Result<bool>.Failure(updated.Error);
+                }
+            }
+
+            stored |= report.Value.Outcome == IngestOutcome.Stored;
+            if (!report.Value.More)
+            {
+                return Result<bool>.Success(stored);
             }
         }
-
-        return Result<bool>.Success(report.Value.Outcome == IngestOutcome.Stored);
     }
 }

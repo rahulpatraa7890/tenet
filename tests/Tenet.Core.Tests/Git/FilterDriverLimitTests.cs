@@ -22,7 +22,7 @@ public sealed class FilterDriverLimitTests
     {
         var runner = AnsweringConfig(Entry(name));
 
-        var result = await Client(runner).DiffAsync(Token);
+        var result = await Client(runner).DiffAsync(1 << 24, Token);
 
         Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
         Assert.Contains($"filter.{name}.clean=", runner.Requests[1].Arguments);
@@ -70,7 +70,7 @@ public sealed class FilterDriverLimitTests
     {
         var runner = AnsweringConfig(Drivers(64));
 
-        var result = await Client(runner).DiffAsync(Token);
+        var result = await Client(runner).DiffAsync(1 << 24, Token);
 
         Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
         Assert.Contains("filter.d63.smudge=", runner.Requests[1].Arguments);
@@ -78,7 +78,7 @@ public sealed class FilterDriverLimitTests
 
     private static async Task AssertRefusedAsync(RecordingProcessRunner runner)
     {
-        var result = await Client(runner).DiffAsync(Token);
+        var result = await Client(runner).DiffAsync(1 << 24, Token);
 
         Assert.False(result.IsSuccess);
         Assert.Equal(ErrorCode.GitFailed, result.Error.Code);

@@ -14,4 +14,10 @@ public sealed record TranscriptParseResult(
 {
     /// <summary>Every event of <see cref="Lines"/>, in transcript order.</summary>
     public IReadOnlyList<TranscriptEvent> Events { get; } = [.. Lines.SelectMany(line => line.Events)];
+
+    /// <summary>
+    /// True when the parse stopped at the per-call limit (SPEC.md §7.1 step 4), so the transcript may hold more complete
+    /// lines after <see cref="NextOffset"/>.
+    /// </summary>
+    public bool ReachedLimit { get; init; }
 }

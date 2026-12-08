@@ -97,6 +97,100 @@ public sealed class GuardedFilesTests : IDisposable
         Assert.Equal(ErrorCode.FileNotEditable, result.Error.Code);
     }
 
+    // R-SEC-16, SPEC.md §7.11: 4 MiB is read; one byte more is refused (above).
+    [Fact]
+    public void Read_ExactlyTheLimit_IsRead()
+    {
+        var path = Path.Combine(root, "limit.txt");
+        File.WriteAllBytes(path, Enumerable.Repeat((byte)'a', GuardedFiles.MaxFileBytes).ToArray());
+
+        var result = files.ReadText(root, path);
+
+        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
+        Assert.Equal(GuardedFiles.MaxFileBytes, result.Value!.Length);
+    }
+
+    // A caller may name a smaller limit (installed.yml, config.yml: 64 KiB); it is enforced while reading the same way.
+    [Theory]
+    [InlineData(100, true)]
+    [InlineData(101, false)]
+    public void Read_WithASmallerLimit_JustOverIsNotEditable(int size, bool accepted)
+    {
+        var path = Path.Combine(root, "small.txt");
+        File.WriteAllBytes(path, Enumerable.Repeat((byte)'a', size).ToArray());
+
+        var result = files.ReadText(root, path, maxBytes: 100);
+
+        Assert.Equal(accepted, result.IsSuccess);
+        if (!accepted)
+        {
+            Assert.Equal(ErrorCode.FileNotEditable, result.Error.Code);
+        }
+    }
+
+    // Owner decision Q7 (2026-12-08): a FIFO in place of a file is never opened, since opening one for reading waits
+    // for a writer. It reports a length of 0 and reads as empty text.
+    [Fact]
+    public async Task Read_AFifo_IsNotOpened()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows has no FIFO in the file system; this runs on Linux and macOS.");
+        var path = Path.Combine(root, "AGENTS.md");
+        Assert.Equal(0, await Fifo.CreateAsync(path));
+
+        var read = Task.Run(() => files.ReadText(root, path), TestContext.Current.CancellationToken);
+        var finished = await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+
+        Assert.Same(read, finished);
+        Assert.Equal(string.Empty, (await read).Value);
+    }
+
+    // R-SEC-17, SPEC.md §5.7: a failure at any step before the move leaves the old file byte for byte, and the
+    // temporary file is removed.
+    [Theory]
+    [InlineData("CreateTemporary")]
+    [InlineData("Write")]
+    [InlineData("Flush")]
+    [InlineData("SetMode")]
+    [InlineData("Move")]
+    public void RSec17_AFailureBeforeTheMove_LeavesTheOldFileByteForByte(string failing)
+    {
+        var path = Path.Combine(root, "settings.json");
+        byte[] old = [0xEF, 0xBB, 0xBF, (byte)'{', (byte)'\r', (byte)'\n', (byte)'}', 0x00, 0xFF];
+        File.WriteAllBytes(path, old);
+
+        var result = FailingAt(Enum.Parse<WriteStep>(failing)).WriteText(root, path, "{ \"new\": true }\n", executable: false);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCode.FileWriteFailed, result.Error.Code);
+        Assert.Equal(old, File.ReadAllBytes(path));
+        Assert.Equal(["settings.json"], Directory.GetFiles(root).Select(Path.GetFileName));
+    }
+
+    // A new file is not created when a step fails, and no temporary file is left.
+    [Theory]
+    [InlineData("CreateTemporary")]
+    [InlineData("Write")]
+    [InlineData("Flush")]
+    [InlineData("SetMode")]
+    [InlineData("Move")]
+    public void RSec17_AFailureBeforeTheMove_CreatesNoNewFile(string failing)
+    {
+        var path = Path.Combine(root, "new.txt");
+
+        var result = FailingAt(Enum.Parse<WriteStep>(failing)).WriteText(root, path, "text", executable: true);
+
+        Assert.False(result.IsSuccess);
+        Assert.Empty(Directory.GetFiles(root));
+    }
+
+    private static GuardedFiles FailingAt(WriteStep failing) => new(step =>
+    {
+        if (step == failing)
+        {
+            throw new IOException("injected failure at " + step);
+        }
+    });
+
     [Fact]
     public void FR16_Write_PathOutsideTheBaseFolder_IsRefused()
     {

@@ -27,31 +27,33 @@ internal static class GitCommandLine
     /// </summary>
     public static GitInvocation SafetyQuery(string repositoryRoot) =>
         new("config", new ProcessRequest(
-            Executable, [.. Global(repositoryRoot), "config", "-z", "--get-regexp", SafetyKeys]));
+            Executable, [.. Global(repositoryRoot), "config", "-z", "--get-regexp", SafetyKeys], GitOutputLimits.Small));
 
     /// <summary>
     /// <c>git --version</c> with every safe global option. It needs no repository and reads no filter, so no config
     /// listing comes first. A git older than 2.45 does not know <c>--no-lazy-fetch</c> and stops; that shows it is too old.
     /// </summary>
     public static GitInvocation VersionQuery(string repositoryRoot) =>
-        new("--version", new ProcessRequest(Executable, [.. Global(repositoryRoot), "--version"]));
+        new("--version", new ProcessRequest(Executable, [.. Global(repositoryRoot), "--version"], GitOutputLimits.Small));
 
-    /// <summary>A command whose output is not a diff (patch-id).</summary>
-    public static GitInvocation Plain(GitSafety safety, string subcommand, IEnumerable<string> arguments, byte[]? standardInput = null) =>
-        new(subcommand, new ProcessRequest(Executable, [.. Safe(safety), subcommand, .. arguments], standardInput));
+    /// <summary>A command whose output is not a diff (patch-id); its stdout may hold at most <paramref name="maxOutputBytes"/>.</summary>
+    public static GitInvocation Plain(
+        GitSafety safety, string subcommand, IEnumerable<string> arguments, int maxOutputBytes, byte[]? standardInput = null) =>
+        new(subcommand, new ProcessRequest(Executable, [.. Safe(safety), subcommand, .. arguments], maxOutputBytes, standardInput));
 
     /// <summary><c>git diff</c>: also never looks inside a submodule.</summary>
-    public static GitInvocation Diff(GitSafety safety, IEnumerable<string> arguments) =>
-        DiffProducing(safety, "diff", ["--ignore-submodules=all", .. arguments]);
+    public static GitInvocation Diff(GitSafety safety, IEnumerable<string> arguments, int maxOutputBytes) =>
+        DiffProducing(safety, "diff", ["--ignore-submodules=all", .. arguments], maxOutputBytes);
 
     /// <summary><c>git log</c> or <c>git show</c>: submodules as short commit lines, no signature check, UTF-8 text.</summary>
-    public static GitInvocation History(GitSafety safety, string subcommand, IEnumerable<string> arguments) =>
-        DiffProducing(safety, subcommand, ["--submodule=short", "--no-show-signature", "--encoding=UTF-8", .. arguments]);
+    public static GitInvocation History(GitSafety safety, string subcommand, IEnumerable<string> arguments, int maxOutputBytes) =>
+        DiffProducing(safety, subcommand, ["--submodule=short", "--no-show-signature", "--encoding=UTF-8", .. arguments], maxOutputBytes);
 
-    private static GitInvocation DiffProducing(GitSafety safety, string subcommand, IEnumerable<string> arguments) =>
+    private static GitInvocation DiffProducing(GitSafety safety, string subcommand, IEnumerable<string> arguments, int maxOutputBytes) =>
         new(subcommand, new ProcessRequest(
             Executable,
-            [.. Safe(safety), "--attr-source=" + safety.EmptyTree, subcommand, .. DiffOptions, .. arguments]));
+            [.. Safe(safety), "--attr-source=" + safety.EmptyTree, subcommand, .. DiffOptions, .. arguments],
+            maxOutputBytes));
 
     private static IEnumerable<string> Safe(GitSafety safety) =>
         Global(safety.RepositoryRoot).Concat(BlankFilters(safety.FilterDrivers));

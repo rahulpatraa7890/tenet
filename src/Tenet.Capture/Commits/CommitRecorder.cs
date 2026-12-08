@@ -151,15 +151,28 @@ public sealed partial class CommitRecorder
         return head.IsSuccess && !head.Value ? Result.Success() : Result.Failure(logError);
     }
 
-    private NewCommit Redact(Commit commit) => new(
-        commit.Sha,
-        commit.PatchId,
-        commit.Timestamp,
-        redactor.Redact(commit.Author),
-        redactor.Redact(commit.Message),
-        [.. commit.Files.Select(redactor.Redact)]);
+    // SPEC.md §7.1: a commit whose patch is over git's output limit has no patch id; the log says so when it is recorded.
+    private NewCommit Redact(Commit commit)
+    {
+        if (commit.PatchTooLarge)
+        {
+            PatchTooLarge(logger, commit.Sha);
+        }
+
+        return new(
+            commit.Sha,
+            commit.PatchId,
+            commit.Timestamp,
+            redactor.Redact(commit.Author),
+            redactor.Redact(commit.Message),
+            [.. commit.Files.Select(redactor.Redact)]);
+    }
 
     [LoggerMessage(EventId = 10, Level = LogLevel.Warning,
         Message = "tenet sync walked back {Limit} commits from HEAD without finding one already recorded, and recorded only those; older commits are read by tenet sync --history.")]
     private static partial void SyncLimitReached(ILogger logger, int limit);
+
+    [LoggerMessage(EventId = 11, Level = LogLevel.Warning,
+        Message = "Commit {Sha} has a patch over the 64 MiB git output limit, so it is recorded without a patch id and is told apart from its copies by its sha only.")]
+    private static partial void PatchTooLarge(ILogger logger, string sha);
 }

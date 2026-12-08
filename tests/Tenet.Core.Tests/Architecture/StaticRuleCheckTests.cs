@@ -29,6 +29,7 @@ public sealed partial class StaticRuleCheckTests
         <Project Sdk="Microsoft.NET.Sdk">
           <ItemGroup>
             <Compile Include="../Tenet.Core/**/*.cs" />
+            <Compile Include="../Tenet.Cli/**/*.cs" />
             <PackageReference Include="Microsoft.Data.Sqlite" />
             <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
           </ItemGroup>
@@ -126,6 +127,33 @@ public sealed partial class StaticRuleCheckTests
         ("src/Probe/ServiceProviderKeyedExtension.cs", "System.IServiceProvider services = null!; _ = Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions.GetKeyedService<string>(services, \"key\");", ["RS0030"]),
         ("src/Probe/ActivatorUtilitiesType.cs", "_ = typeof(Microsoft.Extensions.DependencyInjection.ActivatorUtilities);", ["RS0030"]),
 
+        // R-SEC-17 (owner decision 2026-12-08, T1.19): files are written, moved and deleted only by GuardedFiles and
+        // GuardedDeletions.
+        ("src/Probe/FileWriteAllText.cs", "System.IO.File.WriteAllText(\"a\", \"b\");", ["RS0030"]),
+        ("src/Probe/FileWriteAllTextEncoding.cs", "System.IO.File.WriteAllText(\"a\", \"b\", System.Text.Encoding.UTF8);", ["RS0030"]),
+        ("src/Probe/FileWriteAllBytes.cs", "System.IO.File.WriteAllBytes(\"a\", new byte[1]);", ["RS0030"]),
+        ("src/Probe/FileWriteAllLines.cs", "System.IO.File.WriteAllLines(\"a\", new[] { \"b\" });", ["RS0030"]),
+        ("src/Probe/FileAppendAllText.cs", "System.IO.File.AppendAllText(\"a\", \"b\");", ["RS0030"]),
+        ("src/Probe/FileAppendText.cs", "using var writer = System.IO.File.AppendText(\"a\");", ["RS0030"]),
+        ("src/Probe/FileCreate.cs", "using var stream = System.IO.File.Create(\"a\");", ["RS0030"]),
+        ("src/Probe/FileCreateText.cs", "using var writer = System.IO.File.CreateText(\"a\");", ["RS0030"]),
+        ("src/Probe/FileOpenWrite.cs", "using var stream = System.IO.File.OpenWrite(\"a\");", ["RS0030"]),
+        ("src/Probe/FileOpenMode.cs", "using var stream = System.IO.File.Open(\"a\", System.IO.FileMode.Truncate);", ["RS0030"]),
+        ("src/Probe/FileMove.cs", "System.IO.File.Move(\"a\", \"b\", overwrite: true);", ["RS0030"]),
+        ("src/Probe/FileReplace.cs", "System.IO.File.Replace(\"a\", \"b\", null);", ["RS0030"]),
+        ("src/Probe/FileCopy.cs", "System.IO.File.Copy(\"a\", \"b\");", ["RS0030"]),
+        ("src/Probe/FileDelete.cs", "System.IO.File.Delete(\"a\");", ["RS0030"]),
+        ("src/Probe/FileSetUnixFileMode.cs", "System.IO.File.SetUnixFileMode(\"a\", System.IO.UnixFileMode.UserRead);", ["CA1416", "RS0030"]),
+        ("src/Probe/DirectoryCreate.cs", "_ = System.IO.Directory.CreateDirectory(\"a\");", ["RS0030"]),
+        ("src/Probe/DirectoryDelete.cs", "System.IO.Directory.Delete(\"a\", recursive: true);", ["RS0030"]),
+        ("src/Probe/DirectoryMove.cs", "System.IO.Directory.Move(\"a\", \"b\");", ["RS0030"]),
+        ("src/Probe/FileInfoDelete.cs", "new System.IO.FileInfo(\"a\").Delete();", ["RS0030"]),
+        ("src/Probe/FileInfoMoveTo.cs", "new System.IO.FileInfo(\"a\").MoveTo(\"b\");", ["RS0030"]),
+        ("src/Probe/DirectoryInfoDelete.cs", "new System.IO.DirectoryInfo(\"a\").Delete(recursive: true);", ["RS0030"]),
+        ("src/Probe/StreamWriterPath.cs", "using var writer = new System.IO.StreamWriter(\"a\");", ["RS0030"]),
+        ("src/Probe/FileStreamOptionsNew.cs", "_ = new System.IO.FileStreamOptions();", ["RS0030"]),
+        ("src/Probe/RandomAccessType.cs", "_ = typeof(System.IO.RandomAccess);", ["RS0030"]),
+
         // R-CODE-11: culture-sensitive calls.
         ("src/Probe/ToLowerCurrentCulture.cs", "_ = \"A\".ToLower();", ["CA1304", "CA1311"]),
         ("src/Probe/FormatCurrentCulture.cs", "_ = string.Format(\"{0}\", 1.5);", ["CA1305"]),
@@ -137,6 +165,8 @@ public sealed partial class StaticRuleCheckTests
         ("src/Tenet.Core/Processes/SystemProcessRunner.cs", "using var process = new System.Diagnostics.Process(); _ = process.Start();", []),
         ("src/Tenet.Core/Time/SystemClock.cs", "_ = System.DateTimeOffset.UtcNow;", []),
         ("src/Tenet.Core/Storage/SqliteConnectionFactory.cs", "using var connection = new Microsoft.Data.Sqlite.SqliteConnection(\"Data Source=x\");", []),
+        ("src/Tenet.Cli/Init/GuardedFiles.cs", "System.IO.File.Move(\"a\", \"b\", overwrite: true);", []),
+        ("src/Tenet.Cli/Init/GuardedDeletions.cs", "System.IO.File.Delete(\"a\");", []),
 
         // The allowed forms do not fail the build.
         ("src/Probe/Allowed.cs", AllowedCalls, []),

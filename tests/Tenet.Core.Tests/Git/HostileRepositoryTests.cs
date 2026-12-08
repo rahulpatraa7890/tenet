@@ -101,9 +101,9 @@ public sealed class HostileRepositoryTests : IAsyncLifetime
         var succeeded = operation switch
         {
             "log" => (await client.LogAsync("HEAD", 10, Token)).IsSuccess,
-            "show" => (await client.ShowFileAsync(head, "a.txt", Token)).IsSuccess,
-            "diff" => (await client.DiffAsync(Token)).IsSuccess,
-            "staged diff" => (await client.StagedDiffAsync(Token)).IsSuccess,
+            "show" => (await client.ShowFileAsync(head, "a.txt", 1 << 24, Token)).IsSuccess,
+            "diff" => (await client.DiffAsync(1 << 24, Token)).IsSuccess,
+            "staged diff" => (await client.StagedDiffAsync(1 << 24, Token)).IsSuccess,
             "hooks location" => (await client.HooksLocationAsync(Token)).IsSuccess,
             "index entries" => (await repository.Index().EntriesAsync(["a.txt"], Token)) is { IsSuccess: true, Value: [{ Path: "a.txt", IsGitlink: false }] },
             _ => throw new ArgumentOutOfRangeException(nameof(operation)),
@@ -117,9 +117,9 @@ public sealed class HostileRepositoryTests : IAsyncLifetime
     [Fact]
     public async Task FR19_HostileRepository_ResultsComeFromTheRealContent()
     {
-        var diff = await client.DiffAsync(Token);
-        var staged = await client.StagedDiffAsync(Token);
-        var show = await client.ShowFileAsync(head, "a.txt", Token);
+        var diff = await client.DiffAsync(1 << 24, Token);
+        var staged = await client.StagedDiffAsync(1 << 24, Token);
+        var show = await client.ShowFileAsync(head, "a.txt", 1 << 24, Token);
 
         Assert.Equal([new DiffHunk("a.txt", 3, 2), new DiffHunk("b.dat", 2, 1), new DiffHunk("c.dat", 2, 1)], diff.Value);
         Assert.Equal([new DiffHunk("a.txt", 3, 1)], staged.Value);

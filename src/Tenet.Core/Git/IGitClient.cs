@@ -14,18 +14,22 @@ public interface IGitClient
 {
     /// <summary>
     /// The commits reachable from <paramref name="revision"/>, newest first, at most <paramref name="maxCount"/>, each
-    /// with its <c>git patch-id --stable</c>; a commit with no diff of its own (empty, or a merge) has none (null).
+    /// with its <c>git patch-id --stable</c>; a commit with no diff of its own (empty, or a merge) has none (null), and so has
+    /// one whose patch is over the <c>log -p</c> limit (<see cref="Commit.PatchTooLarge"/>, SPEC.md §7.1).
     /// </summary>
     Task<Result<IReadOnlyList<Commit>>> LogAsync(string revision, int maxCount, CancellationToken cancellationToken);
 
-    /// <summary>The text of the file at the repository-relative <paramref name="path"/> in <paramref name="revision"/>.</summary>
-    Task<Result<string>> ShowFileAsync(string revision, string path, CancellationToken cancellationToken);
+    /// <summary>
+    /// The text of the file at the repository-relative <paramref name="path"/> in <paramref name="revision"/>; git's output
+    /// may hold at most <paramref name="maxOutputBytes"/>, a limit the caller's task names in SPEC.md §7.13.
+    /// </summary>
+    Task<Result<string>> ShowFileAsync(string revision, string path, int maxOutputBytes, CancellationToken cancellationToken);
 
-    /// <summary>The changed lines of the working tree against <c>HEAD</c> (staged and unstaged).</summary>
-    Task<Result<IReadOnlyList<DiffHunk>>> DiffAsync(CancellationToken cancellationToken);
+    /// <summary>The changed lines of the working tree against <c>HEAD</c> (staged and unstaged); the diff may hold at most <paramref name="maxOutputBytes"/>.</summary>
+    Task<Result<IReadOnlyList<DiffHunk>>> DiffAsync(int maxOutputBytes, CancellationToken cancellationToken);
 
-    /// <summary>The changed lines of the index against <c>HEAD</c> (what the next commit would contain).</summary>
-    Task<Result<IReadOnlyList<DiffHunk>>> StagedDiffAsync(CancellationToken cancellationToken);
+    /// <summary>The changed lines of the index against <c>HEAD</c> (what the next commit would contain); the diff may hold at most <paramref name="maxOutputBytes"/>.</summary>
+    Task<Result<IReadOnlyList<DiffHunk>>> StagedDiffAsync(int maxOutputBytes, CancellationToken cancellationToken);
 
     /// <summary>Where git runs this repository's hooks: <c>core.hooksPath</c> when set, else the hooks folder of the git directory.</summary>
     Task<Result<GitHooksLocation>> HooksLocationAsync(CancellationToken cancellationToken);

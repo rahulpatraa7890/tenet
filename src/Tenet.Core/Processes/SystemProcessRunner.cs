@@ -16,6 +16,10 @@ public sealed class SystemProcessRunner : IProcessRunner
     // Decodes stdout; invalid bytes become U+FFFD in the text view while StandardOutputBytes keeps them.
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
+    // SPEC.md §6: of stderr only the first 64 KiB is kept (only its first line is ever shown).
+    private const int MaxErrorBytes = 64 * 1024;
+    private const int ChunkBytes = 64 * 1024;
+
     /// <inheritdoc />
     public async Task<Result<ProcessOutput>> RunAsync(ProcessRequest request, CancellationToken cancellationToken)
     {
@@ -35,17 +39,24 @@ public sealed class SystemProcessRunner : IProcessRunner
         }
 
         // Both pipes are drained before any input is written, so a child that answers while it reads cannot deadlock.
-        var standardOutput = ReadAllBytesAsync(process.StandardOutput.BaseStream);
-        var standardError = process.StandardError.ReadToEndAsync(CancellationToken.None);
+        // stdout past its limit stops the process at once (R-SEC-16); stderr is drained, and only its start is kept.
+        var standardOutput = ReadBoundedAsync(process.StandardOutput.BaseStream, request.MaxOutputBytes, () => KillProcessTree(process));
+        var standardError = ReadStartAsync(process.StandardError.BaseStream, MaxErrorBytes);
         try
         {
             await WriteStandardInputAsync(process, request.StandardInput, cancellationToken).ConfigureAwait(false);
             await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-            var outputBytes = await standardOutput.WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (await standardOutput.WaitAsync(cancellationToken).ConfigureAwait(false) is not { } outputBytes)
+            {
+                return Result<ProcessOutput>.Failure(new Error(
+                    ErrorCode.ProcessOutputTooLarge,
+                    $"'{request.FileName}' wrote more than {request.MaxOutputBytes} bytes and was stopped."));
+            }
+
             return Result<ProcessOutput>.Success(new ProcessOutput(
                 process.ExitCode,
                 Utf8.GetString(outputBytes),
-                await standardError.WaitAsync(cancellationToken).ConfigureAwait(false))
+                Utf8.GetString(await standardError.WaitAsync(cancellationToken).ConfigureAwait(false)))
             {
                 StandardOutputBytes = outputBytes,
             });
@@ -57,11 +68,38 @@ public sealed class SystemProcessRunner : IProcessRunner
         }
     }
 
-    // stdout is kept as bytes (git patch-id needs them unchanged) and decoded once for the text view.
-    private static async Task<byte[]> ReadAllBytesAsync(Stream stream)
+    // stdout is kept as bytes (git patch-id needs them unchanged) and decoded once for the text view. One byte past the
+    // limit, `tooLarge` stops the process and null is returned; the reported length is never asked for.
+    private static async Task<byte[]?> ReadBoundedAsync(Stream stream, int maxBytes, Action tooLarge)
     {
         using var buffer = new MemoryStream();
-        await stream.CopyToAsync(buffer, CancellationToken.None).ConfigureAwait(false);
+        var chunk = new byte[ChunkBytes];
+        int read;
+        while ((read = await stream.ReadAsync(chunk, CancellationToken.None).ConfigureAwait(false)) > 0)
+        {
+            if (read > maxBytes - buffer.Length)
+            {
+                tooLarge();
+                return null;
+            }
+
+            buffer.Write(chunk, 0, read);
+        }
+
+        return buffer.ToArray();
+    }
+
+    // The first `keptBytes` of the stream; the rest is read and dropped, so the child never blocks on a full pipe.
+    private static async Task<byte[]> ReadStartAsync(Stream stream, int keptBytes)
+    {
+        using var buffer = new MemoryStream();
+        var chunk = new byte[ChunkBytes];
+        int read;
+        while ((read = await stream.ReadAsync(chunk, CancellationToken.None).ConfigureAwait(false)) > 0)
+        {
+            buffer.Write(chunk, 0, (int)Math.Min(read, keptBytes - buffer.Length));
+        }
+
         return buffer.ToArray();
     }
 
