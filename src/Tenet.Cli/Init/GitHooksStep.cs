@@ -1,3 +1,4 @@
+using Tenet.Core.Config;
 using Tenet.Core.Git;
 using Tenet.Core.Init;
 
@@ -15,6 +16,13 @@ internal sealed class GitHooksStep(IGitClient git, IReadOnlyList<IGitHookSetup> 
     /// <summary>The git hook that runs after a commit.</summary>
     internal const string PostCommit = "post-commit";
 
+    /// <summary>The git hooks the repo config turns on (<c>hooks.pre_commit</c>, <c>hooks.post_commit</c>).</summary>
+    internal static IReadOnlyList<string> HookNames(HooksConfig hooks) =>
+    [
+        .. hooks.PreCommit ? [PreCommit] : Array.Empty<string>(),
+        .. hooks.PostCommit ? [PostCommit] : Array.Empty<string>(),
+    ];
+
     /// <inheritdoc />
     public async Task<IReadOnlyList<InitMessage>> RunAsync(InitContext context, CancellationToken cancellationToken)
     {
@@ -23,12 +31,8 @@ internal sealed class GitHooksStep(IGitClient git, IReadOnlyList<IGitHookSetup> 
             return [new InitMessage(InitOutcome.Note, "Git hooks not written (--no-hooks).")];
         }
 
-        string[] hooks =
-        [
-            .. context.Config.Hooks.PreCommit ? [PreCommit] : Array.Empty<string>(),
-            .. context.Config.Hooks.PostCommit ? [PostCommit] : Array.Empty<string>(),
-        ];
-        if (hooks.Length == 0)
+        var hooks = HookNames(context.Config.Hooks);
+        if (hooks.Count == 0)
         {
             return [new InitMessage(InitOutcome.Note, "Git hooks not written (hooks.pre_commit and hooks.post_commit are off).")];
         }

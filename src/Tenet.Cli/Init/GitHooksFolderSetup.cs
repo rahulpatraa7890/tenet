@@ -1,3 +1,4 @@
+using Tenet.Core.Doctor;
 using Tenet.Core.Init;
 
 namespace Tenet.Cli.Init;
@@ -21,6 +22,15 @@ internal sealed class GitHooksFolderSetup(HookScripts scripts) : IGitHookSetup
         return [.. hookNames.Select(hook => scripts.Add(
             gitDirectory, Path.Combine(folder, hook), Display(site, Path.Combine(folder, hook)), hook, afterHuskyLoader: false,
             hook == GitHooksStep.PreCommit ? InstalledItem.GitPreCommit : InstalledItem.GitPostCommit))];
+    }
+
+    /// <inheritdoc />
+    public DiagnosticResult Inspect(GitHookSite site, IReadOnlyList<string> hookNames)
+    {
+        var folder = site.Location.Directory;
+        var gitDirectory = Path.GetDirectoryName(folder)!;
+        return DiagnosticResult.Combine(
+            [.. hookNames.Select(hook => scripts.Inspect(gitDirectory, Path.Combine(folder, hook), Display(site, Path.Combine(folder, hook)), hook, afterHuskyLoader: false))]);
     }
 
     private static string Display(GitHookSite site, string path)

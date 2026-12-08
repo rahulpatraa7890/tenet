@@ -15,6 +15,9 @@ public enum ErrorCode
     /// <summary>A git command failed or returned unusable output.</summary>
     GitFailed,
 
+    /// <summary>The installed git is older than the version Tenet needs (2.45, SPEC.md §7.13).</summary>
+    GitTooOld,
+
     /// <summary>The LLM refused the request or returned output that failed validation.</summary>
     LlmRefused,
 
@@ -29,6 +32,9 @@ public enum ErrorCode
 
     /// <summary>The database stayed locked by another process past the busy timeout; a hook fails open (SPEC.md §5.7, §6).</summary>
     DatabaseBusy,
+
+    /// <summary>The database file cannot be read as a SQLite database: it is damaged or not a database at all.</summary>
+    DatabaseInvalid,
 
     /// <summary>A key or hash (commit sha, patch id, session id, content hash) is not in its expected format (SPEC.md §6).</summary>
     KeyFormatInvalid,

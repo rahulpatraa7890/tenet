@@ -216,6 +216,9 @@ public sealed class RepositorySyncTests : IAsyncLifetime
         public Task<Result<GitHooksLocation>> HooksLocationAsync(CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Sync does not look for hooks.");
 
+        public Task<Result<Version>> VersionAsync(CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Sync does not ask for git's version.");
+
         public Task<Result<bool>> HasHeadCommitAsync(CancellationToken cancellationToken) => Task.FromResult(Result<bool>.Success(true));
     }
 }

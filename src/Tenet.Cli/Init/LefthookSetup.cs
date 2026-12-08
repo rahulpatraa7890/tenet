@@ -1,3 +1,4 @@
+using Tenet.Core.Doctor;
 using Tenet.Core.Hooks;
 using Tenet.Core.Init;
 
@@ -8,7 +9,7 @@ namespace Tenet.Cli.Init;
 /// hooks folder run them. Tenet adds a <c>tenet</c> command to <c>pre-commit</c> and <c>post-commit</c> in the YAML
 /// config, keeping every other line as it is.
 /// </summary>
-internal sealed class LefthookSetup(GuardedFiles files) : IGitHookSetup
+internal sealed class LefthookSetup(GuardedFiles files, YamlHookConfigCheck check) : IGitHookSetup
 {
     private const string CommandName = "tenet";
     private const int DefaultIndent = 2;
@@ -16,8 +17,25 @@ internal sealed class LefthookSetup(GuardedFiles files) : IGitHookSetup
     private static readonly string[] YamlNames = ["lefthook.yml", "lefthook.yaml", ".lefthook.yml", ".lefthook.yaml"];
     private static readonly string[] OtherNames = ["lefthook.json", "lefthook.toml", ".lefthook.json", ".lefthook.toml", "lefthook.jsonc", ".lefthook.jsonc"];
 
+    // Every hook Tenet may add to; a marked line for any of them is one Tenet writes.
+    private static readonly string[] TenetHooks = [GitHooksStep.PreCommit, GitHooksStep.PostCommit];
+
     /// <inheritdoc />
     public bool Applies(GitHookSite site) => YamlNames.Concat(OtherNames).Any(name => File.Exists(Path.Combine(site.RepositoryRoot, name)));
+
+    /// <inheritdoc />
+    public DiagnosticResult Inspect(GitHookSite site, IReadOnlyList<string> hookNames)
+    {
+        if (YamlNames.FirstOrDefault(candidate => File.Exists(Path.Combine(site.RepositoryRoot, candidate))) is not { } name)
+        {
+            return DiagnosticResult.Warn(
+                "Your lefthook config is not YAML, so Tenet does not check it.",
+                "Make sure it runs " + string.Join(" and ", hookNames.Select(hook => $"`{HookCommand.For(HookToolName.Git, hook)}` ({hook})")) + ".");
+        }
+
+        return check.Inspect(
+            site, name, hookNames, hook => "run: " + HookCommand.For(HookToolName.Git, hook), TenetHooks.SelectMany(NewHook), _ => "lefthook install");
+    }
 
     /// <inheritdoc />
     public IReadOnlyList<InitMessage> Install(GitHookSite site, IReadOnlyList<string> hookNames)

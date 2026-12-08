@@ -8,8 +8,8 @@ namespace Tenet.Core.Repository;
 /// tracks, and every file when <c>.tenet</c> is a submodule or nested repository (a gitlink in the index, or a
 /// <c>.tenet/.git</c> folder or file), because git does not list the files inside a submodule. On Windows the 8.3 short
 /// names of <c>.tenet</c> and of each file count too, because git can write a committed <c>TENET~1/tenet.db</c> through
-/// the alias. Every caller of the git-tracked check uses this one guard (session-start, post-commit, sync; later doctor
-/// and uninstall).
+/// the alias. Every caller of the git-tracked check uses this one guard (session-start, post-commit, sync, doctor; later
+/// uninstall).
 /// </summary>
 public sealed class CommittedFileGuard
 {

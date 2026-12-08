@@ -189,7 +189,8 @@ internal sealed class GuardedFiles
         }
     }
 
-    private static bool IsLink(FileSystemInfo entry) =>
+    /// <summary>True when <paramref name="entry"/> is a symbolic link, junction or other reparse point.</summary>
+    internal static bool IsLink(FileSystemInfo entry) =>
         entry.LinkTarget is not null || (entry.Exists && entry.Attributes.HasFlag(FileAttributes.ReparsePoint));
 
     private static Error NotEditable(string path, string reason) =>

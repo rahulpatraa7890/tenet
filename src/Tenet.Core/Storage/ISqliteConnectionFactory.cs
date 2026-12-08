@@ -13,4 +13,11 @@ public interface ISqliteConnectionFactory
     /// reading through it writes nothing. Used to check the schema version before any change (R-VER-5).
     /// </summary>
     Task<SqliteConnection> OpenWithoutJournalChangeAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Opens a database file that exists, read-only and immutable: SQLite reads only the main file, never touches a
+    /// -wal, -shm or -journal file (a hot one is neither applied nor rolled back) and creates no file. Used by
+    /// <c>tenet doctor</c>, which writes nothing (SPEC.md §7.14).
+    /// </summary>
+    Task<SqliteConnection> OpenImmutableAsync(CancellationToken cancellationToken);
 }

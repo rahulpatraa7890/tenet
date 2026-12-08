@@ -14,7 +14,7 @@ namespace Tenet.Cli.Init;
 /// </summary>
 internal sealed class ClaudeCodeHooksStep(GuardedFiles files, IReadOnlyList<ClaudeCodeHookEntry> entries) : IInitStep
 {
-    private const string Label = ".claude/settings.json";
+    private const string Label = ClaudeCodeSettings.Label;
 
     // What a new file starts from: an empty object, so the hooks are inserted the same way as into an existing file.
     private const string EmptySettings = "{\n}\n";
@@ -31,7 +31,7 @@ internal sealed class ClaudeCodeHooksStep(GuardedFiles files, IReadOnlyList<Clau
 
     private IReadOnlyList<InitMessage> Merge(string repositoryRoot)
     {
-        var path = Path.Combine(repositoryRoot, ".claude", "settings.json");
+        var path = ClaudeCodeSettings.PathIn(repositoryRoot);
         var read = files.ReadText(repositoryRoot, path);
         var folderExisted = Directory.Exists(Path.GetDirectoryName(path));
         if (!read.IsSuccess)
@@ -39,47 +39,27 @@ internal sealed class ClaudeCodeHooksStep(GuardedFiles files, IReadOnlyList<Clau
             return [new InitMessage(InitOutcome.Refused, read.Error.Message)];
         }
 
-        var utf8 = Encoding.UTF8.GetBytes(read.Value ?? EmptySettings);
-        var bomLength = utf8.AsSpan().StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF]) ? 3 : 0;
-        var outline = JsonOutline.Parse(utf8, bomLength, Label);
-        if (!outline.IsSuccess)
+        // An ambiguous file (a name used twice) is left alone: an entry inserted into the ignored copy would never run.
+        var settings = ClaudeCodeSettings.Parse(read.Value ?? EmptySettings);
+        if (!settings.IsSuccess)
         {
-            return [new InitMessage(InitOutcome.Refused, outline.Error.Message)];
+            return [Refused(settings.Error.Message)];
         }
 
-        if (outline.Value is not JsonOutlineObject root)
-        {
-            return [Refused("it is not a JSON object")];
-        }
-
-        // JSON.parse keeps the last of two members with the same name, so an entry inserted into the first would never
-        // run while init reported it added; such a file is ambiguous and left alone.
-        var hooks = root.Find("hooks")?.Value;
-        if ((root.DuplicateName() ?? hooks?.FirstDuplicateName()) is { } duplicate)
-        {
-            return [Refused($"the name '{duplicate}' appears more than once in one object")];
-        }
-
-        if (hooks is not (null or JsonOutlineObject))
-        {
-            return [Refused("its 'hooks' is not an object")];
-        }
-
+        var (utf8, root, hooks) = settings.Value;
         var messages = new List<InitMessage>();
         var missing = new List<ClaudeCodeHookEntry>();
         foreach (var entry in entries)
         {
-            switch (Find(hooks as JsonOutlineObject, entry))
+            switch (ClaudeCodeSettings.Find(hooks, entry))
             {
-                case EntryState.Exact:
+                case ClaudeCodeEntryState.Exact:
                     break;
-                case EntryState.Different:
+                case ClaudeCodeEntryState.Different:
                     messages.Add(new InitMessage(
                         InitOutcome.Refused,
-                        $"{Label}: the {entry.Event} entry running `{entry.Command}` is not exactly what Tenet writes "
-                        + $"(type \"command\", \"timeout\": {HookCommand.TimeoutSeconds}"
-                        + (entry.Matcher is { } matcher ? $", matcher \"{matcher}\"" : ", no matcher")
-                        + "), so Tenet did not change it. Fix it by hand, or remove it and run `tenet init` again."));
+                        $"{Label}: {ClaudeCodeSettings.Differs(entry)}, so Tenet did not change it. Fix it by hand, or remove it "
+                        + "and run `tenet init` again."));
                     break;
                 default:
                     missing.Add(entry);
@@ -93,7 +73,7 @@ internal sealed class ClaudeCodeHooksStep(GuardedFiles files, IReadOnlyList<Clau
         }
 
         var insertions = new JsonInsertions(utf8);
-        if (hooks is not JsonOutlineObject hooksObject)
+        if (hooks is not { } hooksObject)
         {
             insertions.AddMembers(root, [("hooks", writer => WriteEvents(writer, missing))]);
         }
@@ -131,54 +111,7 @@ internal sealed class ClaudeCodeHooksStep(GuardedFiles files, IReadOnlyList<Clau
         return messages;
     }
 
-    // Exact: a group with exactly the entry's matcher holds a handler that is exactly what Tenet writes. Different: some
-    // handler runs Tenet's command (ignoring surrounding spaces) but differs in type, timeout, matcher or spacing, even
-    // when an exact one is there too.
-    private static EntryState Find(JsonOutlineObject? hooks, ClaudeCodeHookEntry entry)
-    {
-        if (hooks?.Find(entry.Event)?.Value is not JsonOutlineArray groups)
-        {
-            return EntryState.Missing;
-        }
-
-        var sawExact = false;
-        var sawDifferent = false;
-        foreach (var group in groups.Items.OfType<JsonOutlineObject>())
-        {
-            if (group.Find("hooks")?.Value is not JsonOutlineArray handlers)
-            {
-                continue;
-            }
-
-            foreach (var handler in handlers.Items.OfType<JsonOutlineObject>())
-            {
-                if (handler.Find("command")?.Value is not JsonOutlineValue { Text: { } command } || command.Trim() != entry.Command)
-                {
-                    continue;
-                }
-
-                var exact = command == entry.Command
-                    && handler.Find("type")?.Value is JsonOutlineValue { Text: "command" }
-                    && handler.Find("timeout")?.Value is JsonOutlineValue { Literal: { } timeout }
-                    && timeout == HookCommand.TimeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                    && (group.Find("matcher")?.Value is JsonOutlineValue { Text: var matcher } ? matcher == entry.Matcher : entry.Matcher is null);
-                sawExact |= exact;
-                sawDifferent |= !exact;
-            }
-        }
-
-        // A loose copy beside an exact entry is still reported: Claude Code would run both.
-        return sawDifferent ? EntryState.Different : sawExact ? EntryState.Exact : EntryState.Missing;
-    }
-
     private static InitMessage Refused(string reason) => new(InitOutcome.Refused, $"{Label} was not changed: {reason}.");
-
-    private enum EntryState
-    {
-        Missing,
-        Exact,
-        Different,
-    }
 
     private static void WriteEvents(Utf8JsonWriter writer, IEnumerable<ClaudeCodeHookEntry> missing)
     {

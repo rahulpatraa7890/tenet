@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using Microsoft.Data.Sqlite;
 
 namespace Tenet.Core.Storage;
@@ -12,6 +13,7 @@ public sealed class SqliteConnectionFactory : ISqliteConnectionFactory
     private const string WalPragma = "PRAGMA journal_mode=WAL;";
 
     private readonly string connectionString;
+    private readonly string immutableConnectionString;
     private readonly string connectionPragmas;
 
     /// <summary>Creates a factory for the database file at <paramref name="databasePath"/> with the SPEC busy timeout.</summary>
@@ -41,6 +43,15 @@ public sealed class SqliteConnectionFactory : ISqliteConnectionFactory
             DefaultTimeout = Math.Max(1, (int)Math.Ceiling(busyTimeout.TotalSeconds)),
         }.ToString();
 
+        // immutable=1 (a URI parameter): SQLite reads only the main file, takes no lock, never reads, writes or deletes
+        // a -wal, -shm or -journal file, and creates none; with read-only mode it never creates the database either.
+        // A read-write open would checkpoint a hot WAL or roll back a hot journal into a planted database (T1.16 review).
+        immutableConnectionString = new SqliteConnectionStringBuilder(connectionString)
+        {
+            DataSource = FileUri(Path.GetFullPath(databasePath)) + "?immutable=1",
+            Mode = SqliteOpenMode.ReadOnly,
+        }.ToString();
+
         // trusted_schema=OFF (SPEC.md §5.7, owner decision 2026-11-26): a trigger or view in a database a repository
         // planted cannot call functions that are not marked innocuous.
         connectionPragmas = string.Create(
@@ -51,13 +62,46 @@ public sealed class SqliteConnectionFactory : ISqliteConnectionFactory
     /// <inheritdoc />
     // busy_timeout is set before the WAL switch, so the switch waits for another process's lock.
     public Task<SqliteConnection> OpenAsync(CancellationToken cancellationToken) =>
-        OpenAsync(connectionPragmas + " " + WalPragma, cancellationToken);
+        OpenAsync(connectionString, connectionPragmas + " " + WalPragma, cancellationToken);
 
     /// <inheritdoc />
     public Task<SqliteConnection> OpenWithoutJournalChangeAsync(CancellationToken cancellationToken) =>
-        OpenAsync(connectionPragmas, cancellationToken);
+        OpenAsync(connectionString, connectionPragmas, cancellationToken);
 
-    private async Task<SqliteConnection> OpenAsync(string pragmas, CancellationToken cancellationToken)
+    /// <inheritdoc />
+    public Task<SqliteConnection> OpenImmutableAsync(CancellationToken cancellationToken) =>
+        OpenAsync(immutableConnectionString, connectionPragmas, cancellationToken);
+
+    // A file: URI (https://sqlite.org/uri.html) naming exactly fullPath. Every UTF-8 byte except the unreserved
+    // characters and '/' is percent-encoded, so no character of a folder name is read as URI syntax ('#', '?', '%'), and
+    // nothing already in the name that looks encoded is decoded (System.Uri turns a folder `a%41b` into `aAb` and
+    // `%2E%2E` into `..`). Windows separators become '/': C:\a gives file:///C:/a, \\server\share gives file:////server/share.
+    private static string FileUri(string fullPath)
+    {
+        var path = Path.DirectorySeparatorChar == '\\' ? fullPath.Replace('\\', '/') : fullPath;
+        var uri = new StringBuilder("file://", path.Length + 16);
+        if (!path.StartsWith('/'))
+        {
+            uri.Append('/');
+        }
+
+        foreach (var octet in Encoding.UTF8.GetBytes(path))
+        {
+            if (octet is (byte)'/' or (byte)'-' or (byte)'.' or (byte)'_' or (byte)'~'
+                or >= (byte)'A' and <= (byte)'Z' or >= (byte)'a' and <= (byte)'z' or >= (byte)'0' and <= (byte)'9')
+            {
+                uri.Append((char)octet);
+            }
+            else
+            {
+                uri.Append(CultureInfo.InvariantCulture, $"%{octet:X2}");
+            }
+        }
+
+        return uri.ToString();
+    }
+
+    private static async Task<SqliteConnection> OpenAsync(string connectionString, string pragmas, CancellationToken cancellationToken)
     {
         var connection = new SqliteConnection(connectionString);
         try

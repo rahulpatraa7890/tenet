@@ -79,6 +79,32 @@ internal static class MarkedLines
         });
 
     /// <summary>
+    /// <paramref name="text"/> without every line that is <paramref name="line"/> (ignoring surrounding spaces): the
+    /// inverse of <see cref="Insert"/>, which takes the line's own line break, or the one before a last line without one.
+    /// </summary>
+    public static string RemoveLines(string text, string line) =>
+        string.Join('\n', text.Split('\n').Where(current => current.Trim() != line));
+
+    /// <summary>Every line that ends with Tenet's marker, without its indentation and line break.</summary>
+    public static IReadOnlyList<string> MarkedLinesOf(string text) =>
+        [.. text.Split('\n').Select(line => line.Trim()).Where(line => line.EndsWith(" " + Core.Hooks.HookCommand.Marker, StringComparison.Ordinal))];
+
+    /// <summary>
+    /// What a YAML line says, for comparing a marked line with one Tenet writes: without indentation and marker, and with
+    /// every run of spaces made one space (Tenet's own indentation after a list dash varies with the file).
+    /// </summary>
+    public static string ContentOf(string line)
+    {
+        var trimmed = line.Trim();
+        if (trimmed.EndsWith(" " + Core.Hooks.HookCommand.Marker, StringComparison.Ordinal))
+        {
+            trimmed = trimmed[..^(Core.Hooks.HookCommand.Marker.Length + 1)];
+        }
+
+        return string.Join(' ', trimmed.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    /// <summary>
     /// True when a shell line can be inserted safely: the script names a POSIX shell on its <c>#!</c> line, or has no such
     /// line (git and husky then run it with sh). A byte order mark before <c>#!</c> is skipped.
     /// </summary>
