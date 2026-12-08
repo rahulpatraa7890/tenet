@@ -258,3 +258,12 @@ generates is compiled into `tenet`.
 - Source: https://github.com/aaubry/YamlDotNet
 - Licence: MIT (the same terms as YamlDotNet above)
 - Copyright (c) 2008, 2009, 2010, 2011, 2012, 2013, 2014 Antoine Aubry and contributors
+
+## Microsoft.CodeAnalysis.BannedApiAnalyzers
+
+A build-time analyzer that fails the build on the APIs in `BannedSymbols.txt` (R-ARCH-9). Nothing from it is shipped
+or compiled into `tenet`.
+
+- Source: https://github.com/dotnet/roslyn
+- Licence: MIT (the same terms as System.CommandLine above)
+- Copyright (c) Microsoft Corporation. All rights reserved.

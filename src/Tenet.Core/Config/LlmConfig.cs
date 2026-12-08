@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace Tenet.Core.Config;
@@ -24,8 +25,8 @@ public sealed record LlmConfig(
     // set (R-ERR-5).
     private bool PrintMembers(StringBuilder builder)
     {
-        builder.Append($"Provider = {Provider}, SmallModel = {SmallModel}, StrongModel = {StrongModel}, ");
-        builder.Append($"BaseUrl = {(BaseUrl is null ? "(none)" : "(set)")}, ApiKeyEnv = {ApiKeyEnv}, CallBudget = {CallBudget}");
+        builder.Append(CultureInfo.InvariantCulture, $"Provider = {Provider}, SmallModel = {SmallModel}, StrongModel = {StrongModel}, ");
+        builder.Append(CultureInfo.InvariantCulture, $"BaseUrl = {(BaseUrl is null ? "(none)" : "(set)")}, ApiKeyEnv = {ApiKeyEnv}, CallBudget = {CallBudget}");
         return true;
     }
 }
