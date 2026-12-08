@@ -47,6 +47,10 @@
 **/packages.lock.json             @rahulpatraa7890
 /tools/ast-grep/                  @rahulpatraa7890
 
+# R-ARCH-9, R-CODE-11: the banned API list and the analyzer settings with their per-file exemptions
+/BannedSymbols.txt                @rahulpatraa7890
+/.editorconfig                    @rahulpatraa7890
+
 # The binding documents and agent rules: changes need the owner's approval (R-DOC-1, AGENTS.md §7)
 /AGENTS.md                        @rahulpatraa7890
 /CLAUDE.md                        @rahulpatraa7890

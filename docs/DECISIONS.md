@@ -6,6 +6,18 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Branch `task/T1.18` (static rule checks): T1.18-a … T1.18-e
+
+The rules name the banned APIs in words; these are the readings `BannedSymbols.txt` implements, waiting for the owner.
+
+| # | Proposal | Would be recorded in |
+|---|---|---|
+| T1.18-a | "DateTime.Now" (R-ARCH-4) is read as every read of the system clock: `DateTime.Now`, `UtcNow`, `Today` and `DateTimeOffset.Now`, `UtcNow`; only `SystemClock` (behind `IClock`) is exempted. `TimeProvider.System` and `Stopwatch` (elapsed time, not clock time) are not banned | RULES R-ARCH-4 |
+| T1.18-b | "SqliteConnection" (R-ARCH-4) is banned as its constructors only: `ISqliteConnectionFactory` hands a `SqliteConnection` to every store (R-PAT-4), so the type itself must stay usable; only `SqliteConnectionFactory` is exempted. "Process.Start" is every `Process.Start` overload, static and instance; only `SystemProcessRunner` is exempted. `HttpClient` is banned as a type with no exemption yet: the class behind `IChatClient` that uses it (Tenet.Agent) gets its `.editorconfig` entry when it is written | RULES R-ARCH-4 |
+| T1.18-c | R-AOT-2 is banned as the APIs it names (`Type.GetType(string…)`, `Activator`, `Expression.Compile`) plus `System.Reflection.Emit` (runtime code generation). The whole of `System.Reflection` is not banned: embedded resources are read through `Assembly.GetManifestResourceStream` (migrations now, prompts in Tenet.Agent later), two classes, and the AOT build's trim analysis already fails on unsafe reflection. `dynamic` is a keyword, not an API, so it is left to review and the AOT build | RULES R-AOT-2 |
+| T1.18-d | R-CODE-4 bans `Task<T>.Result`, `ValueTask<T>.Result` and every `Task.Wait` overload. `GetAwaiter().GetResult()` is not banned: its one use, `HookCompositionRoot.Guard`, reads a task that has already finished after the hook watchdog's kernel wait. `async void` is a keyword, left to review | RULES R-CODE-4 |
+| T1.18-e | R-SOLID-D bans `IServiceProvider.GetService` and `ServiceProviderServiceExtensions` with no exemption: the composition root is hand-written and calls neither. R-ERR-3 bans `Environment.Exit(int)` with no exemption: `Main` returns the exit code | RULES R-SOLID-D, R-ERR-3 |
+
 ## Branch `task/T1.17` (`tenet uninstall`): T1.17-a … T1.17-i
 
 T1.17-a, c, d, e, g and h were accepted by the owner on 2026-11-26 (Decided table, SPEC §7.15 "Uninstall rules"); b was
