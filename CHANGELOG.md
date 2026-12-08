@@ -46,12 +46,15 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   later uninstall removes only what the latest `tenet init` created.
   Nothing is written or deleted through a link. `.tenet/rules/`, the repo config, the user config, the `.gitignore`
   entries and the CLAUDE.md include line are kept. `--purge` also deletes Tenet's own files only: `.tenet/tenet.db*`
-  and `tenet-*.log` in `.tenet/logs/`; such a file that git tracks (or whose state git cannot report) is kept and
-  reported, and nothing is purged when `.tenet` or `.tenet/logs` is a submodule or nested repository. On Windows a
-  record, database or log committed under an 8.3 short name (such as `TENET~1/tenet.db`) counts as tracked, and a short
-  name that cannot be read keeps everything (the same check as the hooks). Running it twice changes nothing the second
-  time. Exit 0 when done, 1 when something was refused or kept for you to handle (reported
-  on stderr), 2 for a usage error, 3 for an internal failure.
+  and `tenet-*.log` in `.tenet/logs/`, then `.tenet/logs/` itself when it is left empty; such a file that git tracks
+  (or whose state git cannot report) is kept and reported. When `.tenet` or `.tenet/logs` is a git submodule or nested
+  repository (a gitlink in the index, or a `.git` folder or file in it), `--purge` deletes nothing at all, not the
+  database and not `.tenet/logs/`, even when that folder is empty or holds no log file, and says why (exit 1). On
+  Windows a record, database or log committed under an 8.3 short name (such as `TENET~1/tenet.db`) counts as tracked,
+  and a short name that cannot be read keeps everything (the same check as the hooks). Control characters and invisible
+  format characters in its messages are printed escaped, as in `tenet doctor`. Running it twice changes nothing the
+  second time. Exit 0 when done, 1 when something was refused or kept for you to handle (reported on stderr), 2 for a
+  usage error, 3 for an internal failure.
 - Git is run with `core.attributesFile=/dev/null`; Tenet no longer creates a temporary empty attributes file.
 - `tenet doctor [--format text|json]` checks the installation and prints one line per check, `ok`, `warn` or
   `fail`, with a fix hint: git is found and is 2.45 or later; the folder is inside a git repository; `.tenet/` is

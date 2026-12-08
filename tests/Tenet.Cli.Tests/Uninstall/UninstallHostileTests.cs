@@ -585,6 +585,60 @@ public sealed class UninstallHostileTests : IAsyncLifetime
         Assert.Equal("line\n", repository.Read(".tenet/logs/tenet-20261126.log"));
     }
 
+    // SPEC.md §7.15 (owner decision 2026-12-08): a submodule or nested repository at .tenet/logs refuses the whole purge
+    // even when no log file is in it, and the folder itself is kept, empty or not.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FR20_PurgeWithASubmoduleAtLogs_WithNoLogFile_DeletesNothing_AndKeepsTheFolder(bool gitlink)
+    {
+        if (gitlink)
+        {
+            repository.Write("seed.txt", "x\n");
+            await repository.GitAsync("add", "seed.txt");
+            await repository.GitAsync("commit", "--quiet", "-m", "seed");
+            var head = (await repository.GitAsync("rev-parse", "HEAD")).Trim();
+            await repository.GitAsync("update-index", "--add", "--cacheinfo", $"160000,{head},.tenet/logs");
+            Directory.CreateDirectory(repository.PathOf(Path.Combine(".tenet", "logs")));
+        }
+        else
+        {
+            await repository.GitAsync("init", "--quiet", repository.PathOf(Path.Combine(".tenet", "logs")));
+        }
+
+        repository.Write(".tenet/tenet.db", "db");
+
+        var run = await UninstallRun.RunAsync(repository, purge: true);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Contains(".tenet/logs is a git submodule or nested repository", run.Error, StringComparison.Ordinal);
+        Assert.Equal("db", repository.Read(".tenet/tenet.db"));
+        Assert.True(Directory.Exists(repository.PathOf(Path.Combine(".tenet", "logs"))));
+        Assert.DoesNotContain(".tenet/logs/", run.Output, StringComparison.Ordinal);
+    }
+
+    // SPEC.md §7.14 (T1.16 security review): text read from the repository reaches the terminal escaped. A hook line, a
+    // settings command carry a control character and a bidi override, and a purged file name a bidi override (Windows
+    // allows no control character in a file name).
+    [Fact]
+    public async Task FR20_RepositoryTextInTheReport_IsPrintedEscaped()
+    {
+        repository.Write(".git/hooks/pre-commit", "#!/bin/sh\necho \u001b[2J‮ # tenet\n");
+        repository.Write(
+            SettingsPath,
+            "{\"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"tenet hook claude-code stop \\u001b[31m\u202e\", \"timeout\": 2}]}]}}\n");
+        repository.Write(".tenet/tenet.db‮", "x");
+
+        var run = await UninstallRun.RunAsync(repository, purge: true);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.DoesNotContain('\u001b', run.Output + run.Error);
+        Assert.DoesNotContain('‮', run.Output + run.Error);
+        Assert.Contains("echo \\x1B[2J\\u{202E} # tenet", run.Error, StringComparison.Ordinal);
+        Assert.Contains("tenet hook claude-code stop \\x1B[31m\\u{202E}", run.Error, StringComparison.Ordinal);
+        Assert.Contains("Deleted .tenet/tenet.db\\u{202E}.", run.Output, StringComparison.Ordinal);
+    }
+
     // Fail closed: when git cannot answer (here a broken index), purge deletes nothing.
     [Fact]
     public async Task FR20_PurgeWhenGitCannotCheck_DeletesNothing()

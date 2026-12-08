@@ -10,13 +10,18 @@ namespace Tenet.Cli.Uninstall;
 /// then that folder when nothing else is in it. A link is never deleted or followed: a link at <c>.tenet</c> or
 /// <c>.tenet/logs</c>, or one named like Tenet's file, is reported and kept (§5.9). A repository could commit such a
 /// file (§5.7), so <see cref="CommittedFileGuard"/> decides: a file git tracks under any spelling (8.3 short names
-/// included) is reported and kept; when <c>.tenet</c> or <c>.tenet/logs</c> is a submodule or nested repository, or
-/// git or a short name cannot answer, nothing is deleted (fail closed).
+/// included) is reported and kept; when <c>.tenet</c> or <c>.tenet/logs</c> is a submodule or nested repository (also
+/// with no log file in it), or git or a short name cannot answer, nothing is deleted, not even an empty
+/// <c>.tenet/logs</c> (fail closed).
 /// </summary>
 internal sealed class PurgeStep(GuardedDeletions deletions, CommittedFileGuard committedFiles) : IUninstallStep
 {
     private const string DatabasePattern = "tenet.db*";
     private const string LogPattern = "tenet-*.log";
+
+    // Always asked about, even with no log file in it: a submodule or nested repository there purges nothing (owner
+    // decision 2026-12-08), and the folder is then kept as it is.
+    private const string LogsFolder = TenetFolder.Name + "/logs";
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<InitMessage>> RunAsync(UninstallContext context, CancellationToken cancellationToken)
@@ -36,7 +41,7 @@ internal sealed class PurgeStep(GuardedDeletions deletions, CommittedFileGuard c
         var files = Candidates(context.RepositoryRoot, tenet, DatabasePattern, messages)
             .Concat(Candidates(context.RepositoryRoot, logs, LogPattern, messages))
             .ToList();
-        var tracked = await committedFiles.TrackedAsync(files, cancellationToken).ConfigureAwait(false);
+        var tracked = await committedFiles.TrackedAsync(files, [LogsFolder], cancellationToken).ConfigureAwait(false);
         if (!tracked.IsSuccess)
         {
             messages.Add(new InitMessage(

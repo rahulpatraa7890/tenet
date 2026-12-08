@@ -57,25 +57,45 @@ public sealed class CommittedFileGuard
     /// of those files, is a submodule or nested repository, or when a short name cannot be read (fail closed); fails with
     /// the git error when git could not be asked.
     /// </summary>
-    public async Task<Result<IReadOnlyList<TrackedFile>>> TrackedAsync(IReadOnlyList<string> files, CancellationToken cancellationToken)
+    public Task<Result<IReadOnlyList<TrackedFile>>> TrackedAsync(IReadOnlyList<string> files, CancellationToken cancellationToken) =>
+        TrackedAsync(files, [], cancellationToken);
+
+    /// <summary>
+    /// As <see cref="TrackedAsync(IReadOnlyList{string}, CancellationToken)"/>, and also fails when one of
+    /// <paramref name="folders"/> (below <c>.tenet/</c>, forward slashes) is a submodule or nested repository, even
+    /// when it holds none of the files: <c>tenet uninstall --purge</c> then purges nothing (SPEC.md §7.15, owner
+    /// decision 2026-12-08).
+    /// </summary>
+    public async Task<Result<IReadOnlyList<TrackedFile>>> TrackedAsync(
+        IReadOnlyList<string> files, IReadOnlyList<string> folders, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(files);
-        if (files.FirstOrDefault(file => !file.StartsWith(TenetFolder.Name + "/", StringComparison.Ordinal)) is { } outside)
+        ArgumentNullException.ThrowIfNull(folders);
+        if (files.Concat(folders).FirstOrDefault(path => !path.StartsWith(TenetFolder.Name + "/", StringComparison.Ordinal)) is { } outside)
         {
             throw new ArgumentException($"{outside} is not below {TenetFolder.Name}/.", nameof(files));
         }
 
-        // Only a file on disk can be opened, so only those are asked about. .tenet is always asked about; a folder below
-        // it only when it holds such a file (a submodule deeper inside .tenet does not hold the database, §5.7).
+        // Only a file on disk can be opened, so only those are asked about. .tenet and the named folders are always asked
+        // about; another folder below .tenet only when it holds such a file (a submodule deeper inside .tenet does not
+        // hold the database, §5.7).
         var onDisk = files.Where(file => File.Exists(Path.Combine(repoRoot, file))).ToList();
-        var folders = new SortedSet<string>(StringComparer.Ordinal) { TenetFolder.Name };
-        foreach (var file in onDisk)
+        var asked = new SortedSet<string>(StringComparer.Ordinal) { TenetFolder.Name };
+        foreach (var path in onDisk.Concat(folders.Select(folder => folder + "/")))
         {
-            for (var slash = file.IndexOf('/', TenetFolder.Name.Length + 1); slash >= 0; slash = file.IndexOf('/', slash + 1))
+            for (var slash = path.IndexOf('/', TenetFolder.Name.Length + 1); slash >= 0; slash = path.IndexOf('/', slash + 1))
             {
-                folders.Add(file[..slash]);
+                asked.Add(path[..slash]);
             }
         }
+
+        return await AskAsync(onDisk, asked, cancellationToken).ConfigureAwait(false);
+    }
+
+    // One git call for every spelling of `onDisk` and `folders`; see TrackedAsync.
+    private async Task<Result<IReadOnlyList<TrackedFile>>> AskAsync(
+        List<string> onDisk, SortedSet<string> folders, CancellationToken cancellationToken)
+    {
 
         // A checked-out submodule or a nested repository shows on disk, so it is refused without starting git.
         if (folders.FirstOrDefault(folder => HasGit(Path.Combine(repoRoot, folder))) is { } nested)

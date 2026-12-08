@@ -303,6 +303,49 @@ public sealed class CommittedFileGuardTests : IAsyncLifetime
         Assert.True(checkedFiles.IsSuccess, checkedFiles.IsSuccess ? null : checkedFiles.Error.Message);
     }
 
+    // SPEC.md §7.15 (owner decision 2026-12-08): a folder the caller names is asked about even when it holds no file on
+    // disk, so `--purge` refuses a submodule at .tenet/logs that is empty or not checked out.
+    [Theory]
+    [InlineData(".tenet/logs")]
+    [InlineData("TENET~1/LOGS~1")]
+    public async Task RSec9_AGitlinkAtANamedFolder_WithNoFileInIt_IsRefused(string gitlink)
+    {
+        var head = (await repository.GitAsync("rev-parse", "HEAD")).Trim();
+        await repository.GitAsync("update-index", "--add", "--cacheinfo", $"160000,{head},{gitlink}");
+        Directory.CreateDirectory(Path.Combine(repository.Root, ".tenet", "logs"));
+        repository.Write(".tenet/tenet.db", "x");
+
+        var tracked = await Guard(LogShortNames()).TrackedAsync(Database, [".tenet/logs"], Token);
+
+        Assert.Equal(ErrorCode.ConfigInvalid, tracked.Error.Code);
+        Assert.Contains(".tenet/logs is a git submodule or nested repository", tracked.Error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RSec9_ANestedRepositoryAtANamedFolder_WithNoFileInIt_IsRefused_BeforeAnyGitProcess()
+    {
+        Directory.CreateDirectory(Path.Combine(repository.Root, ".tenet", "logs", ".git"));
+        repository.Write(".tenet/tenet.db", "x");
+
+        var tracked = await Guard().TrackedAsync(Database, [".tenet/logs"], Token);
+
+        Assert.Equal(ErrorCode.ConfigInvalid, tracked.Error.Code);
+        Assert.Contains(".tenet/logs is a git submodule or nested repository", tracked.Error.Message, StringComparison.Ordinal);
+        Assert.Empty(git.Requests);
+    }
+
+    [Fact]
+    public async Task RSec9_APlainNamedFolder_IsAccepted()
+    {
+        Directory.CreateDirectory(Path.Combine(repository.Root, ".tenet", "logs"));
+        repository.Write(".tenet/tenet.db", "x");
+
+        var tracked = await Guard().TrackedAsync(Database, [".tenet/logs"], Token);
+
+        Assert.True(tracked.IsSuccess, tracked.IsSuccess ? null : tracked.Error.Message);
+        Assert.Empty(tracked.Value);
+    }
+
     [Fact]
     public async Task RSec9_AShortNameOfTheFolderOfAFileThatCannotBeRead_FailsClosed()
     {

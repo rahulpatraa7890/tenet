@@ -8,9 +8,10 @@ namespace Tenet.Cli.Init;
 
 /// <summary>
 /// Keeps <c>.tenet/installed.yml</c> (SPEC.md §7.11, owner decision T1.15-j): yes/no flags for the fixed list of things
-/// <c>init</c> created, so <c>tenet uninstall</c> can tell what it may delete. Init sets flags and never clears one; uninstall clears the flag of each item it removes (SPEC.md §7.15). The file
-/// sits in a repository folder, so it is read as untrusted data: bounded, depth-checked, unknown keys refused; a file
-/// Tenet cannot read is reported and left as it is.
+/// <c>init</c> created, so <c>tenet uninstall</c> can tell what it may delete. Init sets flags and never clears one;
+/// uninstall clears the flag of each item it removes (SPEC.md §7.15). The file sits in a repository folder, so it is
+/// read as untrusted data: bounded, depth-checked, unknown keys refused; a file Tenet cannot read is reported and left as
+/// it is.
 /// </summary>
 internal sealed class InstalledRecord(GuardedFiles files)
 {

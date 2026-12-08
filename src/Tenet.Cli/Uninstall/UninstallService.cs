@@ -10,8 +10,9 @@ namespace Tenet.Cli.Uninstall;
 /// when <see cref="CommittedFileGuard"/> accepts it: git does not track it under any spelling (8.3 short names included)
 /// and <c>.tenet</c> is not a submodule or nested repository, because a repository could commit one with every flag set
 /// (T1.15 and T1.17 security reviews; SPEC.md §5.7, §7.15). A record that is tracked, cannot be checked or cannot be
-/// read is reported, and then no file is deleted on its say; Tenet's lines and entries are still removed. The flag of each item a step removed is cleared in a trusted record, so a later
-/// uninstall removes only what the latest init created. Uninstall never opens a network connection (R-SEC-14).
+/// read is reported, and then no file is deleted on its say; Tenet's lines and entries are still removed. The flag of
+/// each item a step removed is cleared in a trusted record, so a later uninstall removes only what the latest init
+/// created. Uninstall never opens a network connection (R-SEC-14).
 /// </summary>
 internal sealed class UninstallService(
     string repositoryRoot, CommittedFileGuard committedFiles, InstalledRecord installedRecord, IReadOnlyList<IUninstallStep> steps)
