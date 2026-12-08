@@ -47,6 +47,25 @@ public sealed class TimeoutProcessRunnerTests
         Assert.True(inner.SawCancellation, "The inner runner must be told to stop (and kill the process) at the timeout.");
     }
 
+    // R-CODE-11: the message does not change with the machine's language settings (German writes 100,5).
+    [Fact]
+    public async Task RCode11_TimeoutMessage_IsTheSameInEveryCulture()
+    {
+        var runner = new TimeoutProcessRunner(new NeverFinishingRunner(), TimeSpan.FromMilliseconds(100.5));
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+        try
+        {
+            var result = await runner.RunAsync(Request, TestContext.Current.CancellationToken);
+
+            Assert.Equal("'git' did not finish within 100.5 ms.", result.Error.Message);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = culture;
+        }
+    }
+
     // A caller's cancellation is not a timeout: it is passed on as cancellation, the normal .NET way (R-CODE-4).
     [Fact]
     public async Task CallerCancels_CancellationIsPassedOnNotReportedAsTimeout()

@@ -35,7 +35,7 @@ public sealed class TimeoutProcessRunner : IProcessRunner
             // The caller did not cancel, so the limit did; the inner runner has already killed the process.
             return Result<ProcessOutput>.Failure(new Error(
                 ErrorCode.Timeout,
-                $"'{request.FileName}' did not finish within {timeout.TotalMilliseconds} ms."));
+                FormattableString.Invariant($"'{request.FileName}' did not finish within {timeout.TotalMilliseconds} ms.")));
         }
     }
 }

@@ -19,3 +19,27 @@ csharp_style_namespace_declarations = file_scoped:error
 dotnet_style_qualification_for_field = false:suggestion
 csharp_prefer_braces = true:suggestion
 dotnet_sort_system_directives_first = true
+
+# R-ARCH-9: a use of an API in BannedSymbols.txt fails the build in src/.
+# R-CODE-11: behaviour never depends on the machine's language settings.
+[src/**/*.cs]
+dotnet_diagnostic.RS0030.severity = error
+dotnet_diagnostic.CA1304.severity = error
+dotnet_diagnostic.CA1305.severity = error
+dotnet_diagnostic.CA1309.severity = error
+dotnet_diagnostic.CA1310.severity = error
+dotnet_diagnostic.CA1311.severity = error
+
+# R-ARCH-9: the one class that implements each abstraction may use the API behind it (R-ARCH-4). These entries are
+# the only exemptions; no #pragma, SuppressMessage or NoWarn.
+# IProcessRunner: Process.Start
+[src/Tenet.Core/Processes/SystemProcessRunner.cs]
+dotnet_diagnostic.RS0030.severity = none
+
+# IClock: the system clock
+[src/Tenet.Core/Time/SystemClock.cs]
+dotnet_diagnostic.RS0030.severity = none
+
+# ISqliteConnectionFactory: new SqliteConnection
+[src/Tenet.Core/Storage/SqliteConnectionFactory.cs]
+dotnet_diagnostic.RS0030.severity = none

@@ -1,0 +1,87 @@
+# R-ARCH-9 (docs/requirements/RULES.md): APIs that fail the build in src/ (RS0030, Microsoft.CodeAnalysis.BannedApiAnalyzers).
+# The one class that implements an abstraction is exempted by its own file entry in .editorconfig, nowhere else.
+# Format: documentation comment id;message shown in the build error.
+
+# R-ARCH-4: processes only through IProcessRunner (SystemProcessRunner).
+M:System.Diagnostics.Process.Start;R-ARCH-4: start processes through IProcessRunner
+M:System.Diagnostics.Process.Start(System.Diagnostics.ProcessStartInfo);R-ARCH-4: start processes through IProcessRunner
+M:System.Diagnostics.Process.Start(System.String);R-ARCH-4: start processes through IProcessRunner
+M:System.Diagnostics.Process.Start(System.String,System.String);R-ARCH-4: start processes through IProcessRunner
+M:System.Diagnostics.Process.Start(System.String,System.Collections.Generic.IEnumerable{System.String});R-ARCH-4: start processes through IProcessRunner
+M:System.Diagnostics.Process.Start(System.String,System.String,System.Security.SecureString,System.String);R-ARCH-4: start processes through IProcessRunner
+M:System.Diagnostics.Process.Start(System.String,System.String,System.String,System.Security.SecureString,System.String);R-ARCH-4: start processes through IProcessRunner
+
+# R-ARCH-4, R-CODE-10: time only from IClock (SystemClock).
+P:System.DateTime.Now;R-ARCH-4: read the time from IClock
+P:System.DateTime.UtcNow;R-ARCH-4: read the time from IClock
+P:System.DateTime.Today;R-ARCH-4: read the time from IClock
+P:System.DateTimeOffset.Now;R-ARCH-4: read the time from IClock
+P:System.DateTimeOffset.UtcNow;R-ARCH-4: read the time from IClock
+
+# R-ARCH-4: SQLite connections only from ISqliteConnectionFactory (SqliteConnectionFactory).
+M:Microsoft.Data.Sqlite.SqliteConnection.#ctor;R-ARCH-4: open connections through ISqliteConnectionFactory
+M:Microsoft.Data.Sqlite.SqliteConnection.#ctor(System.String);R-ARCH-4: open connections through ISqliteConnectionFactory
+
+# R-ARCH-4, R-SEC-3: the network only behind IChatClient in Tenet.Agent; no class implements it with HttpClient yet.
+T:System.Net.Http.HttpClient;R-ARCH-4: network calls go through IChatClient
+T:System.Net.Http.SocketsHttpHandler;R-ARCH-4: network calls go through IChatClient
+T:System.Net.Sockets.Socket;R-ARCH-4: network calls go through IChatClient
+T:System.Net.Sockets.TcpClient;R-ARCH-4: network calls go through IChatClient
+T:System.Net.Sockets.UdpClient;R-ARCH-4: network calls go through IChatClient
+T:System.Net.WebRequest;R-ARCH-4: network calls go through IChatClient
+T:System.Net.HttpWebRequest;R-ARCH-4: network calls go through IChatClient
+T:System.Net.WebClient;R-ARCH-4: network calls go through IChatClient
+
+# R-AOT-2: no type lookup by name, reflection-based creation or runtime code generation.
+M:System.Type.GetType(System.String);R-AOT-2: no type lookup by name
+M:System.Type.GetType(System.String,System.Boolean);R-AOT-2: no type lookup by name
+M:System.Type.GetType(System.String,System.Boolean,System.Boolean);R-AOT-2: no type lookup by name
+M:System.Type.GetType(System.String,System.Func{System.Reflection.AssemblyName,System.Reflection.Assembly},System.Func{System.Reflection.Assembly,System.String,System.Boolean,System.Type});R-AOT-2: no type lookup by name
+M:System.Type.GetType(System.String,System.Func{System.Reflection.AssemblyName,System.Reflection.Assembly},System.Func{System.Reflection.Assembly,System.String,System.Boolean,System.Type},System.Boolean);R-AOT-2: no type lookup by name
+M:System.Type.GetType(System.String,System.Func{System.Reflection.AssemblyName,System.Reflection.Assembly},System.Func{System.Reflection.Assembly,System.String,System.Boolean,System.Type},System.Boolean,System.Boolean);R-AOT-2: no type lookup by name
+T:System.Activator;R-AOT-2: no reflection-based creation
+M:System.Linq.Expressions.LambdaExpression.Compile;R-AOT-2: no runtime code generation
+M:System.Linq.Expressions.LambdaExpression.Compile(System.Boolean);R-AOT-2: no runtime code generation
+M:System.Linq.Expressions.LambdaExpression.Compile(System.Runtime.CompilerServices.DebugInfoGenerator);R-AOT-2: no runtime code generation
+M:System.Linq.Expressions.Expression`1.Compile;R-AOT-2: no runtime code generation
+M:System.Linq.Expressions.Expression`1.Compile(System.Boolean);R-AOT-2: no runtime code generation
+M:System.Linq.Expressions.Expression`1.Compile(System.Runtime.CompilerServices.DebugInfoGenerator);R-AOT-2: no runtime code generation
+N:System.Reflection.Emit;R-AOT-2: no runtime code generation
+M:System.Type.GetTypeFromProgID(System.String);R-AOT-2: no type lookup by name
+M:System.Type.GetTypeFromProgID(System.String,System.Boolean);R-AOT-2: no type lookup by name
+M:System.Type.GetTypeFromProgID(System.String,System.String);R-AOT-2: no type lookup by name
+M:System.Type.GetTypeFromProgID(System.String,System.String,System.Boolean);R-AOT-2: no type lookup by name
+M:System.Reflection.Assembly.GetType(System.String);R-AOT-2: no type lookup by name
+M:System.Reflection.Assembly.GetType(System.String,System.Boolean);R-AOT-2: no type lookup by name
+M:System.Reflection.Assembly.GetType(System.String,System.Boolean,System.Boolean);R-AOT-2: no type lookup by name
+
+# R-CODE-4: no blocking on a task; await it.
+P:System.Threading.Tasks.Task`1.Result;R-CODE-4: await the task
+P:System.Threading.Tasks.ValueTask`1.Result;R-CODE-4: await the task
+M:System.Threading.Tasks.Task.Wait;R-CODE-4: await the task
+M:System.Threading.Tasks.Task.Wait(System.Int32);R-CODE-4: await the task
+M:System.Threading.Tasks.Task.Wait(System.TimeSpan);R-CODE-4: await the task
+M:System.Threading.Tasks.Task.Wait(System.Threading.CancellationToken);R-CODE-4: await the task
+M:System.Threading.Tasks.Task.Wait(System.Int32,System.Threading.CancellationToken);R-CODE-4: await the task
+M:System.Threading.Tasks.Task.Wait(System.TimeSpan,System.Threading.CancellationToken);R-CODE-4: await the task
+M:System.Threading.Tasks.Task.WaitAll(System.Threading.Tasks.Task[]);R-CODE-4: await Task.WhenAll
+M:System.Threading.Tasks.Task.WaitAll(System.ReadOnlySpan{System.Threading.Tasks.Task});R-CODE-4: await Task.WhenAll
+M:System.Threading.Tasks.Task.WaitAll(System.Collections.Generic.IEnumerable{System.Threading.Tasks.Task},System.Threading.CancellationToken);R-CODE-4: await Task.WhenAll
+M:System.Threading.Tasks.Task.WaitAll(System.Threading.Tasks.Task[],System.Int32);R-CODE-4: await Task.WhenAll
+M:System.Threading.Tasks.Task.WaitAll(System.Threading.Tasks.Task[],System.Int32,System.Threading.CancellationToken);R-CODE-4: await Task.WhenAll
+M:System.Threading.Tasks.Task.WaitAll(System.Threading.Tasks.Task[],System.Threading.CancellationToken);R-CODE-4: await Task.WhenAll
+M:System.Threading.Tasks.Task.WaitAll(System.Threading.Tasks.Task[],System.TimeSpan);R-CODE-4: await Task.WhenAll
+M:System.Threading.Tasks.Task.WaitAny(System.Threading.Tasks.Task[]);R-CODE-4: await Task.WhenAny
+M:System.Threading.Tasks.Task.WaitAny(System.Threading.Tasks.Task[],System.Int32);R-CODE-4: await Task.WhenAny
+M:System.Threading.Tasks.Task.WaitAny(System.Threading.Tasks.Task[],System.Int32,System.Threading.CancellationToken);R-CODE-4: await Task.WhenAny
+M:System.Threading.Tasks.Task.WaitAny(System.Threading.Tasks.Task[],System.Threading.CancellationToken);R-CODE-4: await Task.WhenAny
+M:System.Threading.Tasks.Task.WaitAny(System.Threading.Tasks.Task[],System.TimeSpan);R-CODE-4: await Task.WhenAny
+
+# R-ERR-3: exit codes leave through Main (SPEC.md section 4).
+M:System.Environment.Exit(System.Int32);R-ERR-3: return the exit code from Main
+
+# R-SOLID-D: no service locator; dependencies come through the constructor.
+M:System.IServiceProvider.GetService(System.Type);R-SOLID-D: take the dependency through the constructor
+T:Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions;R-SOLID-D: take the dependency through the constructor
+T:Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions;R-SOLID-D: take the dependency through the constructor
+T:Microsoft.Extensions.DependencyInjection.ActivatorUtilities;R-SOLID-D: take the dependency through the constructor

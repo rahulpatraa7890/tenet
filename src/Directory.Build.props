@@ -11,4 +11,11 @@
     <PublishAot>true</PublishAot>
     <RuntimeIdentifiers>win-x64;win-arm64;osx-arm64;osx-x64;linux-x64;linux-arm64;linux-musl-x64;linux-musl-arm64</RuntimeIdentifiers>
   </PropertyGroup>
+
+  <!-- R-ARCH-9: the APIs in BannedSymbols.txt fail the build in src/ (RS0030); the error severity and the per-file
+       exemptions are in .editorconfig. A build-time analyzer only; nothing from it ships. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)../BannedSymbols.txt" Link="BannedSymbols.txt" />
+  </ItemGroup>
 </Project>
