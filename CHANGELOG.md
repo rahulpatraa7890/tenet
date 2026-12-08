@@ -106,3 +106,15 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   error), 2 outside a Tenet repository, on a config error, a database newer than Tenet, or a refused database (git
   tracks it, also under an 8.3 short name on Windows, or that short name cannot be read; it is a link, or `.tenet` is a submodule or nested repository), 3 on an internal failure. `--history` is
   not available yet.
+
+### Security
+
+- Size limits on everything Tenet reads from a repository or another tool (from T1.19). `tenet init`, `tenet uninstall`
+  and `tenet doctor` report a file over its limit and leave it unchanged (AGENTS.md, CLAUDE.md, `.gitignore`,
+  `.claude/settings.json`, git hook scripts, lefthook and pre-commit configs: 4 MiB; `.tenet/installed.yml`: 64 KiB);
+  init and uninstall then exit 1, doctor reports a fail. git output over its limit counts as a failed git call.
+- `tenet sync` and the hooks read a large transcript in batches of at most 64 MiB, continuing where the last batch
+  stopped; a transcript line over 64 MiB is skipped with a warning, and a transcript that is not a regular file is
+  treated as missing. A commit whose patch is over 64 MiB is still recorded, without a patch id.
+- `tenet uninstall --purge` reads at most 32 entries from `.tenet` and from `.tenet/logs`; a folder with more is not
+  purged, and uninstall says so and exits 1.
