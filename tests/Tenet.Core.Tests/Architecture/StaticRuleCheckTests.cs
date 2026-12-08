@@ -194,7 +194,7 @@ public sealed partial class StaticRuleCheckTests
     private static async Task<Dictionary<string, string[]>> BuildProbeAsync()
     {
         var root = RepositoryRoot.Find();
-        var probe = Directory.CreateTempSubdirectory("tenet-banned-probe-");
+        var probe = new DirectoryInfo(WithoutLinks(Directory.CreateTempSubdirectory("tenet-banned-probe-").FullName));
         try
         {
             foreach (var file in CopiedFiles)
@@ -221,6 +221,25 @@ public sealed partial class StaticRuleCheckTests
         {
             await DeleteBestEffortAsync(probe);
         }
+    }
+
+    // The .editorconfig sections ("[src/**/*.cs]", one file per exemption) apply only when the compiler sees the source
+    // files under the same folder spelling as the .editorconfig. On macOS the temp folder is under /var, a link to
+    // /private/var, and the two spellings differ, so the probe is built under a path with every link resolved.
+    private static string WithoutLinks(string path)
+    {
+        var full = Path.GetFullPath(path);
+        var current = Path.GetPathRoot(full)!;
+        foreach (var part in full[current.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, part);
+            if (new DirectoryInfo(current).ResolveLinkTarget(returnFinalTarget: true) is { } target)
+            {
+                current = Path.GetFullPath(target.FullName);
+            }
+        }
+
+        return current;
     }
 
     // After a timeout the killed build may still hold files for a moment (Windows); cleanup retries and never throws,
