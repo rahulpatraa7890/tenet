@@ -274,6 +274,26 @@ public sealed class SyncVerbTests : IDisposable
         Assert.Equal(dump, await repository.DumpAsync());
     }
 
+    // R-SEC-9 (SPEC.md §7.18): a transcript file in a matching folder that is a symbolic link could point anywhere, so it is
+    // not opened. Skipped where the machine does not allow a file symbolic link.
+    [Fact]
+    public async Task RSec9_SyncHistory_OpensNoTranscriptThatIsALink()
+    {
+        var outside = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(repository.Root)!, "outside")).FullName;
+        repository.WriteHistoryTranscript(HistorySession);
+        var transcript = repository.HistoryTranscriptPath(HistorySession);
+        var target = Path.Combine(outside, Path.GetFileName(transcript));
+        File.Move(transcript, target);
+        Init.TestLinks.File(transcript, target);
+
+        var (exitCode, stdout, _) = Sync(repository, "--history");
+
+        File.Delete(transcript);
+        Assert.Equal(0, exitCode);
+        Assert.Contains("tenet: history: 0 transcript(s) imported", stdout, StringComparison.Ordinal);
+        Assert.Equal(0L, await repository.ScalarAsync("SELECT COUNT(*) FROM sessions;"));
+    }
+
     // R-SEC-9 (SPEC.md §7.18): a folder of the projects folder that is a link could point anywhere, so it is not listed.
     [Fact]
     public async Task RSec9_SyncHistory_OpensNoTranscriptThroughALinkedProjectsFolder()

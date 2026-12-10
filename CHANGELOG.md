@@ -111,8 +111,11 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   repository's path (or a folder inside it) and the first line that records a working folder, within its first 64
   lines and 1 MiB, names the repository or a folder inside it; a sibling such as `repo-old` is skipped, and so is a
   transcript with no working folder in that range (logged). At most 10,000 entries of the projects folder and 10,000
-  transcripts per folder are listed (past that it stops and logs); links are not followed. Each new session is read from
-  the start and its AI edits are stored as history; sessions already recorded continue as before. It prints a second
+  transcripts per folder are listed (past that it stops and logs); links are not followed. A transcript whose file name
+  is not a session id is skipped before it is opened, and one whose working folder cannot be read as a path is skipped;
+  both are logged without the name or folder. Each new session is stored as ended, starting at the transcript's first
+  recorded time, and is read from the start, its AI edits stored as history; sessions already recorded continue as
+  before. It prints a second
   line with how many transcripts and commits it imported. A second run stores nothing new. Same exit codes as
   `tenet sync`.
 

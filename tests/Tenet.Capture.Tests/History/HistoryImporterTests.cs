@@ -56,6 +56,71 @@ public sealed partial class HistoryImporterTests : IAsyncLifetime
         Assert.Equal(2, (await new SqliteEventStore(workspace.Connections).ListBySessionAsync(SessionId, Token)).Value.Count);
     }
 
+    // P2-12b: a session the import registers is ended (at the import time) and starts at the transcript's first timestamp.
+    [Fact]
+    public async Task FR23_Import_StoresTheSessionEnded_StartingAtTheTranscriptsFirstTimestamp()
+    {
+        WriteFixture(EncodedRoot, "history-cwd-on-line-4.jsonl");
+
+        await CreateImporter().ImportAsync(workspace.RepoRoot, Token);
+
+        var session = (await Sessions.GetAsync(SessionId, Token)).Value!;
+        Assert.Equal(SessionStatus.Ended, session.Status);
+        Assert.Equal(new DateTimeOffset(2026, 11, 20, 9, 0, 0, TimeSpan.Zero), session.StartedAt);
+        Assert.Equal(Now, session.EndedAt);
+    }
+
+    // P2-12b: with no timestamp up to the cwd line, the session starts at the import time.
+    [Fact]
+    public async Task FR23_Import_WithNoTimestamp_StartsTheSessionAtTheImportTime()
+    {
+        WriteTranscript(EncodedRoot, CwdLine(workspace.RepoRoot));
+
+        var report = await CreateImporter().ImportAsync(workspace.RepoRoot, Token);
+
+        Assert.Equal(1, report.Value.SessionsImported);
+        var session = (await Sessions.GetAsync(SessionId, Token)).Value!;
+        Assert.Equal((Now, SessionStatus.Ended), (session.StartedAt, session.Status));
+    }
+
+    // R-SEC-9: a hostile cwd (a NUL character, or longer than any path) cannot be resolved; the transcript is skipped and
+    // logged without the cwd, and the import goes on.
+    [Theory]
+    [InlineData("nul")]
+    [InlineData("long")]
+    public async Task RSec9_Import_SkipsATranscriptWithAnUnresolvableCwd_WithoutEchoingIt(string kind)
+    {
+        var marker = "hostile" + new string('x', kind == "long" ? 40_000 : 8);
+        // The long one lies outside the root, so it is refused whether or not this system can resolve it.
+        var cwd = kind == "nul" ? workspace.RepoRoot + "\0" + marker : Path.GetPathRoot(workspace.RepoRoot) + marker;
+        WriteTranscript(EncodedRoot, CwdLine(cwd));
+        WriteFixture(EncodedRoot, "history-cwd-on-line-4.jsonl", "0a000000-0000-4000-8000-000000000001");
+
+        var report = await CreateImporter().ImportAsync(workspace.RepoRoot, Token);
+
+        Assert.True(report.IsSuccess);
+        Assert.Null((await Sessions.GetAsync(SessionId, Token)).Value);
+        Assert.Equal(1, report.Value.SessionsImported);
+        if (kind == "nul")
+        {
+            Assert.Contains(transcriptLog.Warnings, warning => warning.Contains(SessionId, StringComparison.Ordinal));
+        }
+
+        Assert.DoesNotContain(transcriptLog.Entries, entry => entry.Message.Contains("hostile", StringComparison.Ordinal));
+    }
+
+    // A folder whose path only begins with the root's path, such as <root>2, is not inside the root.
+    [Fact]
+    public async Task RSec9_Import_SkipsACwdThatOnlySharesThePrefixOfTheRoot()
+    {
+        var path = WriteFixture(EncodedRoot, "history-cwd-on-line-4.jsonl");
+        ReplaceCwd(path, workspace.RepoRoot + "2");
+
+        var report = await CreateImporter().ImportAsync(workspace.RepoRoot, Token);
+
+        Assert.Equal(0, report.Value.SessionsImported);
+    }
+
     // The real recorded transcript of T0.9 has its first cwd on line 7.
     [Fact]
     public async Task FR23_Import_ReadsTheRealRecordedTranscript()
@@ -173,19 +238,20 @@ public sealed partial class HistoryImporterTests : IAsyncLifetime
         Assert.Equal(0, report.Value.SessionsImported);
     }
 
-    // A file name that is not a session id cannot become a session key (SPEC.md §6); it is skipped and logged, not a failure.
+    // A file name that is not a session id cannot become a session key (SPEC.md §6): it is checked before the file is
+    // opened, so a transcript with no cwd logs no cwd warning; the one warning never echoes the name.
     [Fact]
-    public async Task RSec9_Import_SkipsATranscriptWhoseNameIsNotASessionId()
+    public async Task RSec9_Import_SkipsATranscriptWhoseNameIsNotASessionId_BeforeOpeningIt()
     {
-        WriteFixture(EncodedRoot, "history-cwd-on-line-4.jsonl", "NOT-A-SESSION");
-        var log = new RecordingLogger<HistoryImporter>();
+        WriteFixture(EncodedRoot, "history-no-cwd-in-64-lines.jsonl", "NOT-A-SESSION");
 
-        var report = await CreateImporter(log: log).ImportAsync(workspace.RepoRoot, Token);
+        var report = await CreateImporter().ImportAsync(workspace.RepoRoot, Token);
 
         Assert.True(report.IsSuccess);
         Assert.Equal(0, report.Value.SessionsImported);
-        Assert.Single(log.Warnings);
-        Assert.DoesNotContain(log.Warnings, warning => warning.Contains("NOT-A-SESSION", StringComparison.Ordinal));
+        var warning = Assert.Single(transcriptLog.Warnings);
+        Assert.DoesNotContain("NOT-A-SESSION", warning, StringComparison.Ordinal);
+        Assert.DoesNotContain("cwd", warning, StringComparison.Ordinal);
     }
 
     // Only *.jsonl files directly in a matching folder are opened (P2-12a).
@@ -292,6 +358,16 @@ public sealed partial class HistoryImporterTests : IAsyncLifetime
 
     private SqliteSessionStore Sessions => new(workspace.Connections);
 
+    // A transcript of this session made of the given lines.
+    private void WriteTranscript(string folder, params string[] lines)
+    {
+        var path = Path.Combine(Directory.CreateDirectory(Path.Combine(Projects, folder)).FullName, SessionId + ".jsonl");
+        File.WriteAllText(path, string.Concat(lines), new UTF8Encoding(false));
+    }
+
+    private static string CwdLine(string cwd) =>
+        "{\"type\":\"user\",\"cwd\":\"" + System.Text.Json.JsonEncodedText.Encode(cwd) + "\"}\n";
+
     private string WriteFixture(string folder, string fixture, string sessionId = SessionId)
     {
         var path = Path.Combine(Directory.CreateDirectory(Path.Combine(Projects, folder)).FullName, sessionId + ".jsonl");
@@ -308,7 +384,6 @@ public sealed partial class HistoryImporterTests : IAsyncLifetime
     }
 
     private HistoryImporter CreateImporter(
-        RecordingLogger<HistoryImporter>? log = null,
         IClaudeHome? claudeHome = null,
         int maxProjectEntries = HistoryTranscripts.MaxProjectEntries,
         int maxTranscriptsPerFolder = HistoryTranscripts.MaxTranscriptsPerFolder,
@@ -322,8 +397,7 @@ public sealed partial class HistoryImporterTests : IAsyncLifetime
             new CommitRecorder(git, workspace.Redactor, new SqliteCommitStore(workspace.Connections), new RecordingLogger<CommitRecorder>()),
             workspace.Redactor,
             clock,
-            HistoryDays,
-            log ?? new RecordingLogger<HistoryImporter>());
+            HistoryDays);
     }
 
     [GeneratedRegex("[^A-Za-z0-9]")]

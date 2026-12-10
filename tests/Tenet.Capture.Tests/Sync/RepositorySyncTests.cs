@@ -243,8 +243,7 @@ public sealed class RepositorySyncTests : IAsyncLifetime
         var reader = new SessionReader(Sessions, workspace.CreateIngest(parser: parser), workspace.Redactor, clock);
         var commits = new CommitRecorder(git, workspace.Redactor, new SqliteCommitStore(workspace.Connections), new RecordingLogger<CommitRecorder>());
         var history = new HistoryImporter(
-            Sessions, reader, new HistoryTranscripts(home, new RecordingLogger<HistoryTranscripts>()), commits, workspace.Redactor, clock, 30,
-            new RecordingLogger<HistoryImporter>());
+            Sessions, reader, new HistoryTranscripts(home, new RecordingLogger<HistoryTranscripts>()), commits, workspace.Redactor, clock, 30);
         return new(Sessions, reader, commits, home, history, log ?? new RecordingLogger<RepositorySync>());
     }
 

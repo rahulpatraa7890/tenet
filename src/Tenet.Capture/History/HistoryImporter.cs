@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using Tenet.Capture.Commits;
 using Tenet.Capture.Sync;
 using Tenet.Core.Capture;
@@ -26,7 +25,6 @@ public sealed class HistoryImporter : IHistoryImporter
     private readonly IRedactor redactor;
     private readonly IClock clock;
     private readonly int historyDays;
-    private readonly ILogger<HistoryImporter> logger;
 
     /// <summary>Creates an importer that reads commits of the last <paramref name="historyDays"/> days (SPEC.md §5.2).</summary>
     public HistoryImporter(
@@ -36,8 +34,7 @@ public sealed class HistoryImporter : IHistoryImporter
         CommitRecorder commits,
         IRedactor redactor,
         IClock clock,
-        int historyDays,
-        ILogger<HistoryImporter> logger)
+        int historyDays)
     {
         ArgumentNullException.ThrowIfNull(sessions);
         ArgumentNullException.ThrowIfNull(reader);
@@ -46,7 +43,6 @@ public sealed class HistoryImporter : IHistoryImporter
         ArgumentNullException.ThrowIfNull(redactor);
         ArgumentNullException.ThrowIfNull(clock);
         ArgumentOutOfRangeException.ThrowIfLessThan(historyDays, 1);
-        ArgumentNullException.ThrowIfNull(logger);
         this.sessions = sessions;
         this.reader = reader;
         this.transcripts = transcripts;
@@ -54,7 +50,6 @@ public sealed class HistoryImporter : IHistoryImporter
         this.redactor = redactor;
         this.clock = clock;
         this.historyDays = historyDays;
-        this.logger = logger;
     }
 
     /// <inheritdoc />
@@ -62,10 +57,10 @@ public sealed class HistoryImporter : IHistoryImporter
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repoRoot);
         var imported = 0;
-        foreach (var path in transcripts.Find(repoRoot))
+        foreach (var transcript in transcripts.Find(repoRoot))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var read = await ImportTranscriptAsync(repoRoot, path, cancellationToken).ConfigureAwait(false);
+            var read = await ImportTranscriptAsync(repoRoot, transcript, cancellationToken).ConfigureAwait(false);
             if (!read.IsSuccess)
             {
                 return Result<HistoryReport>.Failure(read.Error);
@@ -81,30 +76,27 @@ public sealed class HistoryImporter : IHistoryImporter
             : Result<HistoryReport>.Failure(recorded.Error);
     }
 
-    // True when the transcript became a new session and was read. Claude Code names a transcript after its session id.
-    private async Task<Result<bool>> ImportTranscriptAsync(string repoRoot, string path, CancellationToken cancellationToken)
+    // True when the transcript became a new session and was read. The session is stored ended, starting at the
+    // transcript's first timestamp or else now (P2-12b), and marked ended before its lines are read.
+    private async Task<Result<bool>> ImportTranscriptAsync(string repoRoot, HistoryTranscript transcript, CancellationToken cancellationToken)
     {
-        var sessionId = Path.GetFileNameWithoutExtension(path);
+        var now = clock.UtcNow;
         var added = await sessions.AddAsync(
-            new NewSession(sessionId, AiTool.ClaudeCode, redactor.Redact(ModelName.Unknown), path, clock.UtcNow),
+            new NewSession(
+                transcript.SessionId, AiTool.ClaudeCode, redactor.Redact(ModelName.Unknown), transcript.Path, transcript.FirstTimestamp ?? now),
             cancellationToken).ConfigureAwait(false);
-        if (!added.IsSuccess)
+        if (!added.IsSuccess || !added.Value)
         {
-            if (added.Error.Code != ErrorCode.KeyFormatInvalid)
-            {
-                return Result<bool>.Failure(added.Error);
-            }
-
-            HistoryLog.NotASessionId(logger);
-            return Result<bool>.Success(false);
+            return added;
         }
 
-        if (!added.Value)
+        var ended = await sessions.UpdateStateAsync(transcript.SessionId, null, SessionStatus.Ended, now, cancellationToken).ConfigureAwait(false);
+        if (!ended.IsSuccess)
         {
-            return Result<bool>.Success(false);
+            return Result<bool>.Failure(ended.Error);
         }
 
-        var session = await sessions.GetAsync(sessionId, cancellationToken).ConfigureAwait(false);
+        var session = await sessions.GetAsync(transcript.SessionId, cancellationToken).ConfigureAwait(false);
         if (!session.IsSuccess)
         {
             return Result<bool>.Failure(session.Error);

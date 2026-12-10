@@ -21,7 +21,7 @@ public sealed class TranscriptCwdTests : IDisposable
     {
         var path = Write(Bookkeeping + Bookkeeping + Bookkeeping + Cwd("/work/a") + Cwd("/work/b"));
 
-        Assert.Equal("/work/a", TranscriptCwd.Find(path));
+        Assert.Equal("/work/a", TranscriptCwd.Find(path)?.Cwd);
     }
 
     [Theory]
@@ -31,7 +31,7 @@ public sealed class TranscriptCwdTests : IDisposable
     {
         var path = Write(string.Concat(Enumerable.Repeat(Bookkeeping, linesBefore)) + Cwd("/work/a"));
 
-        Assert.Equal(expected, TranscriptCwd.Find(path));
+        Assert.Equal(expected, TranscriptCwd.Find(path)?.Cwd);
     }
 
     // The 1 MiB limit is on the bytes read: a cwd line that ends exactly at it is read; one byte more and it is not.
@@ -45,7 +45,7 @@ public sealed class TranscriptCwdTests : IDisposable
         var first = "{\"type\":\"pad\",\"p\":\"" + new string('x', padding - 22) + "\"}\n";
         Assert.Equal(padding, Encoding.UTF8.GetByteCount(first));
 
-        Assert.Equal(expected, TranscriptCwd.Find(Write(first + line)));
+        Assert.Equal(expected, TranscriptCwd.Find(Write(first + line))?.Cwd);
     }
 
     // Only a top-level string cwd counts; malformed lines and nested or non-string cwd values are passed over.
@@ -59,7 +59,7 @@ public sealed class TranscriptCwdTests : IDisposable
             + "[\"cwd\",\"/array\"]\n"
             + Cwd("/work/a"));
 
-        Assert.Equal("/work/a", TranscriptCwd.Find(path));
+        Assert.Equal("/work/a", TranscriptCwd.Find(path)?.Cwd);
     }
 
     // SPEC.md §7.1: a half-written last line is not consumed.
@@ -68,7 +68,7 @@ public sealed class TranscriptCwdTests : IDisposable
     {
         var path = Write(Bookkeeping + Cwd("/work/a").TrimEnd('\n'));
 
-        Assert.Null(TranscriptCwd.Find(path));
+        Assert.Null(TranscriptCwd.Find(path)?.Cwd);
     }
 
     [Fact]
@@ -77,14 +77,44 @@ public sealed class TranscriptCwdTests : IDisposable
         var path = Path.Combine(folder, "bom.jsonl");
         File.WriteAllBytes(path, [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(Cwd("/work/a"))]);
 
-        Assert.Equal("/work/a", TranscriptCwd.Find(path));
+        Assert.Equal("/work/a", TranscriptCwd.Find(path)?.Cwd);
     }
 
     [Fact]
     public void FR23_AMissingOrEmptyTranscript_HasNoCwd()
     {
-        Assert.Null(TranscriptCwd.Find(Path.Combine(folder, "missing.jsonl")));
-        Assert.Null(TranscriptCwd.Find(Write("")));
+        Assert.Null(TranscriptCwd.Find(Path.Combine(folder, "missing.jsonl"))?.Cwd);
+        Assert.Null(TranscriptCwd.Find(Write(""))?.Cwd);
+    }
+
+    // P2-12b: the session starts at the transcript's first timestamp: the first top-level string timestamp among the
+    // lines read for the cwd, up to and including the cwd line, parsed as the parser parses event times (UTC assumed).
+    [Fact]
+    public void FR23_TheFirstTimestampOfTheLinesRead_IsTheStart()
+    {
+        var path = Write(
+            Bookkeeping
+            + "{\"type\":\"queue-operation\",\"timestamp\":\"not a time\"}\n"
+            + "{\"type\":\"queue-operation\",\"message\":{\"timestamp\":\"2026-11-01T00:00:00Z\"}}\n"
+            + "{\"type\":\"queue-operation\",\"timestamp\":\"2026-11-20T08:59:00.500\"}\n"
+            + "{\"type\":\"user\",\"timestamp\":\"2026-11-20T09:00:00.000Z\",\"cwd\":\"/work/a\"}\n");
+
+        var start = TranscriptCwd.Find(path);
+
+        Assert.Equal(new DateTimeOffset(2026, 11, 20, 8, 59, 0, 500, TimeSpan.Zero), start?.FirstTimestamp);
+        Assert.Equal(TimeSpan.Zero, start?.FirstTimestamp?.Offset);
+    }
+
+    // A timestamp after the cwd line is never read.
+    [Fact]
+    public void FR23_WithNoTimestampUpToTheCwdLine_ThereIsNoStart()
+    {
+        var path = Write(Bookkeeping + Cwd("/work/a") + "{\"type\":\"user\",\"timestamp\":\"2026-11-20T09:00:00Z\"}\n");
+
+        var start = TranscriptCwd.Find(path);
+
+        Assert.Equal("/work/a", start?.Cwd);
+        Assert.Null(start?.FirstTimestamp);
     }
 
     private string Write(string text)

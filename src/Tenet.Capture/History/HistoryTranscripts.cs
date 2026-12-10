@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Tenet.Capture.Sync;
 using Tenet.Core.Capture;
+using Tenet.Core.Storage;
 
 namespace Tenet.Capture.History;
 
@@ -56,10 +57,10 @@ public sealed class HistoryTranscripts
     }
 
     /// <summary>
-    /// The full paths of the transcripts of the repository at <paramref name="repoRoot"/>; none when the Claude Code folder
-    /// is not known (SPEC.md §6, <c>IClaudeHome</c>).
+    /// The transcripts of the repository at <paramref name="repoRoot"/>; none when the Claude Code folder is not known
+    /// (SPEC.md §6, <c>IClaudeHome</c>).
     /// </summary>
-    public IReadOnlyList<string> Find(string repoRoot)
+    public IReadOnlyList<HistoryTranscript> Find(string repoRoot)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repoRoot);
         if (claudeHome.Folder is not { } claude)
@@ -69,7 +70,7 @@ public sealed class HistoryTranscripts
 
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(repoRoot));
         var encoded = ClaudeProjectFolder.Encode(root);
-        var found = new List<string>();
+        var found = new List<HistoryTranscript>();
         foreach (var folder in List(Path.Combine(claude, ProjectsFolder), maxProjectEntries, "*", HistoryLog.ProjectsListingStopped))
         {
             if (folder is not DirectoryInfo directory || !ClaudeProjectFolder.Matches(directory.Name, encoded))
@@ -81,10 +82,11 @@ public sealed class HistoryTranscripts
             {
                 if (file is FileInfo transcript
                     && transcript.Extension.Equals(TranscriptExtension, StringComparison.Ordinal)
+                    && SessionIdOf(transcript) is { } sessionId
                     && TranscriptLocation.IsUnderProjects(claude, transcript.FullName)
-                    && BelongsTo(root, transcript))
+                    && StartIfInside(root, transcript, sessionId) is { } start)
                 {
-                    found.Add(transcript.FullName);
+                    found.Add(new HistoryTranscript(transcript.FullName, sessionId, start.FirstTimestamp));
                 }
             }
         }
@@ -92,16 +94,39 @@ public sealed class HistoryTranscripts
         return found;
     }
 
-    // SPEC.md §7.18: the encoded folder name also matches a sibling such as repo-old, so the recorded cwd decides.
-    private bool BelongsTo(string root, FileInfo transcript)
+    // Claude Code names a transcript after its session id. The name is checked before the file is opened, and a name that
+    // is not a session id is never logged (SPEC.md §6, R-ERR-5).
+    private string? SessionIdOf(FileInfo transcript)
     {
-        if (TranscriptCwd.Find(transcript.FullName) is not { } cwd)
+        var name = Path.GetFileNameWithoutExtension(transcript.Name);
+        if (KeyFormat.CheckSessionId(name) is null)
         {
-            HistoryLog.NoCwd(logger, Path.GetFileNameWithoutExtension(transcript.Name), TranscriptCwd.MaxLines);
-            return false;
+            return name;
         }
 
-        return IsAtOrInside(root, cwd);
+        HistoryLog.NotASessionId(logger);
+        return null;
+    }
+
+    // SPEC.md §7.18: the encoded folder name also matches a sibling such as repo-old, so the recorded cwd decides.
+    private TranscriptStart? StartIfInside(string root, FileInfo transcript, string sessionId)
+    {
+        if (TranscriptCwd.Find(transcript.FullName) is not { } start)
+        {
+            HistoryLog.NoCwd(logger, sessionId, TranscriptCwd.MaxLines);
+            return null;
+        }
+
+        try
+        {
+            return IsAtOrInside(root, start.Cwd) ? start : null;
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or IOException)
+        {
+            // A hostile cwd (a NUL character, a length past any path) cannot be resolved; it is never echoed (R-ERR-5).
+            HistoryLog.CwdUnusable(logger, sessionId);
+            return null;
+        }
     }
 
     // The cwd is data: it must be fully qualified, and once "." and ".." are resolved, the root or a folder inside it,

@@ -117,8 +117,7 @@ internal sealed class RepositoryGraph : IDisposable
                 commits,
                 redactor.Value,
                 clock,
-                config.Value.Learning.HistoryDays,
-                loggers.CreateLogger<HistoryImporter>()),
+                config.Value.Learning.HistoryDays),
             loggers.CreateLogger<RepositorySync>());
 
         return Result<RepositoryGraph>.Success(new RepositoryGraph(

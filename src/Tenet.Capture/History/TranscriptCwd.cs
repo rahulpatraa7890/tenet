@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Globalization;
 using System.Text.Json;
 using Tenet.Capture.Ingest;
 
@@ -21,8 +22,11 @@ internal static class TranscriptCwd
 
     private static readonly byte[] ByteOrderMark = [0xEF, 0xBB, 0xBF];
 
-    /// <summary>The cwd recorded in the transcript at <paramref name="path"/>, or null when none is found within the limits.</summary>
-    public static string? Find(string path)
+    /// <summary>
+    /// The cwd recorded in the transcript at <paramref name="path"/> and its first timestamp, or null when no cwd is found
+    /// within the limits.
+    /// </summary>
+    public static TranscriptStart? Find(string path)
     {
         if (TranscriptFile.ReportsNoContent(path) || TranscriptFile.OpenReadOnly(path) is not { } transcript)
         {
@@ -61,14 +65,16 @@ internal static class TranscriptCwd
         return total;
     }
 
-    // Only complete lines count: a half-written last line is not read (SPEC.md §7.1 step 4).
-    private static string? FirstCwd(ReadOnlySpan<byte> text)
+    // Only complete lines count: a half-written last line is not read (SPEC.md §7.1 step 4). The first timestamp is looked
+    // for on the same lines, up to and including the cwd line (P2-12b).
+    private static TranscriptStart? FirstCwd(ReadOnlySpan<byte> text)
     {
         if (text.StartsWith(ByteOrderMark))
         {
             text = text[ByteOrderMark.Length..];
         }
 
+        DateTimeOffset? firstTimestamp = null;
         for (var line = 0; line < MaxLines; line++)
         {
             var end = text.IndexOf((byte)'\n');
@@ -77,9 +83,11 @@ internal static class TranscriptCwd
                 return null;
             }
 
-            if (Cwd(text[..end]) is { } cwd)
+            var (cwd, timestamp) = TopLevel(text[..end]);
+            firstTimestamp ??= timestamp;
+            if (cwd is not null)
             {
-                return cwd;
+                return new TranscriptStart(cwd, firstTimestamp);
             }
 
             text = text[(end + 1)..];
@@ -88,34 +96,46 @@ internal static class TranscriptCwd
         return null;
     }
 
-    // The value of the top-level string property "cwd" of a JSON object line; a malformed line has none.
-    private static string? Cwd(ReadOnlySpan<byte> line)
+    // The top-level string properties "cwd" and "timestamp" (when it parses as a time) of a JSON object line; a malformed
+    // line has neither.
+    private static (string? Cwd, DateTimeOffset? Timestamp) TopLevel(ReadOnlySpan<byte> line)
     {
+        string? cwd = null;
+        DateTimeOffset? timestamp = null;
         try
         {
             var reader = new Utf8JsonReader(line);
             if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
             {
-                return null;
+                return (null, null);
             }
 
             while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
             {
                 var isCwd = reader.ValueTextEquals("cwd"u8);
+                var isTimestamp = reader.ValueTextEquals("timestamp"u8);
                 reader.Read();
-                if (isCwd && reader.TokenType == JsonTokenType.String)
+                if (reader.TokenType == JsonTokenType.String)
                 {
-                    return reader.GetString();
+                    cwd = isCwd ? cwd ?? reader.GetString() : cwd;
+                    timestamp = isTimestamp ? timestamp ?? Time(reader.GetString()) : timestamp;
                 }
 
                 reader.Skip();
             }
 
-            return null;
+            return (cwd, timestamp);
         }
         catch (Exception exception) when (exception is JsonException or InvalidOperationException)
         {
-            return null;
+            return (null, null);
         }
     }
+
+    // As the transcript parser reads event times: ISO 8601, UTC when no offset is given.
+    private static DateTimeOffset? Time(string? text) =>
+        DateTimeOffset.TryParse(
+            text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var time)
+            ? time
+            : null;
 }
