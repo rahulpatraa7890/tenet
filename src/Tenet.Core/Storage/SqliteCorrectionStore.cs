@@ -48,6 +48,11 @@ public sealed class SqliteCorrectionStore : ICorrectionStore
             throw new ArgumentException("A silent correction always has the committed text as its after.", nameof(correction));
         }
 
+        if (evidence.Source == CorrectionSource.Chat && string.IsNullOrEmpty(correction.RuleStatement?.Value))
+        {
+            throw new ArgumentException("A chat correction always has the rule statement C1 gave (SPEC.md §7.3).", nameof(correction));
+        }
+
         if ((KeyFormat.CheckSessionId(evidence.SessionId) ?? KeyFormat.CheckHexDigest(evidence.CommitSha, "commit sha")) is { } invalid)
         {
             return Task.FromResult(Result<bool>.Failure(invalid));
