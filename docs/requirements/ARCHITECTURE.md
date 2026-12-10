@@ -293,7 +293,7 @@ tenet/
 | History importer, which reads the Claude Code folder | `src/Tenet.Capture/History/` |
 | Release and CI workflows | `.github/` |
 
-**The one `HttpClient` owner** (owner decision 2026-12-10, DECISIONS P2-26). `LlmHttpClientFactory` in `src/Tenet.Agent/Llm/` is the only file that touches `HttpClient`: it builds the handler (proxy, `NO_PROXY`, custom CA, response limit), creates the `HttpClient` and builds the Microsoft.Extensions.AI `IChatClient` from it. Provider adapters and every other class receive the finished `IChatClient`, never an `HttpClient`. It is the one `.editorconfig` exemption in `Tenet.Agent` (R-ARCH-9), added in T2.5.
+**The one `HttpClient` owner** (owner decision 2026-12-10, DECISIONS P2-26). `LlmHttpClientFactory` in `src/Tenet.Agent/Llm/` is the only file that touches `HttpClient`: it builds the handler (proxy, `NO_PROXY`, custom CA, response limit), creates the `HttpClient` and builds the Microsoft.Extensions.AI `IChatClient` from it. Provider adapters and every other class receive the finished `IChatClient`, never an `HttpClient`. For `anthropic` the file also holds a small transport (send the request, bounded read of the response), exposed through an interface; Tenet's Anthropic `IChatClient` adapter builds the JSON and calls that interface, and never touches `HttpClient`. It is the one `.editorconfig` exemption in `Tenet.Agent` (R-ARCH-9), added in T2.5.
 
 ---
 
