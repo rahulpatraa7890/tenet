@@ -46,9 +46,9 @@ public sealed class SystemProcessRunner : IProcessRunner
         {
             await WriteStandardInputAsync(process, request.StandardInput, cancellationToken).ConfigureAwait(false);
             await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-            var outputBytes = await standardOutput.WaitAsync(cancellationToken).ConfigureAwait(false);
-            var errorText = await standardError.WaitAsync(cancellationToken).ConfigureAwait(false);
-            if (outputBytes is null)
+            // Too much stdout is answered at once: stderr is not waited for, since an orphaned grandchild may hold it
+            // open; its read stays observed (finally).
+            if (await standardOutput.WaitAsync(cancellationToken).ConfigureAwait(false) is not { } outputBytes)
             {
                 return Result<ProcessOutput>.Failure(new Error(
                     ErrorCode.ProcessOutputTooLarge,
@@ -58,7 +58,7 @@ public sealed class SystemProcessRunner : IProcessRunner
             return Result<ProcessOutput>.Success(new ProcessOutput(
                 process.ExitCode,
                 Utf8.GetString(outputBytes),
-                errorText)
+                await standardError.WaitAsync(cancellationToken).ConfigureAwait(false))
             {
                 StandardOutputBytes = outputBytes,
             });

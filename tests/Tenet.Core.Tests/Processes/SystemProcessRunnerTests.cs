@@ -154,6 +154,21 @@ public sealed class SystemProcessRunnerTests
         Assert.True(stopwatch.Elapsed < GenerousLimit, $"Stopping took {stopwatch.Elapsed}.");
     }
 
+    // An orphaned grandchild (its parent subshell has already exited, so the tree kill cannot find it) keeps stderr open
+    // while stdout passes the limit: the answer is still ProcessOutputTooLarge at once, not a wait for stderr to end.
+    [Fact]
+    public async Task OutputTooLarge_WhileAnOrphanHoldsStderr_IsReturnedWithoutWaitingForStderr()
+    {
+        var script = $"!(sleep {LongSleepSeconds} > /dev/null < /dev/null &); sleep 1; head -c 2000 /dev/zero | tr '\\0' o";
+        var stopwatch = Stopwatch.StartNew();
+
+        var result = await runner.RunAsync(Alias("tenet-test-orphan-err", script, 1000), LimitedToken());
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCode.ProcessOutputTooLarge, result.Error.Code);
+        Assert.True(stopwatch.Elapsed < GenerousLimit, $"Stopping took {stopwatch.Elapsed}.");
+    }
+
     // Endless stderr is drained and dropped past 64 KiB: the run still ends when the child does.
     [Fact]
     public async Task StandardError_OverItsLimit_IsCutNotFailed()
