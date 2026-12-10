@@ -116,6 +116,18 @@ public sealed class InitTests : IAsyncLifetime
             StringComparison.Ordinal);
     }
 
+    // SPEC.md §5.1 (DECISIONS P2-27): the written user config says api_key_env is required for openai-compatible.
+    [Fact]
+    public async Task FR16_UserConfig_CarriesSpecsCommentForApiKeyEnv()
+    {
+        await InitRun.RunAsync(repository);
+
+        Assert.Contains(
+            "  api_key_env: \"\"            # name of the environment variable that holds the key; required for openai-compatible\n",
+            File.ReadAllText(repository.UserConfigFile),
+            StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task FR16_ExistingUserConfig_IsNotTouched()
     {

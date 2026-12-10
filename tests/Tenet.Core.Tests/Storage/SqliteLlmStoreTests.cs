@@ -48,6 +48,38 @@ public sealed class SqliteLlmStoreTests : IAsyncLifetime
         Assert.Equal(At.ToString("O", System.Globalization.CultureInfo.InvariantCulture), await database.ScalarAsync("SELECT created_at FROM llm_results;"));
     }
 
+    // DECISIONS P2-27: a stored output that no longer validates is removed, so a new one can take its place.
+    [Fact]
+    public async Task Delete_RemovesOnlyThatEntry_AndANewOneCanBeAdded()
+    {
+        var other = Key with { InputHash = new string('d', 64) };
+        await results.AddAsync(new NewLlmResult(Key, database.Redact("{\"old\":1}"), At), Token);
+        await results.AddAsync(new NewLlmResult(other, database.Redact("{\"other\":1}"), At), Token);
+
+        var deleted = await results.DeleteAsync(Key, Token);
+        var added = await results.AddAsync(new NewLlmResult(Key, database.Redact("{\"new\":1}"), At), Token);
+
+        Assert.True(deleted.Value);
+        Assert.True(added.Value);
+        Assert.Equal("{\"new\":1}", (await results.GetAsync(Key, Token)).Value);
+        Assert.Equal("{\"other\":1}", (await results.GetAsync(other, Token)).Value);
+    }
+
+    [Fact]
+    public async Task Delete_OfAMissingEntry_IsFalse()
+    {
+        Assert.False((await results.DeleteAsync(Key, Token)).Value);
+    }
+
+    [Fact]
+    public async Task Delete_WithABadKey_IsRefusedWithoutEcho()
+    {
+        var deleted = await results.DeleteAsync(Key with { InputHash = "not-a-hash-secret" }, Token);
+
+        Assert.Equal(ErrorCode.KeyFormatInvalid, deleted.Error.Code);
+        Assert.DoesNotContain("not-a-hash-secret", deleted.Error.Message, StringComparison.Ordinal);
+    }
+
     // Each part of the key separates entries: another call, prompt version, model or input is a miss.
     [Fact]
     public async Task Get_WithAnyOtherKeyPart_IsAMiss()

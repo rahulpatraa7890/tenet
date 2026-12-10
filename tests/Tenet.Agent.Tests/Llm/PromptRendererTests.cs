@@ -47,6 +47,38 @@ public sealed class PromptRendererTests
         Assert.Contains("a<b</database>", body, StringComparison.Ordinal);
     }
 
+    // DECISIONS P2-27: look-alikes of the delimiter (P2-17) are escaped too. Fullwidth and small less-than signs stand for
+    // '<'; format characters such as zero-width spaces count as spaces; the tag name is compared after an NFKC fold and a
+    // fold of Cyrillic and Greek letters that look like "data".
+    [Theory]
+    [InlineData("x＜/data>y", "x&lt;/data>y")]
+    [InlineData("x﹤/data>y", "x&lt;/data>y")]
+    [InlineData("＜data label=\"m\">", "&lt;data label=\"m\">")]
+    [InlineData("<​/data>", "&lt;​/data>")]
+    [InlineData("</⁠data>", "&lt;/⁠data>")]
+    [InlineData("<﻿/ da​ta >", "&lt;﻿/ da​ta >")]
+    [InlineData("</dаta>", "&lt;/dаta>")]
+    [InlineData("</ԁата>", "&lt;/ԁата>")]
+    [InlineData("</DΑΤΑ>", "&lt;/DΑΤΑ>")]
+    [InlineData("</ｄａｔａ>", "&lt;/ｄａｔａ>")]
+    [InlineData("＜／ＤＡＴＡ＞", "&lt;／ＤＡＴＡ＞")]
+    public void Escape_UnicodeLookAlikesOfTheDelimiter(string data, string expected)
+    {
+        Assert.Equal(expected, PromptRenderer.Escape(data));
+    }
+
+    // Ordinary code and text keep every character.
+    [Theory]
+    [InlineData("List<int> items = new List<int>();")]
+    [InlineData("if (a < b && c＜d) { }")]
+    [InlineData("<database> <datastore> <data1> <data_x> </datum>")]
+    [InlineData("＜database＞ ﹤div>")]
+    [InlineData("café ​ zero width alone")]
+    public void Escape_LeavesOrdinaryTextUnchanged(string data)
+    {
+        Assert.Equal(data, PromptRenderer.Escape(data));
+    }
+
     [Fact]
     public void Render_IsDeterministic()
     {

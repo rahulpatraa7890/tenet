@@ -7,7 +7,11 @@ namespace Tenet.Agent.Tests.Llm;
 /// <summary>A private certificate authority and a server certificate it signed, made in memory for the TLS tests.</summary>
 internal sealed class TestCertificates : IDisposable
 {
-    public TestCertificates(string serverName = "localhost")
+    public const string ServerAuthentication = "1.3.6.1.5.5.7.3.1";
+
+    public const string ClientAuthentication = "1.3.6.1.5.5.7.3.2";
+
+    public TestCertificates(string serverName = "localhost", string extendedKeyUsage = ServerAuthentication)
     {
         using var caKey = RSA.Create(2048);
         var caRequest = new CertificateRequest("CN=Tenet Test CA", caKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
@@ -25,7 +29,7 @@ internal sealed class TestCertificates : IDisposable
         serverRequest.CertificateExtensions.Add(names.Build());
         serverRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, false));
         serverRequest.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, true));
-        serverRequest.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.1")], false));
+        serverRequest.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid(extendedKeyUsage)], false));
         serverRequest.CertificateExtensions.Add(X509AuthorityKeyIdentifierExtension.CreateFromCertificate(Authority, true, false));
         using var signed = serverRequest.Create(Authority, now.AddDays(-1), now.AddDays(29), [1, 2, 3, 4]);
         using var withKey = signed.CopyWithPrivateKey(serverKey);

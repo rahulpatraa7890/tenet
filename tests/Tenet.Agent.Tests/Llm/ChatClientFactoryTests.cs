@@ -1,5 +1,6 @@
 using Microsoft.Extensions.AI;
 using Tenet.Agent.Llm;
+using Tenet.Core.Llm;
 using Tenet.Core.Config;
 using Tenet.Core.Results;
 
@@ -40,11 +41,12 @@ public sealed class ChatClientFactoryTests
     [InlineData(LlmProvider.OpenAi, null, "OPENAI_API_KEY", "https://api.openai.com/v1")]
     [InlineData(LlmProvider.Google, null, "GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta/openai/")]
     [InlineData(LlmProvider.AzureOpenAi, "https://r.openai.azure.com/openai/v1/", "AZURE_OPENAI_API_KEY", "https://r.openai.azure.com/openai/v1/")]
-    [InlineData(LlmProvider.OpenAiCompatible, "https://gateway.example/v1", "OPENAI_API_KEY", "https://gateway.example/v1")]
+    [InlineData(LlmProvider.OpenAiCompatible, "https://gateway.example/v1", "GATEWAY_KEY", "https://gateway.example/v1")]
     [InlineData(LlmProvider.OpenAi, "https://gateway.example/v1", "OPENAI_API_KEY", "https://gateway.example/v1")]
     public void OpenAiCompatibleProviders_UseTheOneOpenAiClient(LlmProvider provider, string? baseUrl, string keyVariable, string endpoint)
     {
-        var (result, openAi) = Create(Config(provider, baseUrl), new() { [keyVariable] = "key-1" });
+        var apiKeyEnv = provider == LlmProvider.OpenAiCompatible ? keyVariable : "";
+        var (result, openAi) = Create(Config(provider, baseUrl, apiKeyEnv), new() { [keyVariable] = "key-1" });
 
         Assert.True(result.IsSuccess);
         Assert.Equal(
@@ -101,9 +103,20 @@ public sealed class ChatClientFactoryTests
     [InlineData(LlmProvider.OpenAiCompatible)]
     public void ProvidersWithoutADefaultEndpoint_NeedABaseUrl(LlmProvider provider)
     {
-        var (result, _) = Create(Config(provider), new() { ["AZURE_OPENAI_API_KEY"] = "k", ["OPENAI_API_KEY"] = "k" });
+        var (result, _) = Create(Config(provider, apiKeyEnv: "GATEWAY_KEY"), new() { ["GATEWAY_KEY"] = "k" });
 
         Assert.Equal(ErrorCode.ConfigInvalid, result.Error.Code);
+    }
+
+    // DECISIONS P2-27: openai-compatible has no default key variable; OPENAI_API_KEY is never sent to a gateway.
+    [Fact]
+    public void OpenAiCompatible_WithoutApiKeyEnv_IsAConfigError()
+    {
+        var (result, openAi) = Create(Config(LlmProvider.OpenAiCompatible, "https://gateway.example/v1"), new() { ["OPENAI_API_KEY"] = "k" });
+
+        Assert.Equal(ErrorCode.ConfigInvalid, result.Error.Code);
+        Assert.Contains("llm.api_key_env", result.Error.Message, StringComparison.Ordinal);
+        Assert.Empty(openAi.Created);
     }
 
     [Fact]
@@ -128,10 +141,11 @@ public sealed class ChatClientFactoryTests
     {
         var environment = new Dictionary<string, string>
         {
-            ["ANTHROPIC_API_KEY"] = "k", ["OPENAI_API_KEY"] = "k", ["AZURE_OPENAI_API_KEY"] = "k", ["GEMINI_API_KEY"] = "k",
+            ["ANTHROPIC_API_KEY"] = "k", ["OPENAI_API_KEY"] = "k", ["AZURE_OPENAI_API_KEY"] = "k", ["GEMINI_API_KEY"] = "k", ["GATEWAY_KEY"] = "k",
         };
 
-        var (result, _) = Create(Config(provider, "https://gateway.example/v1"), environment);
+        var apiKeyEnv = provider == LlmProvider.OpenAiCompatible ? "GATEWAY_KEY" : "";
+        var (result, _) = Create(Config(provider, "https://gateway.example/v1", apiKeyEnv), environment);
 
         Assert.Equal(sendsEffort, result.Value.SendsEffort);
     }
@@ -144,5 +158,15 @@ public sealed class ChatClientFactoryTests
 
         Assert.IsType<BudgetedChatClient>(result.Value.Small.Client);
         Assert.NotNull(result.Value.Small.Client.GetService<RetryingChatClient>());
+    }
+
+    // RULES R-SOLID-D (DECISIONS P2-27): abstractions live in Tenet.Core unless their signatures use IChatClient.
+    [Fact]
+    public void RSolidD_TheTransportAndRetryAbstractions_LiveInCore_TheClientFactoryInAgent()
+    {
+        Assert.Equal("Tenet.Core", typeof(IAnthropicTransport).Assembly.GetName().Name);
+        Assert.Equal("Tenet.Core", typeof(IRetryDelay).Assembly.GetName().Name);
+        Assert.Equal("Tenet.Core", typeof(AnthropicHttpResponse).Assembly.GetName().Name);
+        Assert.Equal("Tenet.Agent", typeof(IOpenAiChatClientFactory).Assembly.GetName().Name);
     }
 }

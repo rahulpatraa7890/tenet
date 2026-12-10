@@ -95,6 +95,27 @@ public sealed class LlmCallRunnerTests : IAsyncLifetime
             await database.RowsAsync("SELECT outcome || '|' || from_cache FROM llm_usage ORDER BY id;"));
     }
 
+    // DECISIONS P2-27: a cached output that no longer passes the call's validation is not a hit; the new valid output
+    // replaces it, and later runs are answered from the cache again.
+    [Fact]
+    public async Task ACachedOutputThatNoLongerValidates_IsReplacedByTheNewValidOutput()
+    {
+        const string Stricter = "{\"IsCorrection\":true,\"RuleStatement\":\"Use the repository\",\"Confidence\":0.97}";
+        var strict = Call with { IsValid = output => output.Confidence >= 0.95 };
+        llm.Reply(Valid).Reply(Stricter);
+        var runner = Runner();
+        await runner.RunAsync(Call, Input(), Token);
+
+        var replaced = await runner.RunAsync(strict, Input(), Token);
+        var cached = await runner.RunAsync(strict, Input(), Token);
+
+        Assert.Equal(0.97, replaced.Value.Confidence);
+        Assert.Equal(0.97, cached.Value.Confidence);
+        Assert.Equal(2, llm.Requests.Count);
+        Assert.Equal(["valid|0", "valid|0", "valid|1"], await database.RowsAsync("SELECT outcome || '|' || from_cache FROM llm_usage ORDER BY id;"));
+        Assert.Equal([Stricter], await database.RowsAsync("SELECT output_json FROM llm_results;"));
+    }
+
     [Fact]
     public async Task ADifferentInput_IsNotAnsweredFromTheCache()
     {

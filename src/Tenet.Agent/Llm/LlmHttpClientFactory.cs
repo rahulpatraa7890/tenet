@@ -5,6 +5,8 @@ using System.Net.Http.Headers;
 using Microsoft.Extensions.AI;
 using OpenAI;
 
+using Tenet.Core.Llm;
+
 namespace Tenet.Agent.Llm;
 
 /// <summary>

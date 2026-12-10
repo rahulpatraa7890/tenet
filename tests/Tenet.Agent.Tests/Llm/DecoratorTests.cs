@@ -2,6 +2,7 @@ using System.ClientModel;
 using System.ClientModel.Primitives;
 using Microsoft.Extensions.AI;
 using Tenet.Agent.Llm;
+using Tenet.Core.Llm;
 
 namespace Tenet.Agent.Tests.Llm;
 

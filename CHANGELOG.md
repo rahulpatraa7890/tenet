@@ -132,8 +132,13 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
 ### Security
 
 - LLM requests (from T2.5, used by `tenet learn` from T2.8) offer the model no tools, send only redacted text inside
-  escaped `<data>` sections, take API keys only from environment variables, follow no redirect, read at most 1 MiB of
-  a response, and honour `HTTPS_PROXY`, `NO_PROXY` and `SSL_CERT_FILE` (a bundle over 1 MiB is a config error).
+  escaped `<data>` sections (tag look-alikes such as fullwidth `＜`, zero-width characters and Cyrillic or Greek
+  letters are escaped too), take API keys only from environment variables, follow no redirect, read at most 1 MiB of
+  a response, and honour `HTTPS_PROXY`, `NO_PROXY` and `SSL_CERT_FILE` (also in lower case; a bundle over 1 MiB is a
+  config error; a certificate it trusts must be issued for server authentication). Only the proxy from these
+  variables is used, never the operating system's.
+- A user config with `provider: openai-compatible` and no `api_key_env` is now a config error: a gateway is never sent
+  `OPENAI_API_KEY` by default. The user config `tenet init` writes says so in the comment for `api_key_env`.
 - Size limits on everything Tenet reads from a repository or another tool (from T1.19). `tenet init`, `tenet uninstall`
   and `tenet doctor` report a file over its limit and leave it unchanged (AGENTS.md, CLAUDE.md, `.gitignore`,
   `.claude/settings.json`, git hook scripts, lefthook and pre-commit configs: 4 MiB; `.tenet/installed.yml`: 64 KiB);

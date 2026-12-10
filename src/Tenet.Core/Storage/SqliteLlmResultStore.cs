@@ -18,6 +18,12 @@ public sealed class SqliteLlmResultStore : ILlmResultStore
         ON CONFLICT DO NOTHING;
         """;
 
+    private const string Delete =
+        """
+        DELETE FROM llm_results
+        WHERE call_id = $call_id AND prompt_version = $prompt_version AND model = $model AND input_hash = $input_hash;
+        """;
+
     private readonly ISqliteConnectionFactory connections;
 
     /// <summary>Creates a store over the database that <paramref name="connections"/> opens.</summary>
@@ -59,6 +65,15 @@ public sealed class SqliteLlmResultStore : ILlmResultStore
                 ("$created_at", StoredTime.ToText(result.CreatedAt)),
             ],
             cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<Result<bool>> DeleteAsync(LlmResultKey key, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return Check(key) is { } invalid
+            ? Task.FromResult(Result<bool>.Failure(invalid))
+            : SqliteStatements.WriteOneAsync(connections, Delete, KeyParameters(key), cancellationToken);
     }
 
     private static Error? Check(LlmResultKey key) =>

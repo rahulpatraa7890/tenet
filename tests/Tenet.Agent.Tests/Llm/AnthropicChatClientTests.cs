@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Tenet.Agent.Llm;
+using Tenet.Core.Llm;
 
 namespace Tenet.Agent.Tests.Llm;
 

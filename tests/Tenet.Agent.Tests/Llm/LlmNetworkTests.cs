@@ -135,6 +135,22 @@ public sealed class LlmNetworkTests : IAsyncLifetime
         Assert.Equal(ErrorCode.LlmRequestFailed, result.Error.Code);
     }
 
+    // DECISIONS P2-27: a certificate the private authority issued only for client authentication is no server's.
+    [Fact]
+    public async Task SslCertFile_RequiresTheServerAuthenticationUsage()
+    {
+        using var certificates = new TestCertificates(extendedKeyUsage: TestCertificates.ClientAuthentication);
+        await using var server = new LocalHttpServer(_ => LocalHttpServer.Response(200, LlmTransportTests.AnthropicReply(Valid)), certificates.Server);
+        var bundle = WriteFile("ca.pem", System.Text.Encoding.ASCII.GetBytes(certificates.AuthorityPem));
+        var (runner, http) = await LlmTransportTests.StackAsync(
+            database, LlmProvider.Anthropic, new Uri($"https://localhost:{server.Port}"), new() { ["SSL_CERT_FILE"] = bundle, ["ANTHROPIC_API_KEY"] = "k" });
+        using var _ = http;
+
+        var result = await runner.RunAsync(Call, Input, Token);
+
+        Assert.Equal(ErrorCode.LlmRequestFailed, result.Error.Code);
+    }
+
     // R-SEC-16, DECISIONS P2-25: the bundle is read with a limit of 1 MiB.
     [Fact]
     public async Task SslCertFile_JustOverOneMebibyte_IsRefused()

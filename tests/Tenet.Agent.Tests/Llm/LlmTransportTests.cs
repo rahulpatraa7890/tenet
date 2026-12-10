@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Tenet.Agent.Llm;
+using Tenet.Core.Llm;
 using Tenet.Core.Config;
 using Tenet.Core.Results;
 
@@ -43,7 +44,7 @@ public sealed class LlmTransportTests : IAsyncLifetime
         var settings = await new LlmNetworkSettingsReader(fake).ReadAsync(timeout ?? TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         Assert.True(settings.IsSuccess);
         var http = new LlmHttpClientFactory(settings.Value);
-        var config = new LlmConfig(provider, "small-model", "strong-model", baseUrl, "", 10);
+        var config = new LlmConfig(provider, "small-model", "strong-model", baseUrl, provider == LlmProvider.OpenAiCompatible ? "OPENAI_API_KEY" : "", 10);
         var clients = new ChatClientFactory(fake, http, http, new NoRetryDelay()).Create(config, new LlmCallBudget(10));
         Assert.True(clients.IsSuccess);
         return (new LlmCallRunner(clients.Value, PromptLoaderTests.TestPrompts, database.Results, database.Usage, database.Redactor, database.Clock), http);

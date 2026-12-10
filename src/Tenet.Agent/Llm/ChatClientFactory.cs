@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using Microsoft.Extensions.AI;
+using Tenet.Core.Llm;
 using Tenet.Core.Config;
 using Tenet.Core.Processes;
 using Tenet.Core.Results;
@@ -19,12 +20,12 @@ public sealed class ChatClientFactory
 
     private static readonly FrozenDictionary<LlmProvider, ProviderProfile> Profiles = new Dictionary<LlmProvider, ProviderProfile>
     {
-        [LlmProvider.Anthropic] = new(new Uri("https://api.anthropic.com/"), "ANTHROPIC_API_KEY", SendsEffort: true, UsesAnthropicApi: true),
-        [LlmProvider.OpenAi] = new(new Uri("https://api.openai.com/v1"), "OPENAI_API_KEY", SendsEffort: true, UsesAnthropicApi: false),
-        [LlmProvider.AzureOpenAi] = new(null, "AZURE_OPENAI_API_KEY", SendsEffort: false, UsesAnthropicApi: false),
-        [LlmProvider.Google] = new(new Uri("https://generativelanguage.googleapis.com/v1beta/openai/"), "GEMINI_API_KEY", SendsEffort: false, UsesAnthropicApi: false),
-        [LlmProvider.Ollama] = new(new Uri("http://localhost:11434/v1"), null, SendsEffort: false, UsesAnthropicApi: false),
-        [LlmProvider.OpenAiCompatible] = new(null, "OPENAI_API_KEY", SendsEffort: false, UsesAnthropicApi: false),
+        [LlmProvider.Anthropic] = new(new Uri("https://api.anthropic.com/"), "ANTHROPIC_API_KEY", KeyNeeded: true, SendsEffort: true, UsesAnthropicApi: true),
+        [LlmProvider.OpenAi] = new(new Uri("https://api.openai.com/v1"), "OPENAI_API_KEY", KeyNeeded: true, SendsEffort: true, UsesAnthropicApi: false),
+        [LlmProvider.AzureOpenAi] = new(null, "AZURE_OPENAI_API_KEY", KeyNeeded: true, SendsEffort: false, UsesAnthropicApi: false),
+        [LlmProvider.Google] = new(new Uri("https://generativelanguage.googleapis.com/v1beta/openai/"), "GEMINI_API_KEY", KeyNeeded: true, SendsEffort: false, UsesAnthropicApi: false),
+        [LlmProvider.Ollama] = new(new Uri("http://localhost:11434/v1"), null, KeyNeeded: false, SendsEffort: false, UsesAnthropicApi: false),
+        [LlmProvider.OpenAiCompatible] = new(null, null, KeyNeeded: true, SendsEffort: false, UsesAnthropicApi: false),
     }.ToFrozenDictionary();
 
     private readonly IEnvironmentVariables environment;
@@ -65,6 +66,12 @@ public sealed class ChatClientFactory
         }
 
         var variable = config.ApiKeyEnv.Length > 0 ? config.ApiKeyEnv : profile.KeyVariable;
+        if (variable is null && profile.KeyNeeded)
+        {
+            // openai-compatible has no default variable, so no other provider's key reaches a gateway (DECISIONS P2-27).
+            return Invalid("'llm.api_key_env' is required for this provider (SPEC.md §5.1).");
+        }
+
         var key = variable is null ? OllamaPlaceholderKey : environment.Get(variable);
         if (string.IsNullOrWhiteSpace(key))
         {
@@ -87,5 +94,5 @@ public sealed class ChatClientFactory
 
     private static Result<LlmClients> Invalid(string message) => Result<LlmClients>.Failure(new Error(ErrorCode.ConfigInvalid, message));
 
-    private sealed record ProviderProfile(Uri? DefaultEndpoint, string? KeyVariable, bool SendsEffort, bool UsesAnthropicApi);
+    private sealed record ProviderProfile(Uri? DefaultEndpoint, string? KeyVariable, bool KeyNeeded, bool SendsEffort, bool UsesAnthropicApi);
 }

@@ -41,6 +41,8 @@ internal static partial class UserConfigMapper
                 + "keys come from environment variables." :
             (provider is LlmProvider.OpenAiCompatible or LlmProvider.AzureOpenAi) && baseUrl is null
                 ? $"'llm.base_url' is required for {NameOf(provider)}." :
+            provider == LlmProvider.OpenAiCompatible && apiKeyEnv.Length == 0
+                ? $"'llm.api_key_env' is required for {NameOf(provider)}: it has no default key variable." :
             apiKeyEnv.Length > 0 && !EnvironmentVariableName().IsMatch(apiKeyEnv) ? "'llm.api_key_env' must be the name of an environment variable, not a key." :
             llm.CallBudget is < ConfigLimits.MinCallBudget or > ConfigLimits.MaxCallBudget
                 ? $"'llm.call_budget' must be from {ConfigLimits.MinCallBudget} to {ConfigLimits.MaxCallBudget}." :

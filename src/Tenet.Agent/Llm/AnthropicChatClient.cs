@@ -2,6 +2,8 @@ using System.Collections.Frozen;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 
+using Tenet.Core.Llm;
+
 namespace Tenet.Agent.Llm;
 
 /// <summary>

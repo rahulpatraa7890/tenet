@@ -6,8 +6,9 @@ namespace Tenet.Agent.Llm;
 /// <summary>
 /// Renders an <see cref="LlmInput"/> as the user message: each section inside <c>&lt;data label="…"&gt;</c> …
 /// <c>&lt;/data&gt;</c>. Before insertion, every <c>&lt;</c> that starts a tag-like sequence of the delimiter (any case,
-/// any spaces, with or without <c>/</c>) becomes <c>&amp;lt;</c>, so data can neither close its section nor open one
-/// (R-SEC-8; SPEC.md §9; DECISIONS P2-17). Deterministic, so the cache key and the stable prefix hold (R-CODE-12).
+/// any spaces, with or without <c>/</c>, and the Unicode look-alikes <see cref="DelimiterEscaper"/> names) becomes
+/// <c>&amp;lt;</c>, so data can neither close its section nor open one
+/// (R-SEC-8; SPEC.md §9; DECISIONS P2-17, P2-27). Deterministic, so the cache key and the stable prefix hold (R-CODE-12).
 /// </summary>
 public static partial class PromptRenderer
 {
@@ -36,11 +37,8 @@ public static partial class PromptRenderer
     }
 
     /// <summary><paramref name="data"/> with every delimiter-like <c>&lt;</c> written as <c>&amp;lt;</c>.</summary>
-    public static string Escape(string data) => DelimiterStart().Replace(data, "&lt;");
+    public static string Escape(string data) => DelimiterEscaper.Escape(data);
 
     [GeneratedRegex(@"\A[a-z][a-z_]{0,31}\z", RegexOptions.CultureInvariant)]
     private static partial Regex Label();
-
-    [GeneratedRegex(@"<(?=\s*/?\s*data\b)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
-    private static partial Regex DelimiterStart();
 }

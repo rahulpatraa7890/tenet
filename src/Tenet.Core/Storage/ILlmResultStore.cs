@@ -13,4 +13,11 @@ public interface ILlmResultStore
     /// Fails with KeyFormatInvalid or DatabaseBusy.
     /// </summary>
     Task<Result<bool>> AddAsync(NewLlmResult result, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Removes the output stored for <paramref name="key"/>, one that no longer passes its call's validation, so a new
+    /// valid output can take its place (DECISIONS P2-27): true when one was removed. Fails with KeyFormatInvalid or
+    /// DatabaseBusy.
+    /// </summary>
+    Task<Result<bool>> DeleteAsync(LlmResultKey key, CancellationToken cancellationToken);
 }

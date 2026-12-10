@@ -1,5 +1,7 @@
 using Microsoft.Extensions.AI;
 
+using Tenet.Core.Llm;
+
 namespace Tenet.Agent.Llm;
 
 /// <summary>

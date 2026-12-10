@@ -1,4 +1,4 @@
-namespace Tenet.Agent.Llm;
+namespace Tenet.Core.Llm;
 
 /// <summary>The wait before a transient retry (DECISIONS P2-19); injected, so tests do not wait.</summary>
 public interface IRetryDelay

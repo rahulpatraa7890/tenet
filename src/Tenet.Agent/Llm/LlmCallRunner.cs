@@ -2,6 +2,7 @@ using System.ClientModel;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Tenet.Core.Redaction;
 using Tenet.Core.Results;
@@ -70,6 +71,17 @@ public sealed class LlmCallRunner
         {
             var recorded = await RecordAsync(call, tier, LlmTokenCounts.None, 0, LlmCallOutcome.Valid, fromCache: true, cancellationToken).ConfigureAwait(false);
             return recorded.IsSuccess ? Result<T>.Success(hit) : Result<T>.Failure(recorded.Error);
+        }
+
+        if (cached.Value is not null)
+        {
+            // A stored output that no longer passes the call's validation is stale: removed, so the new one replaces it
+            // (DECISIONS P2-27).
+            var removed = await results.DeleteAsync(key, cancellationToken).ConfigureAwait(false);
+            if (!removed.IsSuccess)
+            {
+                return Result<T>.Failure(removed.Error);
+            }
         }
 
         ChatMessage[] messages = [new(ChatRole.System, prompt.Text), new(ChatRole.User, data)];
@@ -144,7 +156,8 @@ public sealed class LlmCallRunner
         {
             return (null, LlmCallOutcome.Failed, new Error(ErrorCode.LlmBudgetUsedUp, exception.Message));
         }
-        catch (LlmResponseTooLargeException)
+        // An over-limit body, or a 200 that is not JSON (a proxy's HTML page) is an invalid output (DECISIONS P2-27).
+        catch (Exception exception) when (exception is LlmResponseTooLargeException or JsonException)
         {
             return (null, LlmCallOutcome.Invalid, null);
         }
@@ -152,7 +165,8 @@ public sealed class LlmCallRunner
         {
             return (null, LlmCallOutcome.Timeout, new Error(ErrorCode.Timeout, "The LLM call ran past its time limit (R-PERF-4)."));
         }
-        catch (Exception exception) when (exception is LlmHttpException or ClientResultException or HttpRequestException)
+        // A body cut short arrives as an IOException (HttpIOException): a failed call, like an HTTP error.
+        catch (Exception exception) when (exception is LlmHttpException or ClientResultException or HttpRequestException or IOException)
         {
             var status = LlmFailure.Status(exception) is { } code ? FormattableString.Invariant($" (HTTP {code})") : string.Empty;
             return (null, LlmCallOutcome.Failed, new Error(ErrorCode.LlmRequestFailed, $"The LLM request failed{status}."));
