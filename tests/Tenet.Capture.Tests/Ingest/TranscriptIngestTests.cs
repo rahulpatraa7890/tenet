@@ -423,19 +423,31 @@ public sealed class TranscriptIngestTests : IAsyncLifetime
     {
         var target = Path.Combine(workspace.ClaudeFolder, "elsewhere.jsonl");
         await File.WriteAllBytesAsync(target, Bytes(User("Never use var.")), Token);
-        try
-        {
-            File.CreateSymbolicLink(workspace.TranscriptPath, target);
-        }
-        catch (Exception exception) when (exception is UnauthorizedAccessException or IOException)
-        {
-            Assert.Skip($"This OS refused to create a symbolic link ({exception.GetType().Name}): on Windows that needs developer mode or admin rights.");
-        }
+        LinkTranscriptOrSkip(target);
 
         var outcome = await workspace.IngestAsync();
 
         Assert.Equal(IngestOutcome.Stored, outcome.Value);
         Assert.Equal([EventKind.UserMessage], (await workspace.EventsAsync()).Select(e => e.Kind));
+    }
+
+    // SPEC.md §7.1 steps 3 and 4: after lines were read, the transcript becomes a link that cannot be resolved (one that
+    // points at itself) or whose target does not exist. It is missing, not replaced: the offset stays where it was.
+    [Theory]
+    [InlineData("self-loop")]
+    [InlineData("dangling")]
+    public async Task FR01_ATranscriptThatBecomesAnUnresolvableLink_IsMissing_AndTheOffsetIsUnchanged(string kind)
+    {
+        var first = Bytes(User("Never use var."));
+        await workspace.WriteTranscriptAsync(first);
+        Assert.Equal(IngestOutcome.Stored, (await workspace.IngestAsync()).Value);
+        File.Delete(workspace.TranscriptPath);
+        LinkTranscriptOrSkip(kind == "self-loop" ? workspace.TranscriptPath : Path.Combine(workspace.ClaudeFolder, "nothing-here.jsonl"));
+
+        var outcome = await workspace.IngestAsync();
+
+        Assert.Equal(IngestOutcome.TranscriptMissing, outcome.Value);
+        Assert.Equal(first.Length, await workspace.ReadOffsetAsync());
     }
 
     // SPEC.md §7.1 step 3: a transcript path that names a folder is a missing transcript.
@@ -510,6 +522,20 @@ public sealed class TranscriptIngestTests : IAsyncLifetime
         Assert.Equal(ErrorCode.DatabaseBusy, outcome.Error.Code);
         Assert.Empty(await workspace.EventsAsync());
         Assert.Equal(0, await workspace.ReadOffsetAsync());
+    }
+
+    // Creating a link needs developer mode or admin rights on Windows; where the OS refuses, the test is skipped with that
+    // reason, never passed silently.
+    private void LinkTranscriptOrSkip(string target)
+    {
+        try
+        {
+            File.CreateSymbolicLink(workspace.TranscriptPath, target);
+        }
+        catch (Exception exception) when (exception is UnauthorizedAccessException or IOException)
+        {
+            Assert.Skip($"This OS refused to create a symbolic link ({exception.GetType().Name}): on Windows that needs developer mode or admin rights.");
+        }
     }
 
     // The fixture was recorded in C:\work\demo; its paths are moved into this test's repository folder, so its edits are

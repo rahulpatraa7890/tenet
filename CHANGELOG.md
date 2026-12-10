@@ -111,7 +111,9 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
 
 - On Windows, a user config or a transcript that is a symbolic link was measured by the link's own length, 0, so its
   content was not read (the user config failed as invalid). Its length is now the length of the file the link points
-  to. Links are followed and refused exactly where they were before.
+  to. Links are followed and refused exactly where they were before. On Windows, a user config link whose target does
+  not exist is now reported as missing (`tenet doctor` warns that there is no user config) instead of invalid, and a transcript link
+  whose target does not exist is a missing transcript instead of a replaced, empty one (its read offset is kept).
 
 ### Security
 
