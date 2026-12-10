@@ -49,6 +49,17 @@ P2-24. The rows below are the final decisions.
 | P2-25 | Read limits on the LLM path (R-SEC-16) | (a) 1 MiB per LLM response body, enforced while reading (for `anthropic`, the bounded read of the transport in `LlmHttpClientFactory`, P2-26; a size-limiting `HttpMessageHandler` on the OpenAI client's transport); over the limit is an invalid output. (b) 1 MiB for the `SSL_CERT_FILE` bundle. Embedded prompt files are Tenet's own: no limit | SPEC §5.1, §7.13 |
 | P2-26 | One `HttpClient` owner (R-ARCH-4) | `LlmHttpClientFactory` in `Tenet.Agent/Llm/` is the only file that touches `HttpClient`: it builds the handler (proxy, `NO_PROXY`, custom CA, response limit), creates the `HttpClient` and builds the Microsoft.Extensions.AI `IChatClient` from it. The same single class also implements the Anthropic transport interface (send the request, bounded read of the response); no second class in that file touches `HttpClient` (R-ARCH-4, R-ARCH-9). Every class other than `LlmHttpClientFactory` receives an `IChatClient` or the transport interface, never an `HttpClient` (`BannedSymbols.txt` bans the type, T1.18-b). `anthropic` uses Tenet's own `IChatClient` adapter, which builds the JSON on top of the transport (owner, 2026-12-10). No RULES change; one `.editorconfig` exemption for that file, added in T2.5 | ARCHITECTURE §7 |
 
+## Decided by the owner on 2026-12-10 (fix `fix/single-file-sqlite`): SF-a
+
+A published `tenet` needs `e_sqlite3` beside it; with only the executable installed, the first hook that opened the
+database failed open with `internal error (TypeInitializationException)`, and CI only ran `tenet --version`, which
+opens no database. The T0.5 spike (`docs/spikes/aot-libraries.md`, finding 4) chose "shipped beside the executable"
+and did not try static linking.
+
+| # | Decision | Status | Recorded in |
+|---|---|---|---|
+| SF-a | For v1 the native SQLite library stays beside the executable, and the release archives (T6.1) ship `e_sqlite3` for every RID (option c). Static linking was looked at and not chosen: the packages already in the graph (Microsoft.Data.Sqlite 10.0.15, SQLitePCLRaw.bundle_e_sqlite3 / lib.e_sqlite3 / provider.e_sqlite3 2.1.13) hold a static `e_sqlite3.a` for `browser-wasm` only, none for the eight RIDs, so it would need a new package (a SQLitePCLRaw static-library bundle) or building SQLite's amalgamation per RID in the build. With the fix: a library that cannot be loaded is reported by name (`SqliteLibraryUnavailableException`): a hook fails open with it, `tenet doctor` reports a failed database check with a reinstall hint and exits 1, other verbs exit 3 with it; and CI's AOT job runs `.github/scripts/aot-smoke.sh` on every RID: it opens a database with the published binary in a fresh repository, and checks that the executable alone fails open naming the library and that doctor reports it | Decided (option c) | TECH_STACK.md (Native SQLite library); SPEC.md §2; CHANGELOG (Fixed) |
+
 ## Decided by the owner on 2026-12-10 (Gate 1 evidence): G1-a … G1-d
 
 Phase 1's gate (S-10) found gaps in the evidence for FR-1, FR-3, FR-15 and FR-20. The owner decided how Gate 1 judges

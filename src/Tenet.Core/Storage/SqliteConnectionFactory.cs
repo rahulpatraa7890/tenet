@@ -15,6 +15,7 @@ public sealed class SqliteConnectionFactory : ISqliteConnectionFactory
     private readonly string connectionString;
     private readonly string immutableConnectionString;
     private readonly string connectionPragmas;
+    private readonly Func<string, SqliteConnection> createConnection;
 
     /// <summary>Creates a factory for the database file at <paramref name="databasePath"/> with the SPEC busy timeout.</summary>
     public SqliteConnectionFactory(string databasePath)
@@ -24,9 +25,20 @@ public sealed class SqliteConnectionFactory : ISqliteConnectionFactory
 
     /// <summary>Creates a factory for the database file at <paramref name="databasePath"/>; the file is created on first open.</summary>
     public SqliteConnectionFactory(string databasePath, TimeSpan busyTimeout)
+        : this(databasePath, busyTimeout, connectionString => new SqliteConnection(connectionString))
+    {
+    }
+
+    /// <summary>
+    /// As the public constructor, with <paramref name="createConnection"/> making each connection; tests use it to
+    /// stand in for a native SQLite library that cannot be loaded.
+    /// </summary>
+    internal SqliteConnectionFactory(string databasePath, TimeSpan busyTimeout, Func<string, SqliteConnection> createConnection)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(busyTimeout, TimeSpan.Zero);
+        ArgumentNullException.ThrowIfNull(createConnection);
+        this.createConnection = createConnection;
 
         // No pooling: Tenet runs as short processes, and a pooled connection would keep the file open after use,
         // which blocks deleting it (tenet uninstall --purge) on Windows.
@@ -101,9 +113,9 @@ public sealed class SqliteConnectionFactory : ISqliteConnectionFactory
         return uri.ToString();
     }
 
-    private static async Task<SqliteConnection> OpenAsync(string connectionString, string pragmas, CancellationToken cancellationToken)
+    private async Task<SqliteConnection> OpenAsync(string connectionString, string pragmas, CancellationToken cancellationToken)
     {
-        var connection = new SqliteConnection(connectionString);
+        var connection = Create(connectionString);
         try
         {
             await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
@@ -117,5 +129,32 @@ public sealed class SqliteConnectionFactory : ISqliteConnectionFactory
             await connection.DisposeAsync().ConfigureAwait(false);
             throw;
         }
+    }
+
+    // The first SqliteConnection runs its type initializer, which loads the native library e_sqlite3. When that load
+    // fails, every later connection rethrows the same TypeInitializationException; it is named for what it is.
+    private SqliteConnection Create(string connectionString)
+    {
+        try
+        {
+            return createConnection(connectionString);
+        }
+        catch (TypeInitializationException exception) when (IsNativeLoadFailure(exception))
+        {
+            throw new SqliteLibraryUnavailableException(exception);
+        }
+    }
+
+    private static bool IsNativeLoadFailure(Exception exception)
+    {
+        for (var inner = exception.InnerException; inner is not null; inner = inner.InnerException)
+        {
+            if (inner is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
