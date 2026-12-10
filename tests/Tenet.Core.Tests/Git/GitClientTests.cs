@@ -176,7 +176,7 @@ public sealed class GitClientTests : IAsyncLifetime
         var revision = "--output=" + written.Replace('\\', '/');
 
         var log = await client.LogAsync(revision, 1, Token);
-        var show = await client.ShowFileAsync(revision, "a.txt", Token);
+        var show = await client.ShowFileAsync(revision, "a.txt", 1 << 24, Token);
 
         Assert.False(log.IsSuccess);
         Assert.False(show.IsSuccess);
@@ -191,8 +191,8 @@ public sealed class GitClientTests : IAsyncLifetime
         repository.Write("dir/a b.txt", "new\n");
         await repository.CommitAllAsync("second");
 
-        var old = await client.ShowFileAsync(first, "dir/a b.txt", Token);
-        var current = await client.ShowFileAsync("HEAD", "dir/a b.txt", Token);
+        var old = await client.ShowFileAsync(first, "dir/a b.txt", 1 << 24, Token);
+        var current = await client.ShowFileAsync("HEAD", "dir/a b.txt", 1 << 24, Token);
 
         Assert.Equal("old\n", old.Value);
         Assert.Equal("new\n", current.Value);
@@ -204,7 +204,7 @@ public sealed class GitClientTests : IAsyncLifetime
         repository.Write("a.txt", "a\n");
         await repository.CommitAllAsync("first");
 
-        var result = await client.ShowFileAsync("HEAD", "missing.txt", Token);
+        var result = await client.ShowFileAsync("HEAD", "missing.txt", 1 << 24, Token);
 
         Assert.False(result.IsSuccess);
         Assert.Equal(ErrorCode.GitFailed, result.Error.Code);
@@ -222,7 +222,7 @@ public sealed class GitClientTests : IAsyncLifetime
         repository.Write("sp ace.txt", "S\n");
         File.Delete(Path.Combine(repository.Root, "gone.txt"));
 
-        var result = await client.DiffAsync(Token);
+        var result = await client.DiffAsync(1 << 24, Token);
 
         Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
         Assert.Equal(
@@ -241,7 +241,7 @@ public sealed class GitClientTests : IAsyncLifetime
         await repository.GitAsync("add", "a.txt", "new.txt");
         repository.Write("b.txt", "unstaged\n");
 
-        var result = await client.StagedDiffAsync(Token);
+        var result = await client.StagedDiffAsync(1 << 24, Token);
 
         Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
         Assert.Equal([new DiffHunk("a.txt", 3, 1), new DiffHunk("new.txt", 1, 2)], result.Value);
@@ -254,7 +254,7 @@ public sealed class GitClientTests : IAsyncLifetime
         repository.Write("a.txt", "1\n2\n");
         await repository.GitAsync("add", "a.txt");
 
-        var result = await client.StagedDiffAsync(Token);
+        var result = await client.StagedDiffAsync(1 << 24, Token);
 
         Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
         Assert.Equal([new DiffHunk("a.txt", 1, 2)], result.Value);
@@ -274,7 +274,7 @@ public sealed class GitClientTests : IAsyncLifetime
         var plain = await repository.TryGitAsync(null, "diff", "--unified=0", "HEAD");
         Assert.Contains("+z", plain.StandardOutput, StringComparison.Ordinal);
 
-        var result = await client.DiffAsync(Token);
+        var result = await client.DiffAsync(1 << 24, Token);
 
         Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
         Assert.Equal([new DiffHunk("a.txt", 2, 1)], result.Value);
@@ -293,9 +293,9 @@ public sealed class GitClientTests : IAsyncLifetime
         sha256.Write("a.txt", "a\nb\nc\n");
 
         var log = await client256.LogAsync("HEAD", 10, Token);
-        var show = await client256.ShowFileAsync("HEAD", "a.txt", Token);
-        var diff = await client256.DiffAsync(Token);
-        var staged = await client256.StagedDiffAsync(Token);
+        var show = await client256.ShowFileAsync("HEAD", "a.txt", 1 << 24, Token);
+        var diff = await client256.DiffAsync(1 << 24, Token);
+        var staged = await client256.StagedDiffAsync(1 << 24, Token);
 
         Assert.True(log.IsSuccess, log.IsSuccess ? null : log.Error.Message);
         Assert.Equal(sha, log.Value[0].Sha);

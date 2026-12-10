@@ -56,7 +56,7 @@ public sealed class GitClientCommandLineTests
     {
         var runner = Scripted(TwoFilters);
 
-        await Client(runner).DiffAsync(Token);
+        await Client(runner).DiffAsync(1 << 24, Token);
 
         var first = runner.Requests[0];
         Assert.Equal("config", Subcommand(first));
@@ -187,7 +187,7 @@ public sealed class GitClientCommandLineTests
         var client = Client(runner);
 
         await client.LogAsync("--output=x", 1, Token);
-        await client.ShowFileAsync("--output=x", "f.txt", Token);
+        await client.ShowFileAsync("--output=x", "f.txt", 1 << 24, Token);
 
         var withRevision = runner.Requests.Where(r => Subcommand(r) is "log" or "show").ToList();
         Assert.Equal(3, withRevision.Count);
@@ -207,7 +207,7 @@ public sealed class GitClientCommandLineTests
             ? Answer(string.Empty)
             : Result<ProcessOutput>.Success(new ProcessOutput(128, "", "fatal: bad revision 'nope'\nmore\n")));
 
-        var result = await Client(runner).ShowFileAsync("nope", "f.txt", Token);
+        var result = await Client(runner).ShowFileAsync("nope", "f.txt", 1 << 24, Token);
 
         Assert.False(result.IsSuccess);
         Assert.Equal(ErrorCode.GitFailed, result.Error.Code);
@@ -224,7 +224,7 @@ public sealed class GitClientCommandLineTests
             ? Result<ProcessOutput>.Success(new ProcessOutput(0, "", "") { StandardOutputBytes = [] })
             : Answer(string.Empty));
 
-        var result = await Client(runner).DiffAsync(Token);
+        var result = await Client(runner).DiffAsync(1 << 24, Token);
 
         Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
         Assert.Equal(2, runner.Requests.Count);
@@ -238,7 +238,7 @@ public sealed class GitClientCommandLineTests
             ? Result<ProcessOutput>.Success(new ProcessOutput(1, "", "error: something"))
             : Answer(string.Empty));
 
-        var result = await Client(runner).DiffAsync(Token);
+        var result = await Client(runner).DiffAsync(1 << 24, Token);
 
         Assert.False(result.IsSuccess);
         Assert.Equal(ErrorCode.GitFailed, result.Error.Code);
@@ -251,7 +251,7 @@ public sealed class GitClientCommandLineTests
     {
         var runner = new RecordingProcessRunner(Result<ProcessOutput>.Success(new ProcessOutput(3, "", "error: bad config")));
 
-        var result = await Client(runner).DiffAsync(Token);
+        var result = await Client(runner).DiffAsync(1 << 24, Token);
 
         Assert.False(result.IsSuccess);
         Assert.Equal(ErrorCode.GitFailed, result.Error.Code);
@@ -264,7 +264,7 @@ public sealed class GitClientCommandLineTests
         var timeout = new Error(ErrorCode.Timeout, "'git' did not finish within 2000 ms.");
         var runner = new RecordingProcessRunner(Result<ProcessOutput>.Failure(timeout));
 
-        var result = await Client(runner).DiffAsync(Token);
+        var result = await Client(runner).DiffAsync(1 << 24, Token);
 
         Assert.False(result.IsSuccess);
         Assert.Same(timeout, result.Error);
@@ -285,7 +285,7 @@ public sealed class GitClientCommandLineTests
 
         await Assert.ThrowsAsync<ArgumentException>(() => client.LogAsync("", 1, Token));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.LogAsync("HEAD", 0, Token));
-        await Assert.ThrowsAsync<ArgumentException>(() => client.ShowFileAsync("HEAD", "", Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.ShowFileAsync("HEAD", "", 1 << 24, Token));
     }
 
     // T1.13 (owner decision 2026-11-26): HEAD is checked with --verify --quiet; the revision comes after --end-of-options.
@@ -388,9 +388,9 @@ public sealed class GitClientCommandLineTests
     private static Task RunAsync(RecordingProcessRunner runner, string operation) => operation switch
     {
         "log" => Client(runner).LogAsync("HEAD", 10, Token),
-        "show" => Client(runner).ShowFileAsync("HEAD", "f.txt", Token),
-        "diff" => Client(runner).DiffAsync(Token),
-        "staged diff" => Client(runner).StagedDiffAsync(Token),
+        "show" => Client(runner).ShowFileAsync("HEAD", "f.txt", 1 << 24, Token),
+        "diff" => Client(runner).DiffAsync(1 << 24, Token),
+        "staged diff" => Client(runner).StagedDiffAsync(1 << 24, Token),
         "hooks location" => Client(runner).HooksLocationAsync(Token),
         "has head" => Client(runner).HasHeadCommitAsync(Token),
         "index entries" => Index(runner).EntriesAsync([".tenet/tenet.db"], Token),

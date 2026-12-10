@@ -42,6 +42,63 @@ public sealed class PurgeStepTests : IAsyncLifetime
         Assert.Contains(".tenet/logs/tenet-20261126.log", index.Asked[0]);
     }
 
+    // R-SEC-16, SPEC.md §7.15 (owner decision 2026-12-08): at most 32 entries are read from .tenet/logs; with more, nothing
+    // in that folder is purged and uninstall says so. The other folder is still purged.
+    [Fact]
+    public async Task RSec16_ALogsFolderWithMoreThan32Entries_IsNotPurged()
+    {
+        repository.Write(".tenet/tenet.db", "db");
+        var logs = Enumerable.Range(1, 33).Select(day => $".tenet/logs/tenet-2026{day:0000}.log").ToList();
+        logs.ForEach(log => repository.Write(log, "line\n"));
+
+        var messages = await PurgeAsync();
+
+        Assert.All(logs, log => Assert.Equal("line\n", repository.Read(log)));
+        Assert.False(File.Exists(Path.Combine(repository.Root, ".tenet", "tenet.db")));
+        var refused = Assert.Single(messages, message => message.Outcome == InitOutcome.Refused);
+        Assert.Contains(".tenet/logs", refused.Text, StringComparison.Ordinal);
+        Assert.Contains("32", refused.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RSec16_ALogsFolderWithExactly32Entries_IsPurged()
+    {
+        var logs = Enumerable.Range(1, 32).Select(day => $".tenet/logs/tenet-2026{day:0000}.log").ToList();
+        logs.ForEach(log => repository.Write(log, "line\n"));
+
+        var messages = await PurgeAsync();
+
+        Assert.DoesNotContain(messages, message => message.Outcome == InitOutcome.Refused);
+        Assert.False(Directory.Exists(Path.Combine(repository.Root, ".tenet", "logs")));
+    }
+
+    // Entries of any name count, not only Tenet's own: a repository can commit thousands of other files there.
+    [Fact]
+    public async Task RSec16_ATenetFolderWithMoreThan32Entries_KeepsTheDatabase()
+    {
+        repository.Write(".tenet/tenet.db", "db");
+        for (var i = 0; i < 32; i++)
+        {
+            repository.Write($".tenet/other-{i:00}.txt", "x");
+        }
+
+        var messages = await PurgeAsync();
+
+        Assert.Equal("db", repository.Read(".tenet/tenet.db"));
+        Assert.Contains(messages, message => message.Outcome == InitOutcome.Refused && message.Text.Contains("32", StringComparison.Ordinal));
+    }
+
+    private Task<IReadOnlyList<InitMessage>> PurgeAsync() =>
+        new PurgeStep(new GuardedDeletions(), new CommittedFileGuard(new EmptyGitIndex(), new NoShortNames(), repository.Root))
+            .RunAsync(new UninstallContext(repository.Root, new HashSet<InstalledItem>()), TestContext.Current.CancellationToken);
+
+    // An index that tracks nothing.
+    private sealed class EmptyGitIndex : IGitIndex
+    {
+        public Task<Result<IReadOnlyList<GitIndexEntry>>> EntriesAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken) =>
+            Task.FromResult(Result<IReadOnlyList<GitIndexEntry>>.Success([]));
+    }
+
     // Every index question fails, as git does with a broken index.
     private sealed class FailingGitIndex : IGitIndex
     {

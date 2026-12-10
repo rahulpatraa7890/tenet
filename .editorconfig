@@ -43,3 +43,11 @@ dotnet_diagnostic.RS0030.severity = none
 # ISqliteConnectionFactory: new SqliteConnection
 [src/Tenet.Core/Storage/SqliteConnectionFactory.cs]
 dotnet_diagnostic.RS0030.severity = none
+
+# R-SEC-17 (owner decision 2026-12-08, T1.19): whole-file writes (temporary file, then move) and folder creation
+[src/Tenet.Cli/Init/GuardedFiles.cs]
+dotnet_diagnostic.RS0030.severity = none
+
+# R-SEC-17: deletes, after the link checks of R-SEC-6
+[src/Tenet.Cli/Init/GuardedDeletions.cs]
+dotnet_diagnostic.RS0030.severity = none

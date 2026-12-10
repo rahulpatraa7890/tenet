@@ -53,12 +53,12 @@ public sealed class GitDiagnosticTests
         public Task<Result<IReadOnlyList<Commit>>> LogAsync(string revision, int maxCount, CancellationToken cancellationToken) =>
             throw new InvalidOperationException();
 
-        public Task<Result<string>> ShowFileAsync(string revision, string path, CancellationToken cancellationToken) =>
+        public Task<Result<string>> ShowFileAsync(string revision, string path, int maxOutputBytes, CancellationToken cancellationToken) =>
             throw new InvalidOperationException();
 
-        public Task<Result<IReadOnlyList<DiffHunk>>> DiffAsync(CancellationToken cancellationToken) => throw new InvalidOperationException();
+        public Task<Result<IReadOnlyList<DiffHunk>>> DiffAsync(int maxOutputBytes, CancellationToken cancellationToken) => throw new InvalidOperationException();
 
-        public Task<Result<IReadOnlyList<DiffHunk>>> StagedDiffAsync(CancellationToken cancellationToken) => throw new InvalidOperationException();
+        public Task<Result<IReadOnlyList<DiffHunk>>> StagedDiffAsync(int maxOutputBytes, CancellationToken cancellationToken) => throw new InvalidOperationException();
 
         public Task<Result<GitHooksLocation>> HooksLocationAsync(CancellationToken cancellationToken) => throw new InvalidOperationException();
 

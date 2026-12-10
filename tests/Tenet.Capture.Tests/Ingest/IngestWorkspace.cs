@@ -62,8 +62,8 @@ internal sealed class IngestWorkspace : IDisposable
         return workspace;
     }
 
-    public TranscriptIngest CreateIngest(ISqliteConnectionFactory? connections = null) => new(
-        new ClaudeCodeTranscriptParser(),
+    public TranscriptIngest CreateIngest(ISqliteConnectionFactory? connections = null, ClaudeCodeTranscriptParser? parser = null) => new(
+        parser ?? new ClaudeCodeTranscriptParser(),
         Redactor,
         new SqliteSessionStore(connections ?? Connections),
         new SqliteCaptureBatchStore(connections ?? Connections),

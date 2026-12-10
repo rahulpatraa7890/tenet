@@ -22,7 +22,7 @@ public sealed class FilterDriverLimitTests
     {
         var runner = AnsweringConfig(Entry(name));
 
-        var result = await Client(runner).DiffAsync(Token);
+        var result = await Client(runner).DiffAsync(1 << 24, Token);
 
         Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
         Assert.Contains($"filter.{name}.clean=", runner.Requests[1].Arguments);
@@ -51,7 +51,7 @@ public sealed class FilterDriverLimitTests
         ];
         var runner = AnsweringConfig(entries);
 
-        var result = await Client(runner).DiffAsync(Token);
+        var result = await Client(runner).DiffAsync(1 << 24, Token);
 
         Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
         var blanked = runner.Requests[1].Arguments.Where(argument => argument.StartsWith("filter.", StringComparison.Ordinal));
@@ -74,7 +74,7 @@ public sealed class FilterDriverLimitTests
         ];
         var runner = AnsweringConfig(entries);
 
-        var result = await Client(runner).DiffAsync(Token);
+        var result = await Client(runner).DiffAsync(1 << 24, Token);
 
         Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
         var blanked = runner.Requests[1].Arguments.Where(argument => argument.StartsWith("filter.", StringComparison.Ordinal));
@@ -127,15 +127,51 @@ public sealed class FilterDriverLimitTests
     {
         var runner = AnsweringConfig(Drivers(64));
 
-        var result = await Client(runner).DiffAsync(Token);
+        var result = await Client(runner).DiffAsync(1 << 24, Token);
 
         Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
         Assert.Contains("filter.d63.smudge=", runner.Requests[1].Arguments);
     }
 
+    // A listing whose last entry does not end in \0 was cut off (or is not git's -z format): a driver could be missing
+    // from it, so the call is refused (fail closed).
+    public static TheoryData<byte[]> CutOffListings()
+    {
+        var listings = new TheoryData<byte[]>();
+        listings.Add("filter.ok.clean\n/x/marker.sh"u8.ToArray());
+        listings.Add([.. Entry("ok"), .. "filter.evil.cle"u8]);
+        listings.Add([.. Entry("ok"), .. "core.bare"u8]);
+        return listings;
+    }
+
+    [Theory]
+    [MemberData(nameof(CutOffListings))]
+    public async Task FR19_AListingWhoseLastEntryIsNotEnded_IsRefused(byte[] listing)
+    {
+        var runner = AnsweringConfig(listing);
+
+        var result = await Client(runner).DiffAsync(1 << 24, Token);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCode.GitFailed, result.Error.Code);
+        Assert.Single(runner.Requests);
+    }
+
+    // An empty listing (no config at all) is complete: there is no driver to blank.
+    [Fact]
+    public async Task AnEmptyListing_HasNoDrivers()
+    {
+        var runner = AnsweringConfig([]);
+
+        var result = await Client(runner).DiffAsync(1 << 24, Token);
+
+        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
+        Assert.DoesNotContain(runner.Requests[1].Arguments, argument => argument.StartsWith("filter.", StringComparison.Ordinal));
+    }
+
     private static async Task AssertRefusedAsync(RecordingProcessRunner runner)
     {
-        var result = await Client(runner).DiffAsync(Token);
+        var result = await Client(runner).DiffAsync(1 << 24, Token);
 
         Assert.False(result.IsSuccess);
         Assert.Equal(ErrorCode.GitFailed, result.Error.Code);

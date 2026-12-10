@@ -31,7 +31,7 @@ public sealed class HostileAttributesFileTests : IAsyncLifetime
         // The fixture is live: plain git now treats the file as binary.
         Assert.Contains("Binary files", await repository.GitAsync("diff", "HEAD"), StringComparison.Ordinal);
 
-        var diff = await repository.Client().DiffAsync(Token);
+        var diff = await repository.Client().DiffAsync(1 << 24, Token);
 
         Assert.True(diff.IsSuccess, diff.IsSuccess ? null : diff.Error.Message);
         var hunk = Assert.Single(diff.Value);

@@ -26,6 +26,13 @@ internal static class ConfigYamlFile
                 return Result<string>.Failure(Invalid(label, "this is a folder, not a regular file."));
             }
 
+            // A FIFO or device reports a length of 0, and opening one for reading can wait for a writer (owner decision Q7,
+            // 2026-12-08): a file that reports no content is not opened; its text is empty.
+            if (new FileInfo(path) is { Exists: true, Length: 0 })
+            {
+                return Result<string>.Success(string.Empty);
+            }
+
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             return ReadBounded(stream, label);
         }

@@ -42,39 +42,81 @@ public sealed class GitClient : IGitClient
 
         string[] range = [$"--max-count={maxCount}", "--end-of-options", revision, "--"];
         var metadata = await git.RunAsync(
-            GitCommandLine.History(safety.Value, "log", ["-z", "--name-only", LogFormat, .. range]),
+            GitCommandLine.History(safety.Value, "log", ["-z", "--name-only", LogFormat, .. range], GitOutputLimits.LogMetadata),
             cancellationToken).ConfigureAwait(false);
         if (!metadata.IsSuccess)
         {
             return Result<IReadOnlyList<Commit>>.Failure(metadata.Error);
         }
 
+        var ids = await PatchIdsAsync(safety.Value, range, cancellationToken).ConfigureAwait(false);
+        if (ids.IsSuccess)
+        {
+            return GitLogParser.Parse(metadata.Value.StandardOutput, ids.Value);
+        }
+
+        if (ids.Error.Code != ErrorCode.ProcessOutputTooLarge)
+        {
+            return Result<IReadOnlyList<Commit>>.Failure(ids.Error);
+        }
+
+        // SPEC.md §7.1 (owner decision 2026-12-08): the patches of the batch are over the log -p limit, so each commit
+        // is asked for on its own; one still over it gets no patch id and is de-duplicated by its sha only.
+        var listed = GitLogParser.Parse(metadata.Value.StandardOutput, new Dictionary<string, string>());
+        return listed.IsSuccess
+            ? await OneByOneAsync(safety.Value, listed.Value, cancellationToken).ConfigureAwait(false)
+            : listed;
+    }
+
+    // The patch id of each commit in `range` that has a diff of its own, from one log -p and one patch-id call.
+    private async Task<Result<IReadOnlyDictionary<string, string>>> PatchIdsAsync(
+        GitSafety safety, string[] range, CancellationToken cancellationToken)
+    {
         // git patch-id reads "commit <sha>" headers followed by each commit's patch; the medium format has them.
         // Three lines of context, whatever diff.context says, and git's raw bytes: patch ids must be git's own.
         var patches = await git.RunAsync(
-            GitCommandLine.History(safety.Value, "log", ["-p", "-U3", "--format=medium", "--no-decorate", .. range]),
+            GitCommandLine.History(safety, "log", ["-p", "-U3", "--format=medium", "--no-decorate", .. range], GitOutputLimits.Patches),
             cancellationToken).ConfigureAwait(false);
         if (!patches.IsSuccess)
         {
-            return Result<IReadOnlyList<Commit>>.Failure(patches.Error);
+            return Result<IReadOnlyDictionary<string, string>>.Failure(patches.Error);
         }
 
         var patchIds = await git.RunAsync(
-            GitCommandLine.Plain(safety.Value, "patch-id", ["--stable"], patches.Value.StandardOutputBytes),
+            GitCommandLine.Plain(safety, "patch-id", ["--stable"], GitOutputLimits.PatchIds, patches.Value.StandardOutputBytes),
             cancellationToken).ConfigureAwait(false);
-        if (!patchIds.IsSuccess)
+        return patchIds.IsSuccess
+            ? PatchIdParser.Parse(patchIds.Value.StandardOutput)
+            : Result<IReadOnlyDictionary<string, string>>.Failure(patchIds.Error);
+    }
+
+    private async Task<Result<IReadOnlyList<Commit>>> OneByOneAsync(
+        GitSafety safety, IReadOnlyList<Commit> listed, CancellationToken cancellationToken)
+    {
+        var commits = new List<Commit>(listed.Count);
+        foreach (var commit in listed)
         {
-            return Result<IReadOnlyList<Commit>>.Failure(patchIds.Error);
+            var ids = await PatchIdsAsync(safety, ["--max-count=1", "--end-of-options", commit.Sha, "--"], cancellationToken)
+                .ConfigureAwait(false);
+            if (ids.IsSuccess)
+            {
+                commits.Add(commit with { PatchId = ids.Value.GetValueOrDefault(commit.Sha) });
+            }
+            else if (ids.Error.Code == ErrorCode.ProcessOutputTooLarge)
+            {
+                commits.Add(commit with { PatchTooLarge = true });
+            }
+            else
+            {
+                return Result<IReadOnlyList<Commit>>.Failure(ids.Error);
+            }
         }
 
-        var ids = PatchIdParser.Parse(patchIds.Value.StandardOutput);
-        return ids.IsSuccess
-            ? GitLogParser.Parse(metadata.Value.StandardOutput, ids.Value)
-            : Result<IReadOnlyList<Commit>>.Failure(ids.Error);
+        return Result<IReadOnlyList<Commit>>.Success(commits);
     }
 
     /// <inheritdoc />
-    public async Task<Result<string>> ShowFileAsync(string revision, string path, CancellationToken cancellationToken)
+    public async Task<Result<string>> ShowFileAsync(string revision, string path, int maxOutputBytes, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(revision);
         ArgumentException.ThrowIfNullOrEmpty(path);
@@ -85,19 +127,19 @@ public sealed class GitClient : IGitClient
         }
 
         var show = await git.RunAsync(
-            GitCommandLine.History(safety.Value, "show", ["--end-of-options", $"{revision}:{path}", "--"]),
+            GitCommandLine.History(safety.Value, "show", ["--end-of-options", $"{revision}:{path}", "--"], maxOutputBytes),
             cancellationToken).ConfigureAwait(false);
         return show.IsSuccess ? Result<string>.Success(show.Value.StandardOutput) : Result<string>.Failure(show.Error);
     }
 
     /// <inheritdoc />
-    public Task<Result<IReadOnlyList<DiffHunk>>> DiffAsync(CancellationToken cancellationToken) =>
-        DiffHunksAsync(["HEAD", "--"], cancellationToken);
+    public Task<Result<IReadOnlyList<DiffHunk>>> DiffAsync(int maxOutputBytes, CancellationToken cancellationToken) =>
+        DiffHunksAsync(["HEAD", "--"], maxOutputBytes, cancellationToken);
 
     // Without HEAD, --cached compares the index with HEAD, or with nothing before the first commit.
     /// <inheritdoc />
-    public Task<Result<IReadOnlyList<DiffHunk>>> StagedDiffAsync(CancellationToken cancellationToken) =>
-        DiffHunksAsync(["--cached", "--"], cancellationToken);
+    public Task<Result<IReadOnlyList<DiffHunk>>> StagedDiffAsync(int maxOutputBytes, CancellationToken cancellationToken) =>
+        DiffHunksAsync(["--cached", "--"], maxOutputBytes, cancellationToken);
 
     /// <inheritdoc />
     public async Task<Result<GitHooksLocation>> HooksLocationAsync(CancellationToken cancellationToken)
@@ -109,7 +151,7 @@ public sealed class GitClient : IGitClient
         }
 
         // Exit 1: the key is not set, so git uses the hooks folder of the git directory.
-        var configQuery = GitCommandLine.Plain(safety.Value, "config", ["--get", "core.hooksPath"]);
+        var configQuery = GitCommandLine.Plain(safety.Value, "config", ["--get", "core.hooksPath"], GitOutputLimits.Small);
         var configured = await git.RunAnyExitAsync(configQuery, cancellationToken).ConfigureAwait(false);
         if (!configured.IsSuccess)
         {
@@ -124,7 +166,7 @@ public sealed class GitClient : IGitClient
         // --git-path resolves core.hooksPath (also one set outside the repository) and linked worktrees the way git does;
         // --git-common-dir is the git directory whose own hooks folder git uses when core.hooksPath is not set.
         var directory = await git.RunAsync(
-            GitCommandLine.Plain(safety.Value, "rev-parse", ["--git-path", "hooks", "--git-common-dir"]), cancellationToken).ConfigureAwait(false);
+            GitCommandLine.Plain(safety.Value, "rev-parse", ["--git-path", "hooks", "--git-common-dir"], GitOutputLimits.Small), cancellationToken).ConfigureAwait(false);
         if (!directory.IsSuccess)
         {
             return Result<GitHooksLocation>.Failure(directory.Error);
@@ -155,7 +197,7 @@ public sealed class GitClient : IGitClient
         }
 
         // --quiet: a HEAD that names no commit exits 1 with no message; any other exit code is a failure.
-        var query = GitCommandLine.Plain(safety.Value, "rev-parse", ["--verify", "--quiet", "--end-of-options", "HEAD^{commit}"]);
+        var query = GitCommandLine.Plain(safety.Value, "rev-parse", ["--verify", "--quiet", "--end-of-options", "HEAD^{commit}"], GitOutputLimits.Small);
         var run = await git.RunAnyExitAsync(query, cancellationToken).ConfigureAwait(false);
         if (!run.IsSuccess)
         {
@@ -201,7 +243,7 @@ public sealed class GitClient : IGitClient
         return line.AsSpan().IndexOfAny('\n', '\0') >= 0 || line.Contains('\r', StringComparison.Ordinal) ? null : line;
     }
 
-    private async Task<Result<IReadOnlyList<DiffHunk>>> DiffHunksAsync(string[] what, CancellationToken cancellationToken)
+    private async Task<Result<IReadOnlyList<DiffHunk>>> DiffHunksAsync(string[] what, int maxOutputBytes, CancellationToken cancellationToken)
     {
         var safety = await git.SafetyAsync(cancellationToken).ConfigureAwait(false);
         if (!safety.IsSuccess)
@@ -210,7 +252,7 @@ public sealed class GitClient : IGitClient
         }
 
         var diff = await git.RunAsync(
-            GitCommandLine.Diff(safety.Value, ["--unified=0", .. what]), cancellationToken).ConfigureAwait(false);
+            GitCommandLine.Diff(safety.Value, ["--unified=0", .. what], maxOutputBytes), cancellationToken).ConfigureAwait(false);
         return diff.IsSuccess
             ? Result<IReadOnlyList<DiffHunk>>.Success(UnifiedDiffParser.Parse(diff.Value.StandardOutput))
             : Result<IReadOnlyList<DiffHunk>>.Failure(diff.Error);

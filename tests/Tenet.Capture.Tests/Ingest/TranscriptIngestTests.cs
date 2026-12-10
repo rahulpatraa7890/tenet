@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Tenet.Capture.ClaudeCode;
 using Tenet.Capture.Ingest;
 using Tenet.Core.Domain;
 using Tenet.Core.Results;
@@ -374,6 +375,71 @@ public sealed class TranscriptIngestTests : IAsyncLifetime
         Assert.Equal(JsonValueKind.Null, payloads[3].GetProperty("replaced").ValueKind);
         Assert.Equal((Model, "Bash"), (payloads[4].GetProperty("model").GetString(), payloads[4].GetProperty("tool").GetString()));
         Assert.Equal("npm test", JsonDocument.Parse(payloads[4].GetProperty("input").GetString()!).RootElement.GetProperty("command").GetString());
+    }
+
+    // SPEC.md §7.1 step 4 (owner decision 2026-12-08): one call reads at most the per-call limit, stores it, moves the
+    // offset only past what it read and says more may be there; the next call goes on from that offset.
+    [Fact]
+    public async Task FR01_ALargeTranscript_IsIngestedInBatches_EachGoingOnWhereTheLastStopped()
+    {
+        var first = User("one", 1);
+        var second = User("two", 2);
+        var third = User("3", 3);
+        await workspace.WriteTranscriptAsync(Bytes(first, second, third));
+        var parser = new ClaudeCodeTranscriptParser(ClaudeCodeTranscriptParser.MaxLineBytes, Encoding.UTF8.GetByteCount(first) + 1);
+
+        var batch1 = await workspace.CreateIngest(parser: parser).IngestAsync(workspace.RepoRoot, IngestWorkspace.SessionId, Token);
+        var offset1 = await workspace.ReadOffsetAsync();
+        var batch2 = await workspace.CreateIngest(parser: parser).IngestAsync(workspace.RepoRoot, IngestWorkspace.SessionId, Token);
+
+        Assert.Equal((IngestOutcome.Stored, true), (batch1.Value.Outcome, batch1.Value.More));
+        Assert.Equal(Encoding.UTF8.GetByteCount(first + second), offset1);
+        Assert.Equal((IngestOutcome.Stored, false), (batch2.Value.Outcome, batch2.Value.More));
+        Assert.Equal(Bytes(first, second, third).Length, await workspace.ReadOffsetAsync());
+        Assert.Equal(3, (await workspace.EventsAsync()).Count);
+    }
+
+    // SPEC.md §7.1 step 3, owner decision Q7 (2026-12-08): a FIFO in place of the transcript is never opened, because
+    // opening one for reading waits for a writer. It reports a length of 0, so there is nothing to read.
+    [Fact]
+    public async Task FR01_ATranscriptThatIsAFifo_IsNeverOpened_AndNothingIsStored()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows has no FIFO in the file system; this runs on Linux and macOS.");
+        Assert.Equal(0, await Fifo.CreateAsync(workspace.TranscriptPath));
+
+        var ingest = workspace.IngestAsync();
+        var finished = await Task.WhenAny(ingest, Task.Delay(TimeSpan.FromSeconds(10), Token));
+
+        Assert.Same(ingest, finished);
+        Assert.Equal(IngestOutcome.NothingNew, (await ingest).Value);
+        Assert.Empty(await workspace.EventsAsync());
+    }
+
+    // SPEC.md §7.1 step 3: a transcript path that names a folder is a missing transcript.
+    [Fact]
+    public async Task FR01_ATranscriptPathThatIsAFolder_IsMissing()
+    {
+        Directory.CreateDirectory(workspace.TranscriptPath);
+
+        Assert.Equal(IngestOutcome.TranscriptMissing, (await workspace.IngestAsync()).Value);
+    }
+
+    // SPEC.md §7.1 step 4 (review of T1.19): a transcript cut to nothing after lines were read was replaced; the offset goes
+    // back to 0 without opening the file, so lines written into it later are read from the start, not from the old offset (an
+    // empty file is never opened: a FIFO or device also reports a length of 0).
+    [Fact]
+    public async Task FR01_ATranscriptTruncatedToNothing_IsReplaced_AndTheOffsetGoesBackToZero()
+    {
+        var first = User("Never use var.");
+        await workspace.WriteTranscriptAsync(Bytes(first, User("Or let.", 1)));
+        Assert.Equal(IngestOutcome.Stored, (await workspace.IngestAsync()).Value);
+        await workspace.WriteTranscriptAsync([]);
+
+        var emptied = await workspace.IngestAsync();
+
+        Assert.Equal(IngestOutcome.Stored, emptied.Value);
+        Assert.Equal(0, await workspace.ReadOffsetAsync());
+        Assert.Contains(workspace.Log.Warnings, warning => warning.Contains(IngestWorkspace.SessionId, StringComparison.Ordinal));
     }
 
     [Fact]

@@ -75,7 +75,7 @@ internal sealed class TempGitRepository : IDisposable
     public async Task<ProcessOutput> TryGitAsync(byte[]? input, params string[] arguments)
     {
         var result = await runner.RunAsync(
-            new ProcessRequest("git", ["-C", Root, .. arguments], input), TestContext.Current.CancellationToken);
+            new ProcessRequest("git", ["-C", Root, .. arguments], int.MaxValue, input), TestContext.Current.CancellationToken);
         Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
         return result.Value;
     }

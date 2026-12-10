@@ -20,10 +20,11 @@ public sealed class CommitRecorderTests
 
     private readonly FakeGitClient git = new();
     private readonly FakeCommitStore store = new();
+    private readonly RecordingLogger<CommitRecorder> logger = new();
     private readonly CommitRecorder recorder;
 
     public CommitRecorderTests() =>
-        recorder = new CommitRecorder(git, Redactor.Create([]).Value, store, new RecordingLogger<CommitRecorder>());
+        recorder = new CommitRecorder(git, Redactor.Create([]).Value, store, logger);
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -71,6 +72,20 @@ public sealed class CommitRecorderTests
 
         Assert.True(recorded.Value);
         Assert.Null(Assert.Single(store.Added).PatchId);
+    }
+
+    // SPEC.md §7.1 (owner decision 2026-12-08): a commit whose patch is over git's output limit is stored without a
+    // patch id, de-duplicated by its sha only, and the log says so.
+    [Fact]
+    public async Task RecordHead_ACommitWhosePatchIsTooLarge_IsStoredWithoutAPatchIdAndLogged()
+    {
+        git.Log = Success(new Commit(Sha, null, At, "Dev", "Vendor a large file", ["vendor/big.bin"]) { PatchTooLarge = true });
+
+        var recorded = await recorder.RecordHeadAsync(Token);
+
+        Assert.True(recorded.Value);
+        Assert.Null(Assert.Single(store.Added).PatchId);
+        Assert.Contains(logger.Warnings, warning => warning.Contains(Sha, StringComparison.Ordinal) && warning.Contains("patch", StringComparison.Ordinal));
     }
 
     // SPEC.md §7.1: a patch id (or sha) already present is not recorded again; the store reports that as false.
@@ -152,13 +167,13 @@ public sealed class CommitRecorderTests
             return Task.FromResult(Log);
         }
 
-        public Task<Result<string>> ShowFileAsync(string revision, string path, CancellationToken cancellationToken) =>
+        public Task<Result<string>> ShowFileAsync(string revision, string path, int maxOutputBytes, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Commit capture does not read files.");
 
-        public Task<Result<IReadOnlyList<DiffHunk>>> DiffAsync(CancellationToken cancellationToken) =>
+        public Task<Result<IReadOnlyList<DiffHunk>>> DiffAsync(int maxOutputBytes, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Commit capture does not diff.");
 
-        public Task<Result<IReadOnlyList<DiffHunk>>> StagedDiffAsync(CancellationToken cancellationToken) =>
+        public Task<Result<IReadOnlyList<DiffHunk>>> StagedDiffAsync(int maxOutputBytes, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Commit capture does not diff.");
 
         public Task<Result<GitHooksLocation>> HooksLocationAsync(CancellationToken cancellationToken) =>

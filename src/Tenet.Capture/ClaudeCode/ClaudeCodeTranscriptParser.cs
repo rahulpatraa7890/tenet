@@ -11,18 +11,31 @@ namespace Tenet.Capture.ClaudeCode;
 /// </summary>
 public sealed class ClaudeCodeTranscriptParser : ITranscriptParser
 {
-    /// <summary>The longest line read (64 MiB); a longer line is skipped with a warning.</summary>
+    /// <summary>The longest line read (64 MiB); a longer line is skipped with a warning (SPEC.md §7.1 step 4).</summary>
     public const int MaxLineBytes = 64 * 1024 * 1024;
 
-    private readonly int maxLineBytes;
+    /// <summary>
+    /// The most one call reads (64 MiB, SPEC.md §7.1 step 4): it stops after the complete line that reaches it, and the
+    /// next call goes on from there.
+    /// </summary>
+    public const long MaxBytesPerCall = 64 * 1024 * 1024;
 
-    /// <summary>Creates a parser that reads lines of up to <see cref="MaxLineBytes"/>.</summary>
+    private readonly int maxLineBytes;
+    private readonly long maxBytesPerCall;
+
+    /// <summary>Creates a parser with the limits of SPEC.md §7.1 step 4.</summary>
     public ClaudeCodeTranscriptParser()
-        : this(MaxLineBytes)
+        : this(MaxLineBytes, MaxBytesPerCall)
     {
     }
 
-    internal ClaudeCodeTranscriptParser(int maxLineBytes) => this.maxLineBytes = maxLineBytes;
+    internal ClaudeCodeTranscriptParser(int maxLineBytes, long maxBytesPerCall = MaxBytesPerCall)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxLineBytes);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBytesPerCall);
+        this.maxLineBytes = maxLineBytes;
+        this.maxBytesPerCall = maxBytesPerCall;
+    }
 
     /// <inheritdoc />
     public AiTool Tool => AiTool.ClaudeCode;
@@ -41,24 +54,25 @@ public sealed class ClaudeCodeTranscriptParser : ITranscriptParser
             if (line.IsTooLong)
             {
                 warnings.Add(new TranscriptWarning(line.Offset, TranscriptWarningReason.MalformedLine));
-                continue;
+            }
+            else if (!IsBlank(line.Bytes.Span))
+            {
+                var mapped = ClaudeCodeLineMapper.Map(line.Bytes);
+                if (mapped.Events.Count > 0)
+                {
+                    lines.Add(new TranscriptLineEvents(line.Offset, mapped.Events));
+                }
+
+                newestMainThreadModel = mapped.MainThreadModel ?? newestMainThreadModel;
+                if (mapped.SkipReason is { } reason)
+                {
+                    warnings.Add(new TranscriptWarning(line.Offset, reason));
+                }
             }
 
-            if (IsBlank(line.Bytes.Span))
+            if (nextOffset - offset >= maxBytesPerCall)
             {
-                continue;
-            }
-
-            var mapped = ClaudeCodeLineMapper.Map(line.Bytes);
-            if (mapped.Events.Count > 0)
-            {
-                lines.Add(new TranscriptLineEvents(line.Offset, mapped.Events));
-            }
-
-            newestMainThreadModel = mapped.MainThreadModel ?? newestMainThreadModel;
-            if (mapped.SkipReason is { } reason)
-            {
-                warnings.Add(new TranscriptWarning(line.Offset, reason));
+                return new TranscriptParseResult(lines, warnings, nextOffset, newestMainThreadModel) { ReachedLimit = true };
             }
         }
 

@@ -23,6 +23,30 @@ public sealed class ConfigYamlFileTests
         Assert.Equal(ConfigLimits.MaxFileBytes + 1, stream.BytesRead);
     }
 
+    // Owner decision Q7 (2026-12-08): a FIFO in place of a config is never opened (opening one for reading waits for a
+    // writer); it reports a length of 0 and reads as empty text, which is no valid config.
+    [Fact]
+    public async Task FR19_AConfigThatIsAFifo_IsNotOpened()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows has no FIFO in the file system; this runs on Linux and macOS.");
+        var folder = Directory.CreateTempSubdirectory("tenet-fifo-");
+        try
+        {
+            var path = Path.Combine(folder.FullName, "config.yml");
+            Assert.Equal(0, await Fifo.CreateAsync(path));
+
+            var read = Task.Run(() => ConfigYamlFile.ReadText(path, Label), TestContext.Current.CancellationToken);
+            var finished = await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+
+            Assert.Same(read, finished);
+            Assert.Equal(string.Empty, (await read).Value);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
     // A pipe, a terminal or /dev/stdin cannot seek; reading it could block a hook, so it is refused unread.
     [Fact]
     public void FR19_StreamThatCannotSeek_IsRefusedWithoutReading()

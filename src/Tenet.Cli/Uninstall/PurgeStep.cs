@@ -1,3 +1,4 @@
+using System.IO.Enumeration;
 using Tenet.Cli.Init;
 using Tenet.Core.Init;
 using Tenet.Core.Repository;
@@ -18,6 +19,10 @@ internal sealed class PurgeStep(GuardedDeletions deletions, CommittedFileGuard c
 {
     private const string DatabasePattern = "tenet.db*";
     private const string LogPattern = "tenet-*.log";
+
+    // SPEC.md §7.15 (owner decision 2026-12-08, R-SEC-16): at most this many entries are read from each folder, as for
+    // the logs folder in §5.9; a folder with more is not purged at all.
+    private const int MaxEntries = 32;
 
     // Always asked about, even with no log file in it: a submodule or nested repository there purges nothing (owner
     // decision 2026-12-08), and the folder is then kept as it is.
@@ -79,7 +84,8 @@ internal sealed class PurgeStep(GuardedDeletions deletions, CommittedFileGuard c
     }
 
     // The plain files in `folder` whose names match `pattern`, repository-relative with '/', in ordinal order (R-CODE-12);
-    // a folder or a link with such a name is reported and kept.
+    // a folder or a link with such a name is reported and kept. At most MaxEntries + 1 entries of any name are read; a
+    // folder with more gives no candidate and is reported.
     private static List<string> Candidates(string repositoryRoot, string folder, string pattern, List<InitMessage> messages)
     {
         if (!Directory.Exists(folder))
@@ -87,8 +93,19 @@ internal sealed class PurgeStep(GuardedDeletions deletions, CommittedFileGuard c
             return [];
         }
 
+        var listed = new DirectoryInfo(folder).EnumerateFileSystemInfos().Take(MaxEntries + 1).ToList();
+        if (listed.Count > MaxEntries)
+        {
+            var name = Path.GetRelativePath(repositoryRoot, folder).Replace('\\', '/');
+            messages.Add(new InitMessage(
+                InitOutcome.Refused,
+                FormattableString.Invariant($"{name} holds more than {MaxEntries} entries, more than Tenet ever writes there, so --purge deleted nothing in it.")));
+            return [];
+        }
+
         var files = new List<string>();
-        foreach (var entry in new DirectoryInfo(folder).EnumerateFileSystemInfos(pattern)
+        foreach (var entry in listed
+                     .Where(entry => FileSystemName.MatchesSimpleExpression(pattern, entry.Name, ignoreCase: OperatingSystem.IsWindows()))
                      .OrderBy(entry => entry.Name, StringComparer.Ordinal))
         {
             var relative = Path.GetRelativePath(repositoryRoot, entry.FullName).Replace('\\', '/');

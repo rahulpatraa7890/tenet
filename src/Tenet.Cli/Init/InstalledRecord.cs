@@ -19,7 +19,8 @@ internal sealed class InstalledRecord(GuardedFiles files)
     public const string Label = ".tenet/installed.yml";
 
     private const int SupportedVersion = 1;
-    private const int MaxLength = 64 * 1024;
+    // SPEC.md §7.11 (owner decision 2026-12-08): 64 KiB in bytes, enforced while reading (R-SEC-16).
+    private const int MaxBytes = 64 * 1024;
 
     /// <summary>
     /// The items the record in <paramref name="repositoryRoot"/> lists: none when there is no record; a failure when it is
@@ -27,7 +28,7 @@ internal sealed class InstalledRecord(GuardedFiles files)
     /// </summary>
     public Result<IReadOnlySet<InstalledItem>> Read(string repositoryRoot)
     {
-        var read = files.ReadText(repositoryRoot, Path.Combine(repositoryRoot, ".tenet", "installed.yml"));
+        var read = files.ReadText(repositoryRoot, Path.Combine(repositoryRoot, ".tenet", "installed.yml"), MaxBytes);
         if (!read.IsSuccess)
         {
             return Result<IReadOnlySet<InstalledItem>>.Failure(read.Error);
@@ -59,7 +60,7 @@ internal sealed class InstalledRecord(GuardedFiles files)
     private InitMessage Change(string repositoryRoot, IReadOnlyCollection<InstalledItem> items, bool value, string changed)
     {
         var path = Path.Combine(repositoryRoot, ".tenet", "installed.yml");
-        var read = files.ReadText(repositoryRoot, path);
+        var read = files.ReadText(repositoryRoot, path, MaxBytes);
         if (!read.IsSuccess)
         {
             return new InitMessage(InitOutcome.Refused, read.Error.Message);
@@ -99,7 +100,7 @@ internal sealed class InstalledRecord(GuardedFiles files)
     // Null when the text is not a version-1 record of known yes/no flags.
     private static InstalledDocument? Parse(string text)
     {
-        if (text.Length > MaxLength || YamlOutline.Parse(text, Label) is not { IsSuccess: true, Value: YamlOutlineMapping })
+        if (YamlOutline.Parse(text, Label) is not { IsSuccess: true, Value: YamlOutlineMapping })
         {
             return null;
         }

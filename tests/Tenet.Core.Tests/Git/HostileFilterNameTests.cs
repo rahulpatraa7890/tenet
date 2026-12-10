@@ -46,7 +46,7 @@ public sealed class HostileFilterNameTests : IAsyncLifetime
     {
         await ConfigureNotUtf8FilterAsync();
 
-        var result = await repository.Client().DiffAsync(Token);
+        var result = await repository.Client().DiffAsync(1 << 24, Token);
 
         Assert.False(result.IsSuccess);
         Assert.Equal(ErrorCode.GitFailed, result.Error.Code);
@@ -69,7 +69,7 @@ public sealed class HostileFilterNameTests : IAsyncLifetime
     {
         await ConfigureEmptyNameFilterAsync();
 
-        var result = await repository.Client().DiffAsync(Token);
+        var result = await repository.Client().DiffAsync(1 << 24, Token);
 
         Assert.False(result.IsSuccess);
         Assert.Equal(ErrorCode.GitFailed, result.Error.Code);
@@ -92,7 +92,7 @@ public sealed class HostileFilterNameTests : IAsyncLifetime
     {
         await ConfigureRequiredFilterAsync();
 
-        var result = await repository.Client().DiffAsync(Token);
+        var result = await repository.Client().DiffAsync(1 << 24, Token);
 
         Assert.False(result.IsSuccess);
         Assert.Equal(ErrorCode.GitFailed, result.Error.Code);

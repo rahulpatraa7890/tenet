@@ -8,7 +8,8 @@ namespace Tenet.Core.Git;
 /// <c>&lt;key&gt;\0</c> for a key with no value; the whole config) into
 /// the filter drivers to blank and the empty tree of the repository's object format (SPEC.md §7.13). A driver can be
 /// blanked only if its name goes back to git in argv unchanged, so a name outside <c>[A-Za-z0-9._-]</c>, longer than
-/// 128 characters, or more than 64 drivers in all, refuses the call (fail closed).
+/// 128 characters, or more than 64 drivers in all, refuses the call (fail closed), as does a listing whose last entry
+/// does not end in <c>\0</c>.
 /// </summary>
 internal static class GitSafetyParser
 {
@@ -25,6 +26,12 @@ internal static class GitSafetyParser
 
     public static Result<GitSafety> Parse(ReadOnlySpan<byte> output, string repositoryRoot)
     {
+        // Every entry git lists ends in \0: a listing that does not was cut off, and a driver could be missing from it.
+        if (!output.IsEmpty && output[^1] != 0)
+        {
+            return Failure("git's config listing was cut off, so Tenet cannot tell which git filter drivers to turn off.");
+        }
+
         var drivers = new SortedSet<string>(StringComparer.Ordinal);
         var emptyTree = Sha1EmptyTree;
         foreach (var range in output.Split((byte)0))

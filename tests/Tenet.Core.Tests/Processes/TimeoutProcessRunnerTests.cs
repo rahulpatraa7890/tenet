@@ -5,7 +5,7 @@ namespace Tenet.Core.Tests.Processes;
 
 public sealed class TimeoutProcessRunnerTests
 {
-    private static readonly ProcessRequest Request = new("git", ["--version"]);
+    private static readonly ProcessRequest Request = new("git", ["--version"], 1024);
     private static readonly TimeSpan ShortTimeout = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan LongTimeout = TimeSpan.FromMinutes(5);
 

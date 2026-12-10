@@ -9,6 +9,7 @@ namespace Tenet.Cli.Init;
 internal sealed class RepoConfigFile(GuardedFiles files)
 {
     private const string Label = ".tenet/config.yml";
+    private const int MaxBytes = 64 * 1024;
 
     private const string Template =
         """
@@ -44,7 +45,8 @@ internal sealed class RepoConfigFile(GuardedFiles files)
     public InitMessage Ensure(string repositoryRoot)
     {
         var path = Path.Combine(repositoryRoot, ".tenet", "config.yml");
-        var read = files.ReadText(repositoryRoot, path);
+        // The 64 KiB of SPEC.md §5.2, enforced while reading (§7.11, R-SEC-16): no config needs more.
+        var read = files.ReadText(repositoryRoot, path, MaxBytes);
         if (!read.IsSuccess)
         {
             return new InitMessage(InitOutcome.Refused, read.Error.Message);

@@ -19,8 +19,24 @@ internal sealed class GuardedFiles
         UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
         | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
 
-    /// <summary>The text of <paramref name="path"/>, or null when it does not exist.</summary>
-    public Result<string?> ReadText(string baseFolder, string path)
+    // Runs before each step of a write; tests make one fail (R-SEC-17). Does nothing in Tenet itself.
+    private readonly Action<WriteStep> beforeStep;
+
+    /// <summary>Reads and writes files as described above.</summary>
+    public GuardedFiles()
+        : this(_ => { })
+    {
+    }
+
+    internal GuardedFiles(Action<WriteStep> beforeStep) => this.beforeStep = beforeStep;
+
+    /// <summary>
+    /// The text of <paramref name="path"/>, or null when it does not exist. At most <paramref name="maxBytes"/> are read
+    /// (SPEC.md §7.11, R-SEC-16), enforced while reading; a larger file is not editable. A file that reports a length of 0
+    /// is not opened and reads as empty: a FIFO or device reports 0, and opening one could wait for a writer (owner
+    /// decision Q7, 2026-12-08).
+    /// </summary>
+    public Result<string?> ReadText(string baseFolder, string path, int maxBytes = MaxFileBytes)
     {
         if (Refuse(baseFolder, path) is { } refused)
         {
@@ -34,13 +50,19 @@ internal sealed class GuardedFiles
                 return Result<string?>.Failure(NotEditable(path, "it is a folder"));
             }
 
-            if (!File.Exists(path))
+            var file = new FileInfo(path);
+            if (!file.Exists)
             {
                 return Result<string?>.Success(null);
             }
 
+            if (file.Length == 0)
+            {
+                return Result<string?>.Success(string.Empty);
+            }
+
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            var buffer = new byte[MaxFileBytes + 1];
+            var buffer = new byte[maxBytes + 1];
             var total = 0;
             int read;
             while (total < buffer.Length && (read = stream.Read(buffer, total, buffer.Length - total)) > 0)
@@ -48,8 +70,8 @@ internal sealed class GuardedFiles
                 total += read;
             }
 
-            return total > MaxFileBytes
-                ? Result<string?>.Failure(NotEditable(path, $"it is larger than {MaxFileBytes} bytes"))
+            return total > maxBytes
+                ? Result<string?>.Failure(NotEditable(path, FormattableString.Invariant($"it is larger than {maxBytes} bytes")))
                 : Result<string?>.Success(StrictUtf8.GetString(buffer, 0, total));
         }
         catch (System.Text.DecoderFallbackException)
@@ -61,7 +83,6 @@ internal sealed class GuardedFiles
             return Result<string?>.Failure(new Error(ErrorCode.FileWriteFailed, $"{path} cannot be read: {exception.Message}"));
         }
     }
-
 
     /// <summary>
     /// Writes <paramref name="text"/> to <paramref name="path"/>, creating its folders. The text goes into a new temporary
@@ -77,6 +98,17 @@ internal sealed class GuardedFiles
             return Result.Failure(refused);
         }
 
+        // Encoded first: text that is not valid UTF-16 (a lone surrogate) is refused before any file is made.
+        byte[] bytes;
+        try
+        {
+            bytes = StrictUtf8.GetBytes(text);
+        }
+        catch (System.Text.EncoderFallbackException)
+        {
+            return Result.Failure(NotEditable(path, "the new text cannot be written as UTF-8"));
+        }
+
         var fullPath = Path.GetFullPath(path);
         var folder = Path.GetDirectoryName(fullPath)!;
         var temporary = Path.Combine(folder, $".{Path.GetFileName(fullPath)}.tenet-{Guid.NewGuid():N}.tmp");
@@ -85,8 +117,9 @@ internal sealed class GuardedFiles
             CreateFolders(baseFolder, folder);
             var exists = File.Exists(fullPath);
 
-            // Checked once more right before the replace: a link created since the first check is refused. The rename
-            // replaces a link itself rather than following it, and a new file is never moved over anything.
+            // Checked once more after the folders are made and before the temporary file is written: a link created since the
+            // first check is refused. A link made after this check is not followed either: the move replaces a link itself
+            // rather than writing through it, and a new file is never moved over anything (overwrite is false).
             if (Refuse(baseFolder, fullPath) is { } link)
             {
                 return Result.Failure(link);
@@ -97,17 +130,29 @@ internal sealed class GuardedFiles
                 : executable ? ExecutableMode
                 : null;
             var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
+            // Created with its final mode, so a copy of a private file is never readable by others; the umask may take
+            // bits away, so the mode is set again before the move.
+            if (mode is { } createMode && !OperatingSystem.IsWindows())
+            {
+                options.UnixCreateMode = createMode;
+            }
+
+            beforeStep(WriteStep.CreateTemporary);
             using (var stream = new FileStream(temporary, options))
             {
-                stream.Write(StrictUtf8.GetBytes(text));
+                beforeStep(WriteStep.Write);
+                stream.Write(bytes);
+                beforeStep(WriteStep.Flush);
                 stream.Flush(flushToDisk: true);
             }
 
+            beforeStep(WriteStep.SetMode);
             if (mode is { } unixMode && !OperatingSystem.IsWindows())
             {
                 File.SetUnixFileMode(temporary, unixMode);
             }
 
+            beforeStep(WriteStep.Move);
             File.Move(temporary, fullPath, overwrite: exists);
             return Result.Success();
         }
