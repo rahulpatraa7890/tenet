@@ -6,6 +6,12 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-10 (T2.5 security review, branch `task/T2.5`): P2-27
+
+| # | Decision | Recorded in |
+|---|---|---|
+| P2-27 | T2.5 security review (owner, 2026-12-10). (a) RULES R-SOLID-D: abstractions whose signatures use `IChatClient` (for example a factory that returns one) live in `Tenet.Agent`, like `IChatClient` itself; the owner approved the exact text. `IOpenAiChatClientFactory` stays in `Tenet.Agent`; `IAnthropicTransport` and `IRetryDelay` move to `Tenet.Core`. (b) `openai-compatible` requires `api_key_env`; there is no fallback to `OPENAI_API_KEY`, and a user config without it is a config error (config loader and `ChatClientFactory`). SPEC lists the default endpoint of each provider as built. (c) The lower-case `https_proxy`, `no_proxy` and `ssl_cert_file` are also read, after the upper-case names; only the proxy from the environment is used, never the operating system's. (d) The LLM stores keep `call_id`, `prompt_version` and `model` as format-checked plain keys, not as redacted text. (e) P2-17's tag-like detection also covers Unicode look-alikes: U+FF1C and U+FE64 count as `<`, format characters (category Cf) as spaces, and the tag name is compared after an NFKC fold and a fold of Cyrillic and Greek look-alikes. (f) Code fixes from the review: an I/O failure while reading a response is a failed call, a non-JSON 200 from the OpenAI client is an invalid output, the `SSL_CERT_FILE` trust requires the server-authentication EKU, and a cached output that no longer passes validation is removed so a new valid output replaces it | RULES R-SOLID-D; SPEC §5.1, §6, §9 |
+
 ## Decided by the owner on 2026-12-10 (CI cost, branch `fix/ci-cost`): CI-cost
 
 | # | Decision | Recorded in |
