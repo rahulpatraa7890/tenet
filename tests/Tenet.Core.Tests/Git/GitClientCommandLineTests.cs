@@ -15,7 +15,7 @@ public sealed class GitClientCommandLineTests
     private const string OneCommitLog =
         "\0" + "0123456789abcdef0123456789abcdef01234567\0" + "2026-11-25T10:00:00+00:00\0" + "Ann\0" + "msg\n\0" + "\nf.txt\0";
 
-    // git config -z --get-regexp: "<key>\n<value>\0" per entry. Two filter drivers, one with a dot in its name.
+    // git config -z --list: "<key>\n<value>\0" per entry. Two filter drivers, one with a dot in its name.
     private const string TwoFilters = "filter.evil.clean\n/x/clean.sh\0filter.a.b.process\n/x/process.sh\0";
 
     private static readonly string[] Subcommands = ["config", "log", "show", "diff", "patch-id", "rev-parse", "ls-files"];
@@ -48,9 +48,9 @@ public sealed class GitClientCommandLineTests
         });
     }
 
-    // The filter drivers are listed first, by a call that itself carries the safe options. The pattern matches the
-    // driver name with nothing at all: in a UTF-8 locale "." in git's regex does not match a byte that is not UTF-8, so
-    // a pattern such as "^filter\..*\.clean$" would not list such a driver and it would not be blanked.
+    // The filter drivers are listed first, by a call that itself carries the safe options. The whole config is listed,
+    // with no regex: in a UTF-8 locale git's regex does not match a key holding a byte that is not UTF-8 (on macOS not
+    // even a literal prefix), so such a driver would not be listed and would not be blanked (SPEC.md §7.13).
     [Fact]
     public async Task FR19_FilterDrivers_AreListedFirstWithGitConfig()
     {
@@ -61,7 +61,7 @@ public sealed class GitClientCommandLineTests
         var first = runner.Requests[0];
         Assert.Equal("config", Subcommand(first));
         Assert.Equal(
-            ["-z", "--get-regexp", @"^(filter\.|extensions\.objectformat$)"],
+            ["-z", "--list"],
             After(first, "config"));
     }
 
@@ -216,18 +216,33 @@ public sealed class GitClientCommandLineTests
         Assert.DoesNotContain("more", result.Error.Message, StringComparison.Ordinal);
     }
 
-    // git config exits with 1 when no key matches: that means "no filter drivers", not a failure.
+    // An empty listing names no filter driver: git runs with no driver blanked.
     [Fact]
-    public async Task NoFilterDrivers_ConfigExitCodeOne_IsNotAFailure()
+    public async Task NoFilterDrivers_EmptyConfigListing_IsNotAFailure()
     {
         var runner = new RecordingProcessRunner(request => Subcommand(request) == "config"
-            ? Result<ProcessOutput>.Success(new ProcessOutput(1, "", ""))
+            ? Result<ProcessOutput>.Success(new ProcessOutput(0, "", "") { StandardOutputBytes = [] })
             : Answer(string.Empty));
 
         var result = await Client(runner).DiffAsync(Token);
 
         Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
         Assert.Equal(2, runner.Requests.Count);
+    }
+
+    // git config --list has no "no match" exit code: exit 1 is a failed call like any other (fail closed, SPEC.md §7.13).
+    [Fact]
+    public async Task ConfigListingExitCodeOne_StopsTheOperation()
+    {
+        var runner = new RecordingProcessRunner(request => Subcommand(request) == "config"
+            ? Result<ProcessOutput>.Success(new ProcessOutput(1, "", "error: something"))
+            : Answer(string.Empty));
+
+        var result = await Client(runner).DiffAsync(Token);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCode.GitFailed, result.Error.Code);
+        Assert.Single(runner.Requests);
     }
 
     // Any other config failure stops the operation before git runs anything else (fail closed).
