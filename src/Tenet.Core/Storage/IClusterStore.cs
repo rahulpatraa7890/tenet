@@ -1,0 +1,40 @@
+using Tenet.Core.Domain;
+using Tenet.Core.Redaction;
+using Tenet.Core.Results;
+
+namespace Tenet.Core.Storage;
+
+/// <summary>Stores clusters of corrections and which corrections they hold (R-PAT-4).</summary>
+public interface IClusterStore
+{
+    /// <summary>
+    /// Starts an open cluster with the stored correction <paramref name="correctionId"/>, which is in no cluster yet,
+    /// in one transaction; the cluster takes the correction's language (ARCHITECTURE.md §5). Returns the new cluster's
+    /// id, or null when that correction is not stored or is already in a cluster (nothing changes). Fails with
+    /// DatabaseBusy.
+    /// </summary>
+    Task<Result<long?>> AddAsync(NewCluster cluster, long correctionId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Puts the stored correction <paramref name="correctionId"/>, which is in no cluster yet, into the open or proposed
+    /// cluster <paramref name="clusterId"/> of the same language, and recomputes the cluster's independent size (SPEC.md
+    /// §7.4) in the same transaction. A correction with no rule statement takes <paramref name="ruleStatement"/>. True
+    /// when added; false when either is not stored, the correction is already in a cluster, the cluster is closed or
+    /// its language differs (nothing changes). Fails with DatabaseBusy.
+    /// </summary>
+    Task<Result<bool>> AddCorrectionAsync(
+        long clusterId, long correctionId, Redacted<string> ruleStatement, CancellationToken cancellationToken);
+
+    /// <summary>Returns the cluster with <paramref name="id"/>, or null when none is stored; fails with DatabaseBusy.</summary>
+    Task<Result<Cluster?>> GetAsync(long id, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The open and proposed clusters of <paramref name="language"/>, newest first by creation time, at most
+    /// <see cref="ClusteringLimit"/> (the clusters C2 is shown, SPEC.md §7.4); fails with DatabaseBusy.
+    /// </summary>
+    Task<Result<IReadOnlyList<Cluster>>> ListForClusteringAsync(
+        Redacted<string> language, CancellationToken cancellationToken);
+
+    /// <summary>The most clusters C2 is shown (SPEC.md §7.4).</summary>
+    const int ClusteringLimit = 50;
+}

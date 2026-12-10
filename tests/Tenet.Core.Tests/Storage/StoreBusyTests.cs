@@ -83,9 +83,35 @@ public sealed class StoreBusyTests : IAsyncLifetime
         AssertBusy(added);
     }
 
+    [Fact]
+    public async Task CorrectionStore_Add_WhileLocked_ReturnsDatabaseBusy()
+    {
+        var added = await new SqliteCorrectionStore(shortWait).AddAsync(
+            new NewCorrection(
+                EvidenceRef.ForChat(TestKeys.Session1, 0, 0),
+                database.Redact("m"),
+                database.Redact("a.ts"),
+                database.Redact("typescript"),
+                At,
+                database.Redact("b"),
+                null,
+                database.Redact("r")),
+            Token);
+
+        AssertBusy(added);
+    }
+
+    [Fact]
+    public async Task ClusterStore_Add_WhileLocked_ReturnsDatabaseBusy() =>
+        AssertBusy(await new SqliteClusterStore(shortWait).AddAsync(new NewCluster(database.Redact("r"), At), 1, Token));
+
+    [Fact]
+    public async Task ClusterStore_AddCorrection_WhileLocked_ReturnsDatabaseBusy() =>
+        AssertBusy(await new SqliteClusterStore(shortWait).AddCorrectionAsync(1, 1, database.Redact("r"), Token));
+
     private static CancellationToken Token => StoreDatabase.Token;
 
-    private static void AssertBusy(Result<bool> result)
+    private static void AssertBusy<T>(Result<T> result)
     {
         Assert.False(result.IsSuccess);
         Assert.Equal(ErrorCode.DatabaseBusy, result.Error.Code);

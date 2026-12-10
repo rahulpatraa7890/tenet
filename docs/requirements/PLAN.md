@@ -69,7 +69,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 
 ## Phase 2 — Corrections (3.5 weeks) — FR-4, FR-5, FR-6, FR-23 (history import)
 
-- [ ] **T2.1** Next migration (numbered in merge order): corrections, clusters. Stores: `ICorrectionStore`, `IClusterStore`.
+- [x] **T2.1** Next migration (numbered in merge order): corrections, clusters. Stores: `ICorrectionStore`, `IClusterStore`.
 - [ ] **T2.2** Final-AI-text builder: the AI's last version of each edited region in a session.
 - [ ] **T2.3** `INoiseFilter` chain with `IdenticalFilter`, `FormattingOnlyFilter`, `AiAuthoredFilter`, `SizeFilter`, `DuplicatePatchFilter`, each with its own fixture test.
 - [ ] **T2.4** `SilentGitCorrectionDetector` per SPEC.md §7.2 (FR-4).

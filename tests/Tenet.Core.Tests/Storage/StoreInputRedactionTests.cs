@@ -1,4 +1,5 @@
 using System.Reflection;
+using Tenet.Core.Domain;
 using Tenet.Core.Redaction;
 using Tenet.Core.Storage;
 
@@ -7,12 +8,12 @@ namespace Tenet.Core.Tests.Storage;
 /// <summary>
 /// R-SEC-1 and SPEC.md §6: stores accept only records whose free-text fields are <see cref="Redacted{T}"/>, so a write
 /// that skips the redactor does not compile. Keys and hashes are the only plain strings, and the stores check their
-/// format. Guards the capture stores against a plain <c>string</c> slipping in later.
+/// format. Guards the capture, correction and cluster stores against a plain <c>string</c> slipping in later.
 /// </summary>
 public sealed class StoreInputRedactionTests
 {
     private static readonly Type[] InputRecords =
-        [typeof(NewSession), typeof(NewEvent), typeof(NewAiEdit), typeof(NewCommit), typeof(CaptureBatch)];
+        [typeof(NewSession), typeof(NewEvent), typeof(NewAiEdit), typeof(NewCommit), typeof(CaptureBatch), typeof(NewCorrection), typeof(NewCluster)];
 
     // SPEC.md §6 (IRedactor row): commit sha, patch id, session id and content hashes, plus the transcript path, which
     // tenet sync reopens (owner decision); all checked by format.
@@ -26,6 +27,9 @@ public sealed class StoreInputRedactionTests
         "NewCommit.Sha",
         "NewCommit.PatchId",
         "CaptureBatch.SessionId",
+        "EvidenceRef.SessionId",
+        "EvidenceRef.CommitSha",
+        "EvidenceRef.Value",
     ];
 
     [Fact]
@@ -38,9 +42,12 @@ public sealed class StoreInputRedactionTests
             .. typeof(NewAiEdit).GetProperties(),
             .. typeof(NewCommit).GetProperties(),
             .. typeof(CaptureBatch).GetProperties(),
+            .. typeof(NewCorrection).GetProperties(),
+            .. typeof(NewCluster).GetProperties(),
+            .. typeof(EvidenceRef).GetProperties(),
         ];
 
-        Assert.Equal(32, properties.Length);
+        Assert.Equal(49, properties.Length);
         Assert.Equal(
             PlainKeys.Order(StringComparer.Ordinal),
             properties
@@ -68,13 +75,15 @@ public sealed class StoreInputRedactionTests
             .. typeof(IAiEditStore).GetMethods(),
             .. typeof(ICommitStore).GetMethods(),
             .. typeof(ICaptureBatchStore).GetMethods(),
+            .. typeof(ICorrectionStore).GetMethods(),
+            .. typeof(IClusterStore).GetMethods(),
         ];
         var writes = methods
             .Where(method => !method.Name.StartsWith("Get", StringComparison.Ordinal)
                 && !method.Name.StartsWith("List", StringComparison.Ordinal))
             .ToList();
 
-        Assert.Equal(7, writes.Count);
+        Assert.Equal(10, writes.Count);
         Assert.All(
             writes.SelectMany(method => method.GetParameters()),
             parameter => Assert.True(
