@@ -4,7 +4,7 @@ The ordered task list for building Tenet v1. Phases match REQUIREMENTS.md §6.
 
 ## How to use this plan
 
-1. Work top to bottom: the first unchecked task. Do not skip ahead or batch tasks. Tasks that do not depend on each other's unmerged work may run in parallel as a **wave** (owner approval, 2026-11-25; AGENTS.md rule 1): one branch, worktree and review per task, merged one at a time in plan order.
+1. Work top to bottom: the first unchecked task. Do not skip ahead or batch tasks. Tasks that do not depend on each other's unmerged work may run in parallel as a **wave** (owner approval, 2026-11-25; AGENTS.md rule 1): one branch, worktree and review per task, merged one at a time in plan order within the wave (owner decision 2026-12-10, DECISIONS P2-24). Migration numbers are not fixed in this plan: a task that adds a migration takes the next number in merge order (T2.1 = 003, T2.5 = 004, and so on; owner decision 2026-12-10, DECISIONS P2-1).
 2. Follow the skill for the kind of task (start with S-1, `tenet-implement-task`; SKILLS.md lists them all).
 3. A task is done only when its "Done when" holds **and** the Definition of Done in AGENTS.md holds. Where a task has no "Done when", it is done when the SPEC.md sections it names are implemented and their tests pass.
 4. Tick the box (`- [x]`) in the same commit as the task. Change nothing else in this file.
@@ -69,14 +69,15 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 
 ## Phase 2 — Corrections (3.5 weeks) — FR-4, FR-5, FR-6, FR-23 (history import)
 
-- [ ] **T2.1** Migration 002: corrections, clusters. Stores: `ICorrectionStore`, `IClusterStore`.
+- [ ] **T2.1** Next migration (numbered in merge order): corrections, clusters. Stores: `ICorrectionStore`, `IClusterStore`.
 - [ ] **T2.2** Final-AI-text builder: the AI's last version of each edited region in a session.
 - [ ] **T2.3** `INoiseFilter` chain with `IdenticalFilter`, `FormattingOnlyFilter`, `AiAuthoredFilter`, `SizeFilter`, `DuplicatePatchFilter`, each with its own fixture test.
 - [ ] **T2.4** `SilentGitCorrectionDetector` per SPEC.md §7.2 (FR-4).
+- [ ] **T2.10** Fix (owner decision 2026-12-10, DECISIONS P2-11; runs before T2.5): the user config requires `llm.base_url` for `azure-openai` as well as `openai-compatible` (SPEC.md §5.1), and the user config `tenet init` writes carries SPEC's comment for `base_url`; `CHANGELOG.md` entry. Owner review (R-REV-4: `src/Tenet.Core/Config/`, `src/Tenet.Cli/Init/`). *Done when:* a user config with `provider: azure-openai` and no `base_url` is a config error.
 - [ ] **T2.5** LLM plumbing in `Tenet.Agent`: `ChatClientFactory` (all providers in SPEC.md §5.1, including `openai-compatible`, proxy and custom CA), `NoLlmChatClient`, `RetryingChatClient`, `BudgetedChatClient`, prompt-file loader, structured-output validation, scripted fake for tests; migration for `llm_results` and `llm_usage`, the result cache, usage recording and stable-prefix prompt layout per SPEC.md §9.1. *Done when:* a test proves no request offers tools (FR-19), and a test proves a repeated input is answered from the cache with no request.
 - [ ] **T2.6** Call C1 and `ChatCorrectionDetector` per SPEC.md §7.3, with the C1 pre-filter of §9.1 (FR-5).
 - [ ] **T2.7** Call C2 and `IClusterer`; cluster lifecycle transitions; independent size per SPEC.md §7.4 (FR-6).
-- [ ] **T2.8** `tenet learn` (find + cluster only) and `--detach`, ending with the cost line of SPEC.md §9.1; Stop and post-commit hooks start it when `learning.auto` is on.
+- [ ] **T2.8** `tenet learn` (find + cluster only) and `--detach`, ending with the cost line of SPEC.md §9.1; Stop and post-commit hooks start it when `learning.auto` is on; one `learn` at a time through the `leases` table (next migration; SPEC.md §9).
 - [ ] **T2.9** `IHistoryImporter` and `tenet sync --history` per SPEC.md §7.18: the existing Claude Code transcripts of the repository (fixture home folder in tests) and the commits of the last `learning.history_days` days; a second run stores nothing new. Uses `IClaudeHome` (added in T1.13; fixture folder in tests), the repo config key `learning.history_days`; history edits are stored with `ai_edits.source = history` (FR-23).
 
 **Gate 2:** acceptance rows FR-4, FR-5, FR-6 pass, and the history-import part of FR-23. **Dogfood starts here:** install the build on the two test projects and leave it running.
@@ -88,7 +89,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [ ] **T3.1** `IRuleFileStore`: load, validate and save rule files per SPEC.md §5.3, including the data-only checks and the `mode` and `rationale` fields; `IRuleIndex` rebuilt from files (FR-19).
 - [ ] **T3.2** `ICheckEngine` contract tests + `AstGrepCheckEngine` (validate; run once with many rules; run on a snippet; JSON → hits; never loads repository ast-grep config).
 - [ ] **T3.3** Rule test files per SPEC.md §5.4, `IRuleTester`, `tenet rule test` (FR-18).
-- [ ] **T3.4** Migration 003: rule_candidates. Store and lifecycle transitions.
+- [ ] **T3.4** Next migration (numbered in merge order): rule_candidates. Store and lifecycle transitions.
 - [ ] **T3.5** Calls C3 and C4; `IRuleGenerator` with the validation ladder, bounded retries, effort escalation on retry (SPEC.md §9.1) and the `not_expressible` outcome per SPEC.md §7.5 (FR-7).
 - [ ] **T3.6** `IBacktester` per SPEC.md §7.6, call C5, evidence JSON (FR-8); `tenet backtest`.
 - [ ] **T3.7** `tenet learn` runs the full chain to stored candidates.
@@ -106,7 +107,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 
 ## Phase 4 — Enforcement (3.5 weeks) — FR-10, FR-11, FR-12, FR-17, FR-21, FR-24 (fixes in use), FR-27
 
-- [ ] **T4.1** Migration 004: violations (with mode, content hash, reason and the statuses in ARCHITECTURE.md §5), rule_local_demotions. `IViolationStore`, `IRuleHealthStore` and status transitions.
+- [ ] **T4.1** Next migration (numbered in merge order): violations (with mode, content hash, reason and the statuses in ARCHITECTURE.md §5), rule_local_demotions. `IViolationStore`, `IRuleHealthStore` and status transitions.
 - [ ] **T4.2** `IHitFilter` chain: `ChangedLinesFilter`, `SuppressionFilter` (reason required).
 - [ ] **T4.3** `ICheckRunner` per SPEC.md §7.8: modes, idempotency, fixed detection, unused suppressions.
 - [ ] **T4.4** Failure message renderer per SPEC.md §4.3: model-facing and human-facing variants, size cap (FR-11).
@@ -131,7 +132,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 
 - [ ] **T5.1** `IModelAttributor` strategies (session; AI-edit line match; unknown) per SPEC.md §7.9.
 - [ ] **T5.2** `model_profiles` view and `tenet profiles` (FR-13).
-- [ ] **T5.3** Migration 005: handoffs. Handoff state builder from stored events (task, todo list, half-done files, rejected approaches).
+- [ ] **T5.3** Next migration (numbered in merge order): handoffs. Handoff state builder from stored events (task, todo list, half-done files, rejected approaches).
 - [ ] **T5.4** `IHandoffWriter` per SPEC.md §5.6 and §7.10; atomic write; multi-session sections; `tenet handoff` (FR-14).
 - [ ] **T5.5** Model warnings in the handoff from the profile.
 - [ ] **T5.6** `IModelScorecard` and `tenet profiles --scorecard` per SPEC.md §7.21; counts only live AI edits (FR-26).
