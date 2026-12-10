@@ -25,6 +25,9 @@ internal static class ConfigLimits
     public const int MinCorrectionLines = 1;
     public const int MaxCorrectionLines = 1_000;
 
+    public const int MinHistoryDays = 1;
+    public const int MaxHistoryDays = 365;
+
     public const int MinHealthWindowDays = 1;
     public const int MaxHealthWindowDays = 365;
 

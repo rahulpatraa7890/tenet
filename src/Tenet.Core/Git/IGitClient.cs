@@ -20,6 +20,14 @@ public interface IGitClient
     Task<Result<IReadOnlyList<Commit>>> LogAsync(string revision, int maxCount, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The commits reachable from <paramref name="revision"/> committed after <paramref name="since"/>, newest first, each
+    /// with its patch id as for the other overload, with no count cap beyond git's output limits (SPEC.md §7.18, owner
+    /// decision P2-12 (c)). <paramref name="since"/> is an absolute instant from <c>IClock</c>, passed to git in UTC,
+    /// never one of git's relative dates, which read the machine clock.
+    /// </summary>
+    Task<Result<IReadOnlyList<Commit>>> LogAsync(string revision, DateTimeOffset since, CancellationToken cancellationToken);
+
+    /// <summary>
     /// The text of the file at the repository-relative <paramref name="path"/> in <paramref name="revision"/>; git's output
     /// may hold at most <paramref name="maxOutputBytes"/>, a limit the caller's task names in SPEC.md §7.13.
     /// </summary>

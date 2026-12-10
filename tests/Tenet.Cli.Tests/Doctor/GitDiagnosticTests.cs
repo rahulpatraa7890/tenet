@@ -53,6 +53,9 @@ public sealed class GitDiagnosticTests
         public Task<Result<IReadOnlyList<Commit>>> LogAsync(string revision, int maxCount, CancellationToken cancellationToken) =>
             throw new InvalidOperationException();
 
+        public Task<Result<IReadOnlyList<Commit>>> LogAsync(string revision, DateTimeOffset since, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException();
+
         public Task<Result<string>> ShowFileAsync(string revision, string path, int maxOutputBytes, CancellationToken cancellationToken) =>
             throw new InvalidOperationException();
 

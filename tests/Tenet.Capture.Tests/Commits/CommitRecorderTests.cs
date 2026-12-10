@@ -167,6 +167,9 @@ public sealed class CommitRecorderTests
             return Task.FromResult(Log);
         }
 
+        public Task<Result<IReadOnlyList<Commit>>> LogAsync(string revision, DateTimeOffset since, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("The recorder reads commits by date only for tenet sync --history.");
+
         public Task<Result<string>> ShowFileAsync(string revision, string path, int maxOutputBytes, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Commit capture does not read files.");
 

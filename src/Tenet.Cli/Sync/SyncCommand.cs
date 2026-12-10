@@ -3,8 +3,8 @@ using System.CommandLine;
 namespace Tenet.Cli.Sync;
 
 /// <summary>
-/// <c>tenet sync</c> (SPEC.md §2; R-PAT-5): reads all unread transcript lines and unrecorded commits of this repository.
-/// It has no options yet: <c>--history</c> comes with T2.9.
+/// <c>tenet sync [--history]</c> (SPEC.md §2; R-PAT-5): reads all unread transcript lines and unrecorded commits of this
+/// repository; <c>--history</c> also reads its existing Claude Code transcripts and recent commits (§7.18).
 /// </summary>
 internal static class SyncCommand
 {
@@ -13,8 +13,14 @@ internal static class SyncCommand
     public static Command Create(SyncHandler handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
+        var history = new Option<bool>("--history")
+        {
+            Description = "Also read the existing Claude Code transcripts of this repository and the commits of the last "
+                + "learning.history_days days.",
+        };
         var command = new Command(Name, "Read all unread transcript lines and unrecorded commits of this repository.");
-        command.SetAction((_, cancellationToken) => handler.RunAsync(cancellationToken));
+        command.Options.Add(history);
+        command.SetAction((parseResult, cancellationToken) => handler.RunAsync(parseResult.GetValue(history), cancellationToken));
         return command;
     }
 }

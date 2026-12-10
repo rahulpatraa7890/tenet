@@ -15,7 +15,8 @@ namespace Tenet.Capture.Ingest;
 /// </summary>
 internal static class CaptureBatchBuilder
 {
-    public static CaptureBatch Build(IRedactor redactor, string repoRoot, string sessionId, long readOffset, TranscriptParseResult parsed)
+    public static CaptureBatch Build(
+        IRedactor redactor, string repoRoot, string sessionId, long readOffset, TranscriptParseResult parsed, AiEditSource source)
     {
         var events = new List<NewEvent>();
         var aiEdits = new List<NewAiEdit>();
@@ -31,7 +32,7 @@ internal static class CaptureBatchBuilder
                         sessionId, line.LineOffset, seq, edit.Timestamp, EventKind.Edit, redacted.File, EventPayload.Edit(redacted)));
                     aiEdits.Add(new NewAiEdit(
                         sessionId, line.LineOffset, seq, redacted.Model, redacted.File, BeforeHash(redacted.ReplacedText),
-                        redacted.WrittenText, edit.Timestamp, AiEditSource.Live));
+                        redacted.WrittenText, edit.Timestamp, source));
                 }
                 else
                 {

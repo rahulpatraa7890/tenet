@@ -36,6 +36,8 @@ internal sealed class LearningSection
     public int MaxGenerationAttempts { get; set; } = 3;
 
     public int MaxCorrectionLines { get; set; } = 40;
+
+    public int HistoryDays { get; set; } = 30;
 }
 
 [YamlSerializable]

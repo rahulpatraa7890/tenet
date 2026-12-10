@@ -8,7 +8,7 @@ namespace Tenet.Core.Storage;
 /// redacted, so they must have their expected form: a refused value is never echoed in the error, since it might be a
 /// secret (R-ERR-5).
 /// </summary>
-internal static partial class KeyFormat
+public static partial class KeyFormat
 {
     /// <summary>A session id: 8 to 64 lowercase hex digits and dashes, starting with a hex digit (a lowercase UUID).</summary>
     public static Error? CheckSessionId(string value) =>

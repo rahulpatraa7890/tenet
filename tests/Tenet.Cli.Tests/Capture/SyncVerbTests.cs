@@ -8,6 +8,8 @@ namespace Tenet.Cli.Tests.Capture;
 /// </summary>
 public sealed class SyncVerbTests : IDisposable
 {
+    private const string HistorySession = "5f1d7c2a-0b3e-4a6f-9c8d-1e2f3a4b5c6d";
+
     private static readonly string NoFolder = Path.Combine(Path.GetTempPath(), "tenet-tests-no-config-" + Guid.NewGuid().ToString("N"));
 
     private readonly CaptureRepository repository = CaptureRepository.Create();
@@ -231,6 +233,88 @@ public sealed class SyncVerbTests : IDisposable
         Assert.Equal(0, exitCode);
         Assert.Contains("0 session(s) with new transcript lines", stdout, StringComparison.Ordinal);
         Assert.Equal(0L, await repository.ScalarAsync("SELECT COUNT(*) FROM events;"));
+    }
+
+    // SPEC.md §7.18 (FR-23): `--history` also reads the repository's existing Claude Code transcripts (fixture Claude
+    // folder, R-TEST-4), storing their AI edits as history, and the commits of the last learning.history_days days.
+    [Fact]
+    public async Task FR23_SyncHistory_ImportsTheTranscriptsAndTheCommitsOfTheHistoryWindow_ExitsZero()
+    {
+        using var dated = CaptureRepository.Create(config: "version: 1\nlearning:\n  history_days: 10\n", withCommit: false);
+        dated.CommitAt("old.ts", "let old;\n", "old", DateTimeOffset.UtcNow.AddDays(-20));
+        var recent = dated.CommitAt("a.ts", "let a;\n", "recent", DateTimeOffset.UtcNow.AddDays(-5));
+        var head = dated.Commit("b.ts", "let b;\n", "head");
+        dated.WriteHistoryTranscript(HistorySession);
+
+        var (exitCode, stdout, stderr) = Sync(dated, "--history");
+
+        Assert.Equal((0, ""), (exitCode, stderr));
+        Assert.Equal(
+            "tenet: synced: 0 session(s) with new transcript lines, 1 new commit(s) recorded.\n"
+            + "tenet: history: 1 transcript(s) imported, 1 commit(s) of the last 10 day(s) recorded.\n",
+            stdout.ReplaceLineEndings("\n"));
+        Assert.Equal(1L, await dated.ScalarAsync($"SELECT COUNT(*) FROM ai_edits WHERE session_id = '{HistorySession}' AND source = 'history';"));
+        Assert.Equal(2L, await dated.ScalarAsync($"SELECT COUNT(*) FROM commits WHERE sha IN ('{recent}', '{head}');"));
+        Assert.Equal(2L, await dated.ScalarAsync("SELECT COUNT(*) FROM commits;"));
+    }
+
+    // SPEC.md §7.18 (PLAN T2.9): a second run stores nothing new.
+    [Fact]
+    public async Task FR23_SyncHistoryAgain_StoresNothingNew()
+    {
+        repository.Commit("a.ts", "let a;\n", "second");
+        repository.WriteHistoryTranscript(HistorySession);
+        Sync(repository, "--history");
+        var dump = await repository.DumpAsync();
+
+        var (exitCode, stdout, _) = Sync(repository, "--history");
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains("tenet: history: 0 transcript(s) imported, 0 commit(s) of the last 30 day(s) recorded.", stdout, StringComparison.Ordinal);
+        Assert.Equal(dump, await repository.DumpAsync());
+    }
+
+    // R-SEC-9 (SPEC.md §7.18): a transcript file in a matching folder that is a symbolic link could point anywhere, so it is
+    // not opened. Skipped where the machine does not allow a file symbolic link.
+    [Fact]
+    public async Task RSec9_SyncHistory_OpensNoTranscriptThatIsALink()
+    {
+        var outside = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(repository.Root)!, "outside")).FullName;
+        repository.WriteHistoryTranscript(HistorySession);
+        var transcript = repository.HistoryTranscriptPath(HistorySession);
+        var target = Path.Combine(outside, Path.GetFileName(transcript));
+        File.Move(transcript, target);
+        Init.TestLinks.File(transcript, target);
+
+        var (exitCode, stdout, _) = Sync(repository, "--history");
+
+        File.Delete(transcript);
+        Assert.Equal(0, exitCode);
+        Assert.Contains("tenet: history: 0 transcript(s) imported", stdout, StringComparison.Ordinal);
+        Assert.Equal(0L, await repository.ScalarAsync("SELECT COUNT(*) FROM sessions;"));
+    }
+
+    // R-SEC-9 (SPEC.md §7.18): a folder of the projects folder that is a link could point anywhere, so it is not listed.
+    [Fact]
+    public async Task RSec9_SyncHistory_OpensNoTranscriptThroughALinkedProjectsFolder()
+    {
+        var outside = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(repository.Root)!, "outside")).FullName;
+        repository.WriteHistoryTranscript(HistorySession);
+        var encoded = Path.GetDirectoryName(repository.HistoryTranscriptPath(HistorySession))!;
+        foreach (var file in Directory.GetFiles(encoded))
+        {
+            File.Move(file, Path.Combine(outside, Path.GetFileName(file)));
+        }
+
+        Directory.Delete(encoded);
+        Init.TestLinks.Directory(encoded, outside);
+
+        var (exitCode, stdout, _) = Sync(repository, "--history");
+
+        Directory.Delete(encoded);
+        Assert.Equal(0, exitCode);
+        Assert.Contains("tenet: history: 0 transcript(s) imported", stdout, StringComparison.Ordinal);
+        Assert.Equal(0L, await repository.ScalarAsync("SELECT COUNT(*) FROM sessions;"));
     }
 
     private static (int ExitCode, string Stdout, string Stderr) Sync(CaptureRepository repository, params string[] options)
