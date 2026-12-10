@@ -46,16 +46,20 @@ public sealed class YamlUserConfigTests : IDisposable
     }
 
     [Theory]
-    [InlineData("anthropic", LlmProvider.Anthropic)]
-    [InlineData("openai", LlmProvider.OpenAi)]
-    [InlineData("azure-openai", LlmProvider.AzureOpenAi)]
-    [InlineData("google", LlmProvider.Google)]
-    [InlineData("ollama", LlmProvider.Ollama)]
-    public void Provider_AcceptsEveryListedName(string name, LlmProvider expected)
+    [InlineData("anthropic", LlmProvider.Anthropic, "")]
+    [InlineData("openai", LlmProvider.OpenAi, "")]
+    [InlineData("azure-openai", LlmProvider.AzureOpenAi, "https://resource.example.invalid/openai/v1/")]
+    [InlineData("google", LlmProvider.Google, "")]
+    [InlineData("ollama", LlmProvider.Ollama, "")]
+    [InlineData("openai-compatible", LlmProvider.OpenAiCompatible, "https://gateway.example.invalid/v1")]
+    public void Provider_AcceptsEveryListedName(string name, LlmProvider expected, string baseUrl)
     {
-        var llm = Load("version: 1\nllm:\n  provider: " + name + "\n" + Models).Value.Llm;
+        var baseUrlLine = baseUrl.Length == 0 ? "" : "  base_url: " + baseUrl + "\n";
+
+        var llm = Load("version: 1\nllm:\n  provider: " + name + "\n" + Models + baseUrlLine).Value.Llm;
 
         Assert.Equal(expected, llm.Provider);
+        Assert.Equal(baseUrl.Length == 0 ? null : new Uri(baseUrl), llm.BaseUrl);
     }
 
     [Fact]
@@ -86,6 +90,19 @@ public sealed class YamlUserConfigTests : IDisposable
     public void OpenAiCompatible_WithoutBaseUrl_IsAConfigError()
     {
         AssertConfigError(Load("version: 1\nllm:\n  provider: openai-compatible\n" + Models));
+    }
+
+    // SPEC.md §5.1 (DECISIONS P2-11): azure-openai needs base_url too, the resource's v1 endpoint.
+    [Theory]
+    [InlineData("")]
+    [InlineData("  base_url: \"\"\n")]
+    [InlineData("  base_url: \"   \"\n")]
+    public void AzureOpenAi_WithoutBaseUrl_IsAConfigError(string baseUrlLine)
+    {
+        var result = Load("version: 1\nllm:\n  provider: azure-openai\n" + Models + baseUrlLine);
+
+        AssertConfigError(result);
+        Assert.Contains("'llm.base_url' is required for azure-openai", result.Error.Message, StringComparison.Ordinal);
     }
 
     [Theory]
