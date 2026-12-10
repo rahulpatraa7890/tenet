@@ -46,8 +46,17 @@ public sealed class TranscriptIngest
     /// Edits inside <paramref name="repoRoot"/> are stored with a repo-relative path; edits outside it only as a tool
     /// call without the path (SPEC.md §7.1 step 6). Fails only with DatabaseBusy or KeyFormatInvalid; a hook then
     /// fails open (SPEC.md §4). The report names the newest main-thread model of the lines stored (SPEC.md §7.9 step 3).
+    /// The AI edits are stored as live.
     /// </summary>
-    public async Task<Result<IngestReport>> IngestAsync(string repoRoot, string sessionId, CancellationToken cancellationToken)
+    public Task<Result<IngestReport>> IngestAsync(string repoRoot, string sessionId, CancellationToken cancellationToken) =>
+        IngestAsync(repoRoot, sessionId, AiEditSource.Live, cancellationToken);
+
+    /// <summary>
+    /// As the other overload, storing the AI edits with <paramref name="source"/>: history for a session the history
+    /// import registered (SPEC.md §7.18, owner decision P2-12a).
+    /// </summary>
+    public async Task<Result<IngestReport>> IngestAsync(
+        string repoRoot, string sessionId, AiEditSource source, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repoRoot);
         ArgumentNullException.ThrowIfNull(sessionId);
@@ -81,7 +90,7 @@ public sealed class TranscriptIngest
 
         // When another hook of this session saved first, this batch is dropped whole (compare-and-set on read_offset).
         // Any lines it read beyond the other hook's offset are not lost: the next call reads them from that offset.
-        var batch = CaptureBatchBuilder.Build(redactor, repoRoot, session.Id, session.ReadOffset, parsed);
+        var batch = CaptureBatchBuilder.Build(redactor, repoRoot, session.Id, session.ReadOffset, parsed, source);
         var saved = await batches.SaveAsync(batch, cancellationToken).ConfigureAwait(false);
         // Only lines this call stored name the model (SPEC.md §7.9 step 3); the hook that stored them first resolves it.
         if (!saved.IsSuccess)
@@ -124,7 +133,7 @@ public sealed class TranscriptIngest
         // A FIFO or device reports a length of 0, and opening one for reading can wait for a writer (owner decision Q7,
         // 2026-12-08): a transcript that reports no content is not opened; there is nothing in it to read. After lines
         // were read it was replaced (step 4), so the offset goes back to 0.
-        if (ReportsNoContent(path))
+        if (TranscriptFile.ReportsNoContent(path))
         {
             if (session.ReadOffset > 0)
             {
@@ -134,7 +143,7 @@ public sealed class TranscriptIngest
             return new TranscriptParseResult([], [], 0, null);
         }
 
-        if (OpenReadOnly(path) is not { } transcript)
+        if (TranscriptFile.OpenReadOnly(path) is not { } transcript)
         {
             return null;
         }
@@ -157,34 +166,6 @@ public sealed class TranscriptIngest
             }
 
             return await parser.ParseAsync(transcript, offset, cancellationToken).ConfigureAwait(false);
-        }
-    }
-
-    // The length is the one of the file a link points to: on Windows a link reports its own length, which is 0.
-    private static bool ReportsNoContent(string path)
-    {
-        try
-        {
-            var file = new FileInfo(path);
-            var measured = file.LinkTarget is null ? file : file.ResolveLinkTarget(returnFinalTarget: true);
-            return measured is FileInfo { Exists: true, Length: 0 };
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
-    }
-
-    // The AI tool keeps writing the transcript and may delete or replace it, so every kind of sharing is allowed.
-    private static FileStream? OpenReadOnly(string path)
-    {
-        try
-        {
-            return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return null;
         }
     }
 }

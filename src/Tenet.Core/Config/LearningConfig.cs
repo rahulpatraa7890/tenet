@@ -6,9 +6,11 @@ namespace Tenet.Core.Config;
 /// <param name="BacktestCommits">How many past commits a backtest reads.</param>
 /// <param name="MaxGenerationAttempts">Attempts to write a valid check for one cluster.</param>
 /// <param name="MaxCorrectionLines">Larger hunks are rewrites, not rule-sized corrections.</param>
+/// <param name="HistoryDays">How many days of commits <c>tenet sync --history</c> reads (SPEC.md §7.18).</param>
 public sealed record LearningConfig(
     bool Auto,
     int ClusterThreshold,
     int BacktestCommits,
     int MaxGenerationAttempts,
-    int MaxCorrectionLines);
+    int MaxCorrectionLines,
+    int HistoryDays);

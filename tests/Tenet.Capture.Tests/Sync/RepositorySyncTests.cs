@@ -2,6 +2,7 @@ using Tenet.Capture.ClaudeCode;
 using Tenet.Capture.Commits;
 using Tenet.Capture.Ingest;
 using Tenet.Capture.Tests.Ingest;
+using Tenet.Capture.History;
 using Tenet.Capture.Sync;
 using Tenet.Core.Capture;
 using Tenet.Core.Domain;
@@ -192,19 +193,60 @@ public sealed class RepositorySyncTests : IAsyncLifetime
         Assert.Single(log.Warnings);
     }
 
+    // SPEC.md §7.18 step 1 (owner decision P2-12a (2)): `--history` first does a normal sync, which reads the stored
+    // sessions' new lines as live, then imports the repository's other transcripts as history and records the commits of
+    // the history window.
+    [Fact]
+    public async Task FR23_SyncWithHistory_ReadsStoredSessionsAsLive_ThenImportsTheOtherTranscriptsAsHistory()
+    {
+        await workspace.WriteTranscriptAsync(Bytes(Edit(Path.Combine(workspace.RepoRoot, "a.ts"), "var a;", "let a;")));
+        await WriteHistoryTranscriptAsync();
+
+        var report = await CreateSync().RunAsync(workspace.RepoRoot, withHistory: true, Token);
+
+        Assert.Equal(new SyncReport(1, 1) { History = new HistoryReport(1, 0) }, report.Value);
+        Assert.Equal(AiEditSource.Live, Assert.Single(await workspace.AiEditsAsync()).Source);
+        var imported = (await new SqliteAiEditStore(workspace.Connections).ListBySessionAsync(OtherSession, Token)).Value;
+        Assert.Equal(AiEditSource.History, Assert.Single(imported).Source);
+    }
+
+    [Fact]
+    public async Task FR23_PlainSync_ImportsNoHistory()
+    {
+        await WriteHistoryTranscriptAsync();
+
+        var report = await CreateSync().RunAsync(workspace.RepoRoot, withHistory: false, Token);
+
+        Assert.Null(report.Value.History);
+        Assert.Null((await Sessions.GetAsync(OtherSession, Token)).Value);
+    }
+
+    // A transcript of this repository that no hook has seen, in the projects folder named after the repository's path.
+    private async Task WriteHistoryTranscriptAsync()
+    {
+        var encoded = System.Text.RegularExpressions.Regex.Replace(workspace.RepoRoot, "[^A-Za-z0-9]", "-");
+        var folder = Directory.CreateDirectory(Path.Combine(workspace.ClaudeFolder, "projects", encoded)).FullName;
+        var cwd = "{\"type\":\"mode\",\"cwd\":\"" + System.Text.Json.JsonEncodedText.Encode(workspace.RepoRoot) + "\"}\n";
+        await File.WriteAllBytesAsync(
+            Path.Combine(folder, OtherSession + ".jsonl"), Bytes(cwd, Edit(Path.Combine(workspace.RepoRoot, "b.ts"), "var b;", "let b;")), Token);
+    }
+
     private static (string Written, string Stored) Same(string path) => (path, path);
 
     private SqliteSessionStore Sessions => new(workspace.Connections);
 
     private RepositorySync CreateSync(
-        RecordingLogger<RepositorySync>? log = null, IClaudeHome? claudeHome = null, ClaudeCodeTranscriptParser? parser = null) => new(
-        Sessions,
-        workspace.CreateIngest(parser: parser),
-        new CommitRecorder(git, workspace.Redactor, new SqliteCommitStore(workspace.Connections), new RecordingLogger<CommitRecorder>()),
-        workspace.Redactor,
-        new FixedClock(),
-        claudeHome ?? new ClaudeHome(workspace.ClaudeFolder, null),
-        log ?? new RecordingLogger<RepositorySync>());
+        RecordingLogger<RepositorySync>? log = null, IClaudeHome? claudeHome = null, ClaudeCodeTranscriptParser? parser = null)
+    {
+        var clock = new FixedClock();
+        var home = claudeHome ?? new ClaudeHome(workspace.ClaudeFolder, null);
+        var reader = new SessionReader(Sessions, workspace.CreateIngest(parser: parser), workspace.Redactor, clock);
+        var commits = new CommitRecorder(git, workspace.Redactor, new SqliteCommitStore(workspace.Connections), new RecordingLogger<CommitRecorder>());
+        var history = new HistoryImporter(
+            Sessions, reader, new HistoryTranscripts(home, new RecordingLogger<HistoryTranscripts>()), commits, workspace.Redactor, clock, 30,
+            new RecordingLogger<HistoryImporter>());
+        return new(Sessions, reader, commits, home, history, log ?? new RecordingLogger<RepositorySync>());
+    }
 
     private sealed class FixedClock : IClock
     {
@@ -220,6 +262,9 @@ public sealed class RepositorySyncTests : IAsyncLifetime
             Task.FromResult(Failure is { } error
                 ? Result<IReadOnlyList<Commit>>.Failure(error)
                 : Result<IReadOnlyList<Commit>>.Success([new Commit(HeadSha, null, Now, "Dev", "first", ["a.ts"])]));
+
+        public Task<Result<IReadOnlyList<Commit>>> LogAsync(string revision, DateTimeOffset since, CancellationToken cancellationToken) =>
+            LogAsync(revision, 1, cancellationToken);
 
         public Task<Result<string>> ShowFileAsync(string revision, string path, int maxOutputBytes, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Sync does not read files.");

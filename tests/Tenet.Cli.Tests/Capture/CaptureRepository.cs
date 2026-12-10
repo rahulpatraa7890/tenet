@@ -123,6 +123,31 @@ internal sealed class CaptureRepository : IDisposable
         return Git("rev-parse", "HEAD").Trim();
     }
 
+    /// <summary>Writes a file and commits it with author and committer time <paramref name="at"/>; returns the new sha.</summary>
+    public string CommitAt(string relativePath, string content, string message, DateTimeOffset at)
+    {
+        File.WriteAllText(Path.Combine(Root, relativePath), content);
+        Git("add", "--", relativePath);
+        var time = at.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture) + " +0000";
+        Git(new Dictionary<string, string> { ["GIT_AUTHOR_DATE"] = time, ["GIT_COMMITTER_DATE"] = time }, "commit", "--quiet", "-m", message);
+        return Git("rev-parse", "HEAD").Trim();
+    }
+
+    /// <summary>
+    /// Where Claude Code keeps a transcript of session <paramref name="sessionId"/> started in this repository: the projects
+    /// folder named after the repository's path, every character outside [A-Za-z0-9] a dash (SPEC.md §7.18).
+    /// </summary>
+    public string HistoryTranscriptPath(string sessionId) =>
+        Path.Combine(ClaudeFolder, "projects", System.Text.RegularExpressions.Regex.Replace(Root, "[^A-Za-z0-9]", "-"), sessionId + ".jsonl");
+
+    /// <summary>A transcript no hook has seen: the fixture whose cwd is behind bookkeeping lines, moved into this repository.</summary>
+    public void WriteHistoryTranscript(string sessionId)
+    {
+        var path = HistoryTranscriptPath(sessionId);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, ClaudeCodeTranscriptFixtures.ReadMovedTo("history-cwd-on-line-4.jsonl", Root));
+    }
+
     /// <summary>The fixture transcript of tests/fixtures/claude-code with its paths moved into this repository.</summary>
     public void WriteFixtureTranscript(string name = "var-to-let-correction.jsonl")
     {
@@ -214,9 +239,16 @@ internal sealed class CaptureRepository : IDisposable
     }
 
     /// <summary>Runs git in the repository (test set-up only) and returns stdout; a failure fails the test.</summary>
-    public string Git(params string[] arguments)
+    public string Git(params string[] arguments) => Git(new Dictionary<string, string>(), arguments);
+
+    private string Git(Dictionary<string, string> environment, params string[] arguments)
     {
         var startInfo = new ProcessStartInfo("git") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var (name, value) in environment)
+        {
+            startInfo.Environment[name] = value;
+        }
+
         foreach (var argument in new[] { "-C", Root }.Concat(arguments))
         {
             startInfo.ArgumentList.Add(argument);

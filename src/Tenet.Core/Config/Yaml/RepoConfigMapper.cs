@@ -33,6 +33,7 @@ internal static class RepoConfigMapper
             OutOfRange("learning.backtest_commits", learning.BacktestCommits, MinBacktestCommits, MaxBacktestCommits) ??
             OutOfRange("learning.max_generation_attempts", learning.MaxGenerationAttempts, MinGenerationAttempts, MaxGenerationAttempts) ??
             OutOfRange("learning.max_correction_lines", learning.MaxCorrectionLines, MinCorrectionLines, MaxCorrectionLines) ??
+            OutOfRange("learning.history_days", learning.HistoryDays, MinHistoryDays, MaxHistoryDays) ??
             (!InitialModes.ContainsKey(rules.InitialMode ?? "") ? "'rules.initial_mode' must be shadow, warn or block." : null) ??
             OutOfRange("rules.health_window_days", rules.HealthWindowDays, MinHealthWindowDays, MaxHealthWindowDays) ??
             OutOfRange("rules.health_min_sample", rules.HealthMinSample, MinHealthSample, MaxHealthSample) ??
@@ -51,7 +52,8 @@ internal static class RepoConfigMapper
                 learning.ClusterThreshold,
                 learning.BacktestCommits,
                 learning.MaxGenerationAttempts,
-                learning.MaxCorrectionLines),
+                learning.MaxCorrectionLines,
+                learning.HistoryDays),
             new RulesConfig(InitialModes[rules.InitialMode!], rules.HealthWindowDays, rules.HealthMinSample, rules.MaxFalseAlarmRate),
             new ChecksConfig(checks.TimeoutMs, checks.ChangedLinesOnly),
             new HooksConfig(hooks.ClaudeCode, hooks.Cursor, hooks.PreCommit, hooks.PostCommit, hooks.BypassGuard),

@@ -104,8 +104,17 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   the Claude Code projects folder (`CLAUDE_CONFIG_DIR` or `~/.claude`, then `projects`; no `.` or `..` segment and no link
   below it); any other is skipped and logged. Exit 0 on success, 1 when it could not be done (a locked database, a git
   error), 2 outside a Tenet repository, on a config error, a database newer than Tenet, or a refused database (git
-  tracks it, also under an 8.3 short name on Windows, or that short name cannot be read; it is a link, or `.tenet` is a submodule or nested repository), 3 on an internal failure. `--history` is
-  not available yet.
+  tracks it, also under an 8.3 short name on Windows, or that short name cannot be read; it is a link, or `.tenet` is a submodule or nested repository), 3 on an internal failure.
+- `tenet sync --history` does a normal sync, then also reads the Claude Code transcripts that already exist for this
+  repository and records the commits of the last `learning.history_days` days (a new repo config key, 1 to 365,
+  default 30). A transcript is read when it lies directly in a folder of the Claude Code projects folder named after the
+  repository's path (or a folder inside it) and the first line that records a working folder, within its first 64
+  lines and 1 MiB, names the repository or a folder inside it; a sibling such as `repo-old` is skipped, and so is a
+  transcript with no working folder in that range (logged). At most 10,000 entries of the projects folder and 10,000
+  transcripts per folder are listed (past that it stops and logs); links are not followed. Each new session is read from
+  the start and its AI edits are stored as history; sessions already recorded continue as before. It prints a second
+  line with how many transcripts and commits it imported. A second run stores nothing new. Same exit codes as
+  `tenet sync`.
 
 ### Fixed
 
