@@ -21,7 +21,7 @@ public sealed class CaptureMigrationTests : IDisposable
     }
 
     // S-5: the migration-from-previous-version test. Before 001 the database has only an empty schema_version; it moves
-    // through every migration to the newest version (003 since T2.1, which added clusters and corrections).
+    // through every migration to the newest version (004 since T2.5, which added the LLM tables).
     [Fact]
     public async Task DatabaseAtVersionZero_MovesToTheNewestVersionWithTheCaptureTables()
     {
@@ -30,9 +30,9 @@ public sealed class CaptureMigrationTests : IDisposable
         var result = await Runner().MigrateAsync(Token);
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(3L, await Scalar("SELECT MAX(version) FROM schema_version;"));
+        Assert.Equal(4L, await Scalar("SELECT MAX(version) FROM schema_version;"));
         Assert.Equal(
-            ["ai_edits", "clusters", "commits", "corrections", "events", "schema_version", "sessions"],
+            ["ai_edits", "clusters", "commits", "corrections", "events", "llm_results", "llm_usage", "schema_version", "sessions"],
             await Strings("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name;"));
     }
 

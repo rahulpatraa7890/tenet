@@ -106,6 +106,10 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   error), 2 outside a Tenet repository, on a config error, a database newer than Tenet, or a refused database (git
   tracks it, also under an 8.3 short name on Windows, or that short name cannot be read; it is a link, or `.tenet` is a submodule or nested repository), 3 on an internal failure. `--history` is
   not available yet.
+- The database gains two tables (migration 004): `llm_results`, a cache of validated LLM outputs keyed by call,
+  prompt file version, model and the SHA-256 of the redacted input, and `llm_usage`, one row per LLM call or cache hit
+  with its token counts, latency and outcome (`valid`, `invalid`, `timeout`, `failed`). No verb makes an LLM call yet;
+  `tenet learn` uses them from T2.8.
 
 ### Fixed
 
@@ -122,6 +126,9 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
 
 ### Security
 
+- LLM requests (from T2.5, used by `tenet learn` from T2.8) offer the model no tools, send only redacted text inside
+  escaped `<data>` sections, take API keys only from environment variables, follow no redirect, read at most 1 MiB of
+  a response, and honour `HTTPS_PROXY`, `NO_PROXY` and `SSL_CERT_FILE` (a bundle over 1 MiB is a config error).
 - Size limits on everything Tenet reads from a repository or another tool (from T1.19). `tenet init`, `tenet uninstall`
   and `tenet doctor` report a file over its limit and leave it unchanged (AGENTS.md, CLAUDE.md, `.gitignore`,
   `.claude/settings.json`, git hook scripts, lefthook and pre-commit configs: 4 MiB; `.tenet/installed.yml`: 64 KiB);

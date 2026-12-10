@@ -30,7 +30,7 @@ public sealed class CorrectionsMigrationTests : IDisposable
         await Execute("INSERT INTO ai_edits (session_id, line_offset, seq, model, file, after_text, ts) VALUES ('s1', 0, 0, 'm', 'a.ts', 'x', 't');");
         await Execute("INSERT INTO commits (sha, ts, author, message, files_json) VALUES ('c1', 't', 'a', 'm', '[]');");
 
-        var result = await Runner(migrations).MigrateAsync(Token);
+        var result = await Runner(migrations.Take(3).ToList()).MigrateAsync(Token);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(3L, await Scalar("SELECT MAX(version) FROM schema_version;"));

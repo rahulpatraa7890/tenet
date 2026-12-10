@@ -198,7 +198,7 @@ The handoff is written by plain code, with no LLM call. Each field has a concret
 | `handoffs` | id, session_id, task, done_json, next_step, half_done_json, rejected_json, updated_at | Latest handoff state per session |
 | `model_profiles` (view) | model, rule_id, breaks, fixes, last_seen | Aggregated from `violations` on read; not a stored table |
 | `llm_results` | call_id, prompt_version, model, input_hash, output_json, created_at | Cache of validated LLM outputs, so the same redacted input is never paid for twice (SPEC.md §9.1) |
-| `llm_usage` | id, call_id, model, input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, latency_ms, outcome, from_cache, at | One row per LLM call made or answered from the cache; feeds the cost line of `tenet learn` (SPEC.md §9.1) |
+| `llm_usage` | id, call_id, model, input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, latency_ms, outcome (valid / invalid / timeout / failed), from_cache, at | One row per LLM call made or answered from the cache; feeds the cost line of `tenet learn` (SPEC.md §9.1) |
 | `leases` | name (primary key; only `learn` in v1), holder, expires_at | Keeps one `tenet learn` running at a time; a lease past `expires_at` is stale (SPEC.md §9; T2.8's migration) |
 
 Notes:

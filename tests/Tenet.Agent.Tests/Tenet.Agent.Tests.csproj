@@ -5,4 +5,9 @@
     <ProjectReference Include="../../src/Tenet.Core/Tenet.Core.csproj" />
   </ItemGroup>
 
+  <!-- A prompt file for the runner tests, embedded the way Tenet.Agent embeds its own (R-LLM-3). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Llm/Prompts/*.md" LogicalName="Tenet.Agent.Tests.Prompts.%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>
