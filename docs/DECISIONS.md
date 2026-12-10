@@ -6,6 +6,18 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-10 (Gate 1 evidence): G1-a … G1-d
+
+Phase 1's gate (S-10) found gaps in the evidence for FR-1, FR-3, FR-15 and FR-20. The owner decided how Gate 1 judges
+them. The new tests are evidence for behaviour that already exists; no product code changed.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| G1-a | FR-15: one end-to-end test sends a transcript and a commit holding a fake secret of every kind in `RedactionKind` (the fourteen built-in kinds and `extra`) through the capture hooks, and asserts that no secret value is in any value of any column of any row of any table in the database (every table listed in `sqlite_master`, each value read as text, a BLOB as UTF-8), in the raw bytes of any file under `.tenet/` (the database, its WAL and shared-memory files, the logs) or in the hooks' output. Each value is searched as written, JSON-escaped (as a JSON column or JSON log line would hold it) and, for a multi-line value (the private key), line by line (`EndToEndRedactionTests.FR15_EverySecretKind_ThroughCapture_ReachesNeitherTheDatabaseNorTheLogs`). Rule test files and LLM requests do not exist before Phase 3, so Gate 1 judges FR-15 on the database and the logs | `tests/Tenet.Cli.Tests/Capture/EndToEndRedactionTests.cs` |
+| G1-b | FR-1 and FR-3: process-level tests run the real `tenet hook claude-code <event>` as a child process, with a valid transcript (exit 0, the expected rows captured) and with a corrupt transcript (exit 0, failing open as SPEC §4 says, no crash): `HookProcessTests.FR01_…` and two `FR03_…`. No retries: every call must return exit 0 with no output the first time. Instead they are isolated: with `HookCompositionRootTests.TenetExecutable_StdinNeverCloses_StopsOnItsOwn_FailingOpen` they carry the xUnit trait `Category=HookProcess` and run in a collection with parallelization disabled (`HookProcessCollection`). xUnit assigns a collection to a whole class, so the whole `HookCompositionRootTests` class runs in that non-parallel collection, though only its stuck-stdin test carries the trait. CI's build-and-test job runs `dotnet test --filter "Category!=HookProcess"` and then, in a separate step, `dotnet test --filter "Category=HookProcess"`, so they run with nothing else in parallel. A plain local `dotnet test` still runs everything | `tests/Tenet.Cli.Tests/Capture/HookProcessTests.cs`, `tests/Tenet.Cli.Tests/HookProcessCollection.cs`, `.github/workflows/ci.yml` |
+| G1-c | Gate 1 judges FR-20 on its Phase 1 parts only: the `doctor` checks of ast-grep and of rule tests are deferred to their own tasks by T1.16-a | T1.16-a (this file) |
+| G1-d | The real-session capture for the gate runs in a separate clone, not in the working copy `D:\tenet` | — |
+
 ## Decided by the owner on 2026-12-08 (CI cross-platform fix, branch `fix/ci-cross-platform`): CI-a
 
 | # | Decision | Recorded in |

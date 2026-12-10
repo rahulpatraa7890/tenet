@@ -8,6 +8,11 @@ namespace Tenet.Cli.Tests;
 /// keeps Tenet's own budget counted from program start, and fails open on anything it cannot use (SPEC.md §3.3, §4.2).
 /// These calls run outside any repository, so the events capture nothing; capture is tested in Capture/HookCaptureTests.
 /// </summary>
+/// <remarks>
+/// The class runs in the <see cref="HookProcessCollection"/>, alone, because its stuck-stdin test times the real program
+/// against the 2 s budget; that test also carries the HookProcess category, which CI runs in its own step.
+/// </remarks>
+[Collection(HookProcessCollection.Name)]
 public sealed class HookCompositionRootTests
 {
     private const int TestTimeoutMs = 15_000;
@@ -296,6 +301,7 @@ public sealed class HookCompositionRootTests
     // faster of them. A first, unmeasured quick call absorbs the cost of the first start. The strict under-2 s wall-time
     // check belongs to the AOT timing test of T4.12 (R-PERF-1).
     [Fact(Timeout = TestTimeoutMs)]
+    [Trait("Category", HookProcessCollection.Category)]
     public async Task TenetExecutable_StdinNeverCloses_StopsOnItsOwn_FailingOpen()
     {
         await TimeQuickHookCallAsync();
