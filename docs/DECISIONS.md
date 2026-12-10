@@ -6,6 +6,18 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-10 (Gate 1 evidence): G1-a … G1-d
+
+Phase 1's gate (S-10) found gaps in the evidence for FR-1, FR-3, FR-15 and FR-20. The owner decided how Gate 1 judges
+them. The new tests are evidence for behaviour that already exists; no product code changed.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| G1-a | FR-15: one end-to-end test sends a transcript and a commit holding a fake secret of every kind in `RedactionKind` (the fourteen built-in kinds and `extra`) through the capture hooks, and asserts that no secret value is in any table or column of the database, in the raw database files, in any log file or in the hooks' output (`EndToEndRedactionTests.FR15_EverySecretKind_ThroughCapture_ReachesNeitherTheDatabaseNorTheLogs`). Rule test files and LLM requests do not exist before Phase 3, so Gate 1 judges FR-15 on the database and the logs | `tests/Tenet.Cli.Tests/Capture/EndToEndRedactionTests.cs` |
+| G1-b | FR-1 and FR-3: process-level tests run the real `tenet hook claude-code <event>` as a child process, with a valid transcript (exit 0, the expected rows captured) and with a corrupt transcript (exit 0, failing open as SPEC §4 says, no crash): `HookProcessTests.FR01_…` and two `FR03_…`. They run alone in their test assembly, and a call that the real 2 s budget stopped on a loaded machine (exit 1, itself a fail-open outcome of SPEC §3.3) is made again, as the AI tool's next hook call would | `tests/Tenet.Cli.Tests/Capture/HookProcessTests.cs` |
+| G1-c | Gate 1 judges FR-20 on its Phase 1 parts only: the `doctor` checks of ast-grep and of rule tests are deferred to their own tasks by T1.16-a | T1.16-a (this file) |
+| G1-d | The real-session capture for the gate runs in a separate clone, not in the working copy `D:\tenet` | — |
+
 ## Decided by the owner on 2026-12-08 (T1.18 static rule checks, approved at review): T1.18-a … T1.18-f
 
 The rules name the banned APIs in words; these are the readings `BannedSymbols.txt` implements, as accepted by the
