@@ -25,7 +25,7 @@ Read these, in this order, at the start of every session. Do not write code befo
 
 Breaking any of these makes the work unacceptable, whatever else it achieves. Full text and reasons are in `docs/requirements/RULES.md`.
 
-1. **Tasks in plan order.** Take the first unchecked task in PLAN.md. Do not skip, reorder, merge or add tasks. **Parallel waves** (owner approval, 2026-11-25): several tasks may run at the same time only when none needs another one's unmerged work. Each one has its own agent, its own branch `task/T<phase>.<n>`, its own git worktree and its own review, and they are merged into `main` one at a time, in plan order.
+1. **Tasks in plan order.** Take the first unchecked task in PLAN.md. Do not skip, reorder, merge or add tasks. **Parallel waves** (owner approval, 2026-11-25): several tasks may run at the same time only when none needs another one's unmerged work. Each one has its own agent, its own branch `task/T<phase>.<n>`, its own git worktree and its own review, and they are merged into `main` one at a time, in plan order within the wave.
 2. **Stay in scope.** Build only what the current task and v1 scope require. Nothing marked v2. No extra features, options, abstractions or "while I'm here" changes.
 3. **Documents first.** Code must match the documents. If the code needs to differ, the document changes first, with the owner's approval.
 4. **Test first.** Write the failing test, watch it fail, then write the code. Never delete, skip or weaken a test to get a green build.

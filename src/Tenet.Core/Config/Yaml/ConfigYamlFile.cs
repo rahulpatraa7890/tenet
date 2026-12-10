@@ -28,7 +28,7 @@ internal static class ConfigYamlFile
 
             // A FIFO or device reports a length of 0, and opening one for reading can wait for a writer (owner decision Q7,
             // 2026-12-08): a file that reports no content is not opened; its text is empty.
-            if (new FileInfo(path) is { Exists: true, Length: 0 })
+            if (ReportsNoContent(path))
             {
                 return Result<string>.Success(string.Empty);
             }
@@ -186,6 +186,15 @@ internal static class ConfigYamlFile
         }
 
         return null;
+    }
+
+    // The length is the one of the file a link points to: on Windows a link reports its own length, which is 0. A target
+    // that does not exist is left to the open, which reports it missing.
+    private static bool ReportsNoContent(string path)
+    {
+        var file = new FileInfo(path);
+        var measured = file.LinkTarget is null ? file : file.ResolveLinkTarget(returnFinalTarget: true);
+        return measured is FileInfo { Exists: true, Length: 0 };
     }
 
     private static Result<string> Missing(string label) =>

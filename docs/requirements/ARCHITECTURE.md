@@ -186,10 +186,10 @@ The handoff is written by plain code, with no LLM call. Each field has a concret
 | `schema_version` | version, applied_at | Drives migrations when Tenet is upgraded |
 | `sessions` | id, tool (claude-code / cursor), model, transcript_path, read_offset, started_at, ended_at, status (active / ended), transcript_missing_noted (0 / 1; migration 002) | One AI session, how far its transcript has been read, and whether a missing transcript was already logged (SPEC.md §7.1 step 3) |
 | `events` | payload_json shapes: user_msg `{text}`, ai_msg `{model,text}`, tool_call `{model,tool,input}` (input is the tool input as a JSON string), edit `{model,tool,file,replaced|null,written}`. Columns: id, session_id, line_offset, seq, ts, kind (user_msg / ai_msg / tool_call / edit), file, payload_json; unique (session_id, line_offset, seq) | Normalised transcript events (redacted). `line_offset` is the byte position of the transcript line, `seq` the item within it, so a re-read line is never stored twice |
-| `ai_edits` | id, session_id, line_offset, seq, model, file, before_hash, after_text, ts, source (live / history); unique (session_id, line_offset, seq) | What the AI wrote |
-| `commits` | sha, patch_id (NULL for merge and empty commits), ts, author, message, files_json | Git commits; `patch_id` lets an amended or rebased commit be counted once |
-| `clusters` | id, rule_statement, language, status (open / proposed / closed), close_reason, independent_size | A group of similar corrections; `independent_size` counts distinct commits or sessions |
-| `corrections` | id, source (chat / silent_git / review / bugfix), session_id, model, commit_sha, file, before, after, rule_statement, cluster_id, evidence_ref | A single observed correction |
+| `ai_edits` | id, session_id, line_offset, seq, model, file, before_hash, after_text, ts, source (live / history), matched_commit_sha (NULL = not yet matched to a commit; T2.1's migration); unique (session_id, line_offset, seq) | What the AI wrote |
+| `commits` | sha, patch_id (NULL for merge and empty commits), ts, author, message, files_json, corrections_scanned_at (NULL = not yet processed for silent corrections; T2.1's migration) | Git commits; `patch_id` lets an amended or rebased commit be counted once |
+| `clusters` | id, rule_statement, language, status (open / proposed / closed), close_reason, independent_size, created_at (C2 sees clusters newest first by it) | A group of similar corrections; `independent_size` counts distinct sessions (SPEC.md §7.4) |
+| `corrections` | id, source (chat / silent_git; the migration's CHECK allows only these two; review / bugfix are v2), session_id, model, commit_sha, file, language, ts, before, after, rule_statement, cluster_id, evidence_ref (format defined and documented by T2.1); unique (source, evidence_ref), so a resumed `learn` never stores a correction twice | A single observed correction |
 | `rule_candidates` | id, origin (learned / words / imported), cluster_id (learned only), summary, check_kind, check_body, fix, fix_rejected_reason, examples_json (words and imported), source_pack and source_rule (imported only), backtest_json, status (proposed / approved / rejected) | Proposed rule with evidence |
 | `rules` | id (slug), summary, check_path, created_from, approved_by, approved_at, mode | Index of `.tenet/rules/*.yml`, rebuilt from the files |
 | `violations` | id, rule_id, mode (shadow / warn / block), model (or `unknown`), tool, source (hook / pre-commit / ci), session_id, file, line, content_hash, ts, status (open / fixed / wrong / not_wanted / suppressed / bypassed), reason | Every check failure. Unique per rule, file, line, session and content hash |
@@ -199,6 +199,7 @@ The handoff is written by plain code, with no LLM call. Each field has a concret
 | `model_profiles` (view) | model, rule_id, breaks, fixes, last_seen | Aggregated from `violations` on read; not a stored table |
 | `llm_results` | call_id, prompt_version, model, input_hash, output_json, created_at | Cache of validated LLM outputs, so the same redacted input is never paid for twice (SPEC.md §9.1) |
 | `llm_usage` | id, call_id, model, input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, latency_ms, outcome, from_cache, at | One row per LLM call made or answered from the cache; feeds the cost line of `tenet learn` (SPEC.md §9.1) |
+| `leases` | name (primary key; only `learn` in v1), holder, expires_at | Keeps one `tenet learn` running at a time; a lease past `expires_at` is stale (SPEC.md §9; T2.8's migration) |
 
 Notes:
 
@@ -291,6 +292,8 @@ tenet/
 | `tenet fix` file writer | `src/Tenet.Checks/Fixes/` |
 | History importer, which reads the Claude Code folder | `src/Tenet.Capture/History/` |
 | Release and CI workflows | `.github/` |
+
+**The one `HttpClient` owner** (owner decision 2026-12-10, DECISIONS P2-26). `LlmHttpClientFactory` in `src/Tenet.Agent/Llm/` is the only file that touches `HttpClient`: it builds the handler (proxy, `NO_PROXY`, custom CA, response limit), creates the `HttpClient` and builds the Microsoft.Extensions.AI `IChatClient` from it. The same single class also implements the Anthropic transport interface (send the request, bounded read of the response); no second class in that file touches `HttpClient`, so R-ARCH-4 and R-ARCH-9 ("the one class") hold. Every class other than `LlmHttpClientFactory` receives an `IChatClient` or the transport interface, never an `HttpClient`. `anthropic` uses Tenet's own `IChatClient` adapter, which builds the JSON on top of the transport. It is the one `.editorconfig` exemption in `Tenet.Agent` (R-ARCH-9), added in T2.5.
 
 ---
 
