@@ -37,26 +37,31 @@ internal sealed class FinalAiTextBuilder
         }
 
         var replaced = LineEndings.ToLf(edit.ReplacedText);
-        var target = FindRegion(regions, file, replaced);
-        if (target is null)
+        var holders = RegionsHolding(regions, file, replaced);
+        if (holders.Count == 0)
         {
             regions.Add(new OpenRegion(file, written, edit.AiEdit, position));
+            return;
         }
-        else
+
+        // The edit joins the region changed last, the likeliest to still be in the file. A replace_all edit also
+        // changes every other region holding the text, as Claude Code changes the whole file (DECISIONS P2-2d).
+        var joined = holders.MaxBy(r => r.LastChange)!;
+        List<OpenRegion> changed = edit.ReplaceAll ? holders : [joined];
+        foreach (var region in changed)
         {
-            target.Replace(replaced, written, edit.ReplaceAll, edit.AiEdit, position);
+            region.Replace(replaced, written, edit.ReplaceAll, edit.AiEdit);
         }
+
+        joined.MarkChanged(position);
     }
 
-    // Empty replaced text occurs in every text, so it would join an arbitrary region; it starts its own. When several
-    // regions hold the replaced text, the one changed last is the likeliest to still be in the file.
-    private static OpenRegion? FindRegion(List<OpenRegion> regions, string file, string replaced) =>
+    // Empty replaced text occurs in every text, so it would join an arbitrary region; it starts its own.
+    private static List<OpenRegion> RegionsHolding(List<OpenRegion> regions, string file, string replaced) =>
         replaced.Length == 0
-            ? null
-            : regions
-                .Where(r => string.Equals(r.File, file, StringComparison.Ordinal)
-                    && r.Text.Contains(replaced, StringComparison.Ordinal))
-                .MaxBy(r => r.LastChange);
+            ? []
+            : regions.FindAll(r => string.Equals(r.File, file, StringComparison.Ordinal)
+                && r.Text.Contains(replaced, StringComparison.Ordinal));
 
     private sealed class OpenRegion(string file, string text, AiEdit firstEdit, int position)
     {
@@ -71,7 +76,7 @@ internal sealed class FinalAiTextBuilder
         public IReadOnlyList<AiEdit> Chain => chain;
 
         // A replace_all edit replaces every occurrence; any other edit only the first (DECISIONS P2-2a (4), P2-2c).
-        public void Replace(string replaced, string written, bool replaceAll, AiEdit aiEdit, int changePosition)
+        public void Replace(string replaced, string written, bool replaceAll, AiEdit aiEdit)
         {
             if (replaceAll)
             {
@@ -84,7 +89,8 @@ internal sealed class FinalAiTextBuilder
             }
 
             chain.Add(aiEdit);
-            LastChange = changePosition;
         }
+
+        public void MarkChanged(int changePosition) => LastChange = changePosition;
     }
 }

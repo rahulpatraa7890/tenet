@@ -153,17 +153,64 @@ public sealed class FinalAiTextBuilderTests
         Assert.Equal(committed, region.FinalText);
     }
 
-    // DECISIONS P2-2c: containment still decides which region the edit joins; replace_all changes only that region.
+    // DECISIONS P2-2d: like Claude Code across the whole file, a replace_all edit changes every region of that file that
+    // contains its replaced text, and is in the chain of each region it changed. Other files are not touched.
     [Fact]
-    public void ReplaceAllEdit_ChangesOnlyTheRegionItJoins()
+    public void FR04_ReplaceAllEdit_ChangesEveryRegionOfTheFileThatContainsIt_AndJoinsEachChain()
+    {
+        var first = Edit(1, FileA, "x", "a one a");
+        var other = Edit(2, FileB, "y", "a b");
+        var second = Edit(3, FileA, "z", "a two a");
+        var third = Edit(4, FileA, "q", "nothing");
+        var all = Edit(5, FileA, "a", "c", replaceAll: true);
+
+        var regions = builder.Build([first, other, second, third, all]);
+
+        Assert.Equal(
+            [(FileA, "c one c"), (FileB, "a b"), (FileA, "c two c"), (FileA, "nothing")],
+            regions.Select(r => (r.File, r.FinalText)));
+        Assert.Equal([first.AiEdit, all.AiEdit], regions[0].Chain);
+        Assert.Equal([other.AiEdit], regions[1].Chain);
+        Assert.Equal([second.AiEdit, all.AiEdit], regions[2].Chain);
+        Assert.Equal([third.AiEdit], regions[3].Chain);
+    }
+
+    // DECISIONS P2-2d: the edit joins the most recently changed of the regions it changed; only that one becomes the
+    // most recently changed region, so the next edit whose text both hold updates it.
+    [Fact]
+    public void ReplaceAllEdit_JoinsTheMostRecentlyChangedRegion_WhichTheNextEditUpdates()
     {
         var first = Edit(1, FileA, "x", "a one a");
         var second = Edit(2, FileA, "y", "a two a");
-        var third = Edit(3, FileA, "a", "c", replaceAll: true);
+        var all = Edit(3, FileA, "a", "c", replaceAll: true);
+        var next = Edit(4, FileA, "c", "d");
 
-        var regions = builder.Build([first, second, third]);
+        var regions = builder.Build([first, second, all, next]);
 
-        Assert.Equal(["a one a", "c two c"], regions.Select(r => r.FinalText));
+        Assert.Equal(["c one c", "d two c"], regions.Select(r => r.FinalText));
+    }
+
+    [Fact]
+    public void ReplaceAllEdit_WhoseWrittenTextContainsTheReplacedText_ReplacesEachOriginalOccurrenceOnce()
+    {
+        var first = Edit(1, FileA, "x", "a b a");
+        var all = Edit(2, FileA, "a", "aa", replaceAll: true);
+
+        var region = Assert.Single(builder.Build([first, all]));
+
+        Assert.Equal("aa b aa", region.FinalText);
+    }
+
+    [Fact]
+    public void ReplaceAllEdit_WhoseReplacedTextIsInNoRegion_StartsANewRegion()
+    {
+        var first = Edit(1, FileA, "x", "alpha");
+        var all = Edit(2, FileA, "beta", "gamma", replaceAll: true);
+
+        var regions = builder.Build([first, all]);
+
+        Assert.Equal(["alpha", "gamma"], regions.Select(r => r.FinalText));
+        Assert.Equal([all.AiEdit], regions[1].Chain);
     }
 
     [Fact]
