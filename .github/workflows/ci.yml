@@ -11,9 +11,10 @@ on:
     paths-ignore: ['docs/**', '**/*.md', 'LICENSE']
   workflow_dispatch:
 
-# A newer run on the same ref cancels the older one, except on main, where every commit keeps its run.
+# A newer run on the same ref cancels the older one. On main the group is the commit itself, so no run there is
+# cancelled or replaced while it waits: every commit on main keeps its run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # R-DEP-4: smallest permissions; actions pinned to full commit hashes.
