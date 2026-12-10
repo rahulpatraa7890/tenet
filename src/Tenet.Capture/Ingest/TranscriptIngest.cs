@@ -160,12 +160,14 @@ public sealed class TranscriptIngest
         }
     }
 
+    // The length is the one of the file a link points to: on Windows a link reports its own length, which is 0.
     private static bool ReportsNoContent(string path)
     {
         try
         {
             var file = new FileInfo(path);
-            return file.Exists && file.Length == 0;
+            var measured = file.LinkTarget is null ? file : file.ResolveLinkTarget(returnFinalTarget: true);
+            return measured is FileInfo { Exists: true, Length: 0 };
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
