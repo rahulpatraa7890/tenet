@@ -22,4 +22,13 @@ internal static class ColumnValues
     public static readonly EnumColumn<AiEditSource> AiEditSource = new(
         (Domain.AiEditSource.Live, "live"),
         (Domain.AiEditSource.History, "history"));
+
+    public static readonly EnumColumn<CorrectionSource> CorrectionSource = new(
+        (Domain.CorrectionSource.Chat, "chat"),
+        (Domain.CorrectionSource.SilentGit, "silent_git"));
+
+    public static readonly EnumColumn<ClusterStatus> ClusterStatus = new(
+        (Domain.ClusterStatus.Open, "open"),
+        (Domain.ClusterStatus.Proposed, "proposed"),
+        (Domain.ClusterStatus.Closed, "closed"));
 }

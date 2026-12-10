@@ -21,7 +21,7 @@ public sealed class CaptureMigrationTests : IDisposable
     }
 
     // S-5: the migration-from-previous-version test. Before 001 the database has only an empty schema_version; it moves
-    // through every migration to the newest version (002 since T1.8).
+    // through every migration to the newest version (003 since T2.1, which added clusters and corrections).
     [Fact]
     public async Task DatabaseAtVersionZero_MovesToTheNewestVersionWithTheCaptureTables()
     {
@@ -30,17 +30,17 @@ public sealed class CaptureMigrationTests : IDisposable
         var result = await Runner().MigrateAsync(Token);
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(2L, await Scalar("SELECT MAX(version) FROM schema_version;"));
+        Assert.Equal(3L, await Scalar("SELECT MAX(version) FROM schema_version;"));
         Assert.Equal(
-            ["ai_edits", "commits", "events", "schema_version", "sessions"],
+            ["ai_edits", "clusters", "commits", "corrections", "events", "schema_version", "sessions"],
             await Strings("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name;"));
     }
 
     [Theory]
     [InlineData("sessions", "id,tool,model,transcript_path,read_offset,started_at,ended_at,status,transcript_missing_noted")]
     [InlineData("events", "id,session_id,line_offset,seq,ts,kind,file,payload_json")]
-    [InlineData("ai_edits", "id,session_id,line_offset,seq,model,file,before_hash,after_text,ts,source")]
-    [InlineData("commits", "sha,patch_id,ts,author,message,files_json")]
+    [InlineData("ai_edits", "id,session_id,line_offset,seq,model,file,before_hash,after_text,ts,source,matched_commit_sha")]
+    [InlineData("commits", "sha,patch_id,ts,author,message,files_json,corrections_scanned_at")]
     public async Task Tables_HaveTheColumnsOfTheDataModel(string table, string columns)
     {
         await Runner().MigrateAsync(Token);
@@ -92,7 +92,7 @@ public sealed class CaptureMigrationTests : IDisposable
         Assert.True((await Runner(migrations.Take(1).ToList()).MigrateAsync(Token)).IsSuccess);
         await Execute("INSERT INTO sessions (id, tool, model, started_at, read_offset) VALUES ('s1', 'claude-code', 'm', 't', 42);");
 
-        var result = await Runner().MigrateAsync(Token);
+        var result = await Runner(migrations.Take(2).ToList()).MigrateAsync(Token);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(2L, await Scalar("SELECT MAX(version) FROM schema_version;"));

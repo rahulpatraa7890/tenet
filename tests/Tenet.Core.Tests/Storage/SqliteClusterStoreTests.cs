@@ -1,0 +1,277 @@
+using Tenet.Core.Domain;
+using Tenet.Core.Storage;
+
+namespace Tenet.Core.Tests.Storage;
+
+// IClusterStore (SPEC.md §6, §7.4; ARCHITECTURE.md §5 clusters) against a real temp-file database.
+public sealed class SqliteClusterStoreTests : IAsyncLifetime
+{
+    private static readonly DateTimeOffset Created = new(2026, 12, 10, 11, 0, 0, TimeSpan.Zero);
+
+    private CorrectionStoreFixture fixture = null!;
+
+    public async ValueTask InitializeAsync() => fixture = await CorrectionStoreFixture.CreateAsync();
+
+    public ValueTask DisposeAsync()
+    {
+        fixture.Dispose();
+        return ValueTask.CompletedTask;
+    }
+
+    private SqliteClusterStore Store => fixture.Clusters;
+
+    private StoreDatabase Database => fixture.Database;
+
+    [Fact]
+    public async Task FR06_Add_StartsAnOpenClusterOfOneWithTheCorrectionsLanguage()
+    {
+        var correction = await fixture.StoreAsync(fixture.Silent(TestKeys.Session1, TestKeys.Sha, 0, language: "python"));
+
+        var id = (await Store.AddAsync(NewCluster("Use the repository layer."), correction, Token)).Value;
+
+        Assert.NotNull(id);
+        var cluster = (await Store.GetAsync(id.Value, Token)).Value;
+        Assert.NotNull(cluster);
+        Assert.Equal(
+            (id.Value, "Use the repository layer.", "python", ClusterStatus.Open, (string?)null, 1, Created),
+            (cluster.Id, cluster.RuleStatement, cluster.Language, cluster.Status, cluster.CloseReason, cluster.IndependentSize, cluster.CreatedAt));
+        Assert.Equal(id, await ClusterOf(correction));
+    }
+
+    // SPEC.md §7.4: a silent correction gets its rule statement from C2 when it is clustered.
+    [Fact]
+    public async Task Add_GivesASilentCorrectionTheClustersStatement()
+    {
+        var correction = await fixture.StoreAsync(fixture.Silent(TestKeys.Session1, TestKeys.Sha, 0));
+
+        await Store.AddAsync(NewCluster("Use the repository layer."), correction, Token);
+
+        Assert.Equal("Use the repository layer.", await StatementOf(correction));
+    }
+
+    // SPEC.md §7.4: a chat correction keeps the statement C1 gave it.
+    [Fact]
+    public async Task Add_KeepsAChatCorrectionsOwnStatement()
+    {
+        var correction = await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0, ruleStatement: "From C1."));
+
+        await Store.AddAsync(NewCluster("From C2."), correction, Token);
+
+        Assert.Equal("From C1.", await StatementOf(correction));
+    }
+
+    [Fact]
+    public async Task Add_ForACorrectionAlreadyInACluster_CreatesNothing()
+    {
+        var correction = await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0));
+        await Store.AddAsync(NewCluster("first"), correction, Token);
+
+        var second = await Store.AddAsync(NewCluster("second"), correction, Token);
+
+        Assert.True(second.IsSuccess);
+        Assert.Null(second.Value);
+        Assert.Equal(1L, await Database.ScalarAsync("SELECT COUNT(*) FROM clusters;"));
+    }
+
+    [Fact]
+    public async Task Add_ForAnUnknownCorrection_CreatesNothing()
+    {
+        var added = await Store.AddAsync(NewCluster("r"), 42, Token);
+
+        Assert.True(added.IsSuccess);
+        Assert.Null(added.Value);
+        Assert.Equal(0L, await Database.ScalarAsync("SELECT COUNT(*) FROM clusters;"));
+    }
+
+    // SPEC.md §7.4 and DECISIONS P2-4: corrections count as independent only when they come from different sessions.
+    [Fact]
+    public async Task FR06_CorrectionsFromDifferentSessions_AreIndependent()
+    {
+        var cluster = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)));
+        var other = await fixture.StoreAsync(fixture.Chat(TestKeys.Session2, 0));
+
+        var added = await Store.AddCorrectionAsync(cluster, other, Database.Redact("r"), Token);
+
+        Assert.True(added.Value);
+        Assert.Equal(2, await SizeOf(cluster));
+        Assert.Equal(cluster, await ClusterOf(other));
+    }
+
+    // SPEC.md §7.4: three edits in one sitting count as one.
+    [Fact]
+    public async Task FR06_ThreeCorrectionsFromOneSession_CountOnce()
+    {
+        var cluster = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)));
+
+        foreach (var offset in new long[] { 100, 200 })
+        {
+            Assert.True((await Store.AddCorrectionAsync(
+                cluster, await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, offset)), Database.Redact("r"), Token)).Value);
+        }
+
+        Assert.Equal(1, await SizeOf(cluster));
+        Assert.Equal(3L, await Database.ScalarAsync("SELECT COUNT(*) FROM corrections WHERE cluster_id IS NOT NULL;"));
+    }
+
+    // DECISIONS P2-4: silent corrections whose AI edits came from session S count once, together with S's chat
+    // corrections, even when they come from different commits.
+    [Fact]
+    public async Task FR06_SilentCorrectionsFromDifferentCommitsOfOneSession_CountOnceWithItsChatCorrection()
+    {
+        var cluster = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)));
+
+        await Store.AddCorrectionAsync(cluster, await fixture.StoreAsync(fixture.Silent(TestKeys.Session1, TestKeys.Sha, 0)), Database.Redact("r"), Token);
+        await Store.AddCorrectionAsync(cluster, await fixture.StoreAsync(fixture.Silent(TestKeys.Session1, TestKeys.OtherSha, 0)), Database.Redact("r"), Token);
+
+        Assert.Equal(1, await SizeOf(cluster));
+
+        await Store.AddCorrectionAsync(cluster, await fixture.StoreAsync(fixture.Silent(TestKeys.Session2, TestKeys.OtherSha, 1)), Database.Redact("r"), Token);
+
+        Assert.Equal(2, await SizeOf(cluster));
+    }
+
+    [Fact]
+    public async Task AddCorrection_GivesASilentCorrectionTheStatementAndKeepsAChatOne()
+    {
+        var cluster = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)));
+        var silent = await fixture.StoreAsync(fixture.Silent(TestKeys.Session2, TestKeys.Sha, 0));
+        var chat = await fixture.StoreAsync(fixture.Chat(TestKeys.Session2, 0, ruleStatement: "From C1."));
+
+        await Store.AddCorrectionAsync(cluster, silent, Database.Redact("From C2."), Token);
+        await Store.AddCorrectionAsync(cluster, chat, Database.Redact("From C2."), Token);
+
+        Assert.Equal(("From C2.", "From C1."), (await StatementOf(silent), await StatementOf(chat)));
+    }
+
+    // DECISIONS P2-20: a correction may join a proposed cluster; that raises its size.
+    [Fact]
+    public async Task FR06_AddCorrection_ToAProposedCluster_RaisesItsSize()
+    {
+        var cluster = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)));
+        await Database.ExecuteAsync($"UPDATE clusters SET status = 'proposed' WHERE id = {cluster};");
+
+        var added = await Store.AddCorrectionAsync(cluster, await fixture.StoreAsync(fixture.Chat(TestKeys.Session2, 0)), Database.Redact("r"), Token);
+
+        Assert.True(added.Value);
+        Assert.Equal(2, await SizeOf(cluster));
+        Assert.Equal(ClusterStatus.Proposed, (await Store.GetAsync(cluster, Token)).Value!.Status);
+    }
+
+    [Fact]
+    public async Task AddCorrection_ToAClosedCluster_ChangesNothing()
+    {
+        var cluster = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)));
+        await Database.ExecuteAsync($"UPDATE clusters SET status = 'closed', close_reason = 'no rule' WHERE id = {cluster};");
+        var other = await fixture.StoreAsync(fixture.Chat(TestKeys.Session2, 0));
+
+        var added = await Store.AddCorrectionAsync(cluster, other, Database.Redact("r"), Token);
+
+        Assert.True(added.IsSuccess);
+        Assert.False(added.Value);
+        Assert.Null(await ClusterOf(other));
+        Assert.Equal(1, await SizeOf(cluster));
+    }
+
+    // SPEC.md §7.4: C2 is shown only clusters of the correction's language.
+    [Fact]
+    public async Task AddCorrection_OfAnotherLanguage_ChangesNothing()
+    {
+        var cluster = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)));
+        var python = await fixture.StoreAsync(fixture.Chat(TestKeys.Session2, 0, language: "python"));
+
+        var added = await Store.AddCorrectionAsync(cluster, python, Database.Redact("r"), Token);
+
+        Assert.False(added.Value);
+        Assert.Null(await ClusterOf(python));
+    }
+
+    [Fact]
+    public async Task AddCorrection_AlreadyInACluster_ChangesNothing()
+    {
+        var first = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)));
+        var moved = await fixture.StoreAsync(fixture.Chat(TestKeys.Session2, 0));
+        var second = await ClusterWith(moved);
+
+        var added = await Store.AddCorrectionAsync(first, moved, Database.Redact("r"), Token);
+
+        Assert.False(added.Value);
+        Assert.Equal(second, await ClusterOf(moved));
+        Assert.Equal((1, 1), (await SizeOf(first), await SizeOf(second)));
+    }
+
+    [Fact]
+    public async Task AddCorrection_WithAnUnknownClusterOrCorrection_ChangesNothing()
+    {
+        var cluster = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)));
+        var other = await fixture.StoreAsync(fixture.Chat(TestKeys.Session2, 0));
+
+        Assert.False((await Store.AddCorrectionAsync(cluster + 1, other, Database.Redact("r"), Token)).Value);
+        Assert.False((await Store.AddCorrectionAsync(cluster, other + 1, Database.Redact("r"), Token)).Value);
+        Assert.Null(await ClusterOf(other));
+    }
+
+    [Fact]
+    public async Task Get_AnUnknownCluster_ReturnsNull()
+    {
+        Assert.Null((await Store.GetAsync(7, Token)).Value);
+    }
+
+    // SPEC.md §7.4 and DECISIONS P2-20: C2 sees the open and proposed clusters of the same language, newest first by
+    // created_at, at most 50.
+    [Fact]
+    public async Task FR06_ListForClustering_ReturnsOpenAndProposedClustersOfTheLanguageNewestFirst()
+    {
+        var older = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)), Created);
+        var newer = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 1)), Created.AddMinutes(5));
+        var proposed = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 2)), Created.AddMinutes(1));
+        var closed = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 3)), Created.AddMinutes(9));
+        await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 4, language: "python")), Created.AddMinutes(9));
+        await Database.ExecuteAsync($"UPDATE clusters SET status = 'proposed' WHERE id = {proposed};");
+        await Database.ExecuteAsync($"UPDATE clusters SET status = 'closed' WHERE id = {closed};");
+
+        var listed = (await Store.ListForClusteringAsync(Database.Redact("typescript"), Token)).Value;
+
+        Assert.Equal([newer, proposed, older], listed.Select(cluster => cluster.Id));
+    }
+
+    [Fact]
+    public async Task ListForClustering_ReturnsAtMostFifty()
+    {
+        for (var i = 0; i < IClusterStore.ClusteringLimit + 2; i++)
+        {
+            await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, i)), Created.AddSeconds(i));
+        }
+
+        var listed = (await Store.ListForClusteringAsync(Database.Redact("typescript"), Token)).Value;
+
+        Assert.Equal(50, listed.Count);
+        Assert.Equal(Created.AddSeconds(51), listed[0].CreatedAt);
+    }
+
+    [Fact]
+    public async Task CreatedAt_IsStoredAsUtcIsoText()
+    {
+        await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)), Created.ToOffset(TimeSpan.FromHours(-3)));
+
+        Assert.Equal("2026-12-10T11:00:00.0000000+00:00", await Database.ScalarAsync("SELECT created_at FROM clusters;"));
+    }
+
+    private static CancellationToken Token => StoreDatabase.Token;
+
+    private NewCluster NewCluster(string ruleStatement) => new(Database.Redact(ruleStatement), Created);
+
+    private async Task<long> ClusterWith(long correction, DateTimeOffset? createdAt = null)
+    {
+        var id = (await Store.AddAsync(new NewCluster(Database.Redact("r"), createdAt ?? Created), correction, Token)).Value;
+        Assert.NotNull(id);
+        return id.Value;
+    }
+
+    private async Task<int> SizeOf(long cluster) => (await Store.GetAsync(cluster, Token)).Value!.IndependentSize;
+
+    private async Task<long?> ClusterOf(long correction) =>
+        await Database.ScalarAsync($"SELECT cluster_id FROM corrections WHERE id = {correction};") is long id ? id : null;
+
+    private async Task<string?> StatementOf(long correction) =>
+        await Database.ScalarAsync($"SELECT rule_statement FROM corrections WHERE id = {correction};") as string;
+}

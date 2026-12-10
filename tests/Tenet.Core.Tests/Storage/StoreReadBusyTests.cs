@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using Tenet.Core.Domain;
 using Tenet.Core.Results;
 using Tenet.Core.Storage;
 
@@ -55,6 +56,22 @@ public sealed class StoreReadBusyTests : IAsyncLifetime
     [Fact]
     public async Task SessionStore_ListWithTranscript_WhileLocked_ReturnsDatabaseBusy() =>
         AssertBusy(await new SqliteSessionStore(shortWait).ListWithTranscriptAsync(Token));
+
+    [Fact]
+    public async Task CorrectionStore_Get_WhileLocked_ReturnsDatabaseBusy() =>
+        AssertBusy(await new SqliteCorrectionStore(shortWait).GetAsync(EvidenceRef.ForChat(TestKeys.Session1, 0, 0), Token));
+
+    [Fact]
+    public async Task CorrectionStore_ListUnclustered_WhileLocked_ReturnsDatabaseBusy() =>
+        AssertBusy(await new SqliteCorrectionStore(shortWait).ListUnclusteredAsync(Token));
+
+    [Fact]
+    public async Task ClusterStore_Get_WhileLocked_ReturnsDatabaseBusy() =>
+        AssertBusy(await new SqliteClusterStore(shortWait).GetAsync(1, Token));
+
+    [Fact]
+    public async Task ClusterStore_ListForClustering_WhileLocked_ReturnsDatabaseBusy() =>
+        AssertBusy(await new SqliteClusterStore(shortWait).ListForClusteringAsync(database.Redact("typescript"), Token));
 
     private static CancellationToken Token => StoreDatabase.Token;
 
