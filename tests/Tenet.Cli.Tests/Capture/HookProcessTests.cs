@@ -11,18 +11,14 @@ namespace Tenet.Cli.Tests.Capture;
 /// </summary>
 /// <remarks>
 /// The real program keeps the real 2 s budget of SPEC.md §3.3, and this is the JIT build, whose start-up varies with the
-/// machine's load. So the class runs alone (no other test of this assembly beside it), and a call that the budget stopped
-/// (exit 1, "did not finish within", itself a fail-open outcome of §3.3) is made again, as the AI tool's next hook call
-/// would; capture is idempotent (FR-1), so the outcome checked is that of a call that finished: exit 0 and its rows.
+/// machine's load. There are no retries: every call must return exit 0 with no output the first time. Instead the tests
+/// are isolated (owner decision 2026-12-10, G1-b): they carry the HookProcess category and run in the
+/// <see cref="HookProcessCollection"/>, alone in this assembly, and CI runs the category in its own step.
 /// </remarks>
-[Trait("Category", "Integration")]
+[Trait("Category", HookProcessCollection.Category)]
 [Collection(HookProcessCollection.Name)]
 public sealed class HookProcessTests : IDisposable
 {
-    private const int MaximumAttempts = 15;
-
-    private static readonly TimeSpan RetryPause = TimeSpan.FromSeconds(2);
-
     private static readonly TimeSpan ProcessTimeout = TimeSpan.FromSeconds(60);
 
     private readonly CaptureRepository repository = CaptureRepository.Create();
@@ -119,26 +115,9 @@ public sealed class HookProcessTests : IDisposable
     // pays that cost, so the measured calls run within the hook budget of SPEC.md §3.3.
     private static async Task WarmUpAsync() => await RunTenetAsync(["hook", "git", "post-commit"], [], Path.GetTempPath());
 
-    /// <summary>
-    /// Runs the hook; a call the 2 s budget stopped is made again (see the class remarks), at most
-    /// <see cref="MaximumAttempts"/> times, after a pause that lets a burst of load from other test processes pass. Any
-    /// other outcome, and every attempt's, must fail open: never exit 2.
-    /// </summary>
-    private async Task<(int ExitCode, string Stdout, string Stderr)> HookAsync(string hookEvent, byte[] payload)
-    {
-        for (var attempt = 1; ; attempt++)
-        {
-            var result = await RunTenetAsync(["hook", "claude-code", hookEvent], payload, repository.Root);
-            Assert.NotEqual(2, result.ExitCode);
-            var stoppedByTheBudget = result.ExitCode == 1 && result.Stderr.Contains("did not finish within", StringComparison.Ordinal);
-            if (!stoppedByTheBudget || attempt == MaximumAttempts)
-            {
-                return result;
-            }
-
-            await Task.Delay(RetryPause, Token);
-        }
-    }
+    /// <summary>Runs <c>tenet hook claude-code &lt;event&gt;</c> once in this repository, with <paramref name="payload"/> on stdin.</summary>
+    private Task<(int ExitCode, string Stdout, string Stderr)> HookAsync(string hookEvent, byte[] payload) =>
+        RunTenetAsync(["hook", "claude-code", hookEvent], payload, repository.Root);
 
     private static async Task<(int ExitCode, string Stdout, string Stderr)> RunTenetAsync(string[] args, byte[] payload, string workingDirectory)
     {

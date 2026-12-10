@@ -32,7 +32,10 @@ jobs:
         with:
           global-json-file: global.json
       - run: dotnet build -c Release
-      - run: dotnet test -c Release --no-build
+      # The HookProcess tests run the real `tenet hook` program against its 2 s budget, so they run in their own step,
+      # with nothing else in parallel (owner decision 2026-12-10, G1-b in docs/DECISIONS.md).
+      - run: dotnet test -c Release --no-build --filter "Category!=HookProcess"
+      - run: dotnet test -c Release --no-build --filter "Category=HookProcess"
 
   # Native AOT does not cross-compile between operating systems, so each RID builds on a matching runner.
   # glibc builds use the oldest supported Ubuntu image; musl builds run in an Alpine SDK container whose SDK version
