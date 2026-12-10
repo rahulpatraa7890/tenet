@@ -4,10 +4,11 @@ Date: 2026-12-10. Written per `.claude/skills/tenet-close-phase` (S-10) against 
 `fix/single-file-sqlite`). All 19 tasks (T1.1 … T1.19) are ticked in `docs/requirements/PLAN.md` and merged into
 `main`. Gate 1 is judged with the owner's decisions G1-a … G1-d (`docs/DECISIONS.md`, 2026-12-10).
 
-**Gate 1 result: PASSED on all nine gate items**, with the limits stated under items 3, 6 and 8. Two things outside
-the gate items remain for the owner: confirming the reviews that git cannot show (S-10 step 3, below), and re-running
-the osx-arm64 AOT job of main run 48509733718, which GitHub cancelled for lack of a runner (the same code passed on
-all eight RIDs in run 48506559870). Phase 2 has not started; it waits for the owner (S-10 step 7).
+**Gate 1 result: PASSED on all nine gate items**, with the limits stated under items 3, 6 and 8. The reviews that git
+cannot show are confirmed by the owner (S-10 step 3, below). The osx-arm64 AOT job of main run 48509733718, which
+GitHub cancelled for lack of a runner, has been re-run (attempt 2, still queued when this was written; the same code
+passed on all eight RIDs in run 48506559870). Phase 2 has not started; the owner approved wave 1 to start once this
+report is merged (S-10 step 7).
 
 ## What was built
 
@@ -48,7 +49,7 @@ all eight RIDs in run 48506559870). Phase 2 has not started; it waits for the ow
 | Architecture tests | `dotnet test tests/Tenet.Core.Tests --no-build --filter "FullyQualifiedName~Architecture"` | 221 passed, 0 failed, 0 skipped (includes the R-ARCH-8 project-reference test and the T1.18 banned-API probe build) |
 | AOT publish | `dotnet publish src/Tenet.Cli -c Release -r win-x64 /p:PublishAot=true -warnaserror` (vswhere on `PATH`) | succeeded, so 0 warnings; `tenet.exe` 9,347,584 bytes plus `e_sqlite3.dll` 1,978,880 bytes; `tenet.exe --version` prints `0.1.0` |
 | Package audit | `dotnet list package --vulnerable --include-transitive` | all 16 projects: "has no vulnerable packages given the current sources" |
-| Main CI, run 48509733718 on `b1fe899` | `gh run watch` / `gh run view` | conclusion **failure**, but no build or test failed: build and test **success** on windows-latest, ubuntu-22.04 and macos-latest (each including the separate `Category=HookProcess` step, 4 passed); AOT publish **success** for win-x64, win-arm64, osx-x64, linux-x64, linux-arm64, linux-musl-x64, linux-musl-arm64; AOT publish osx-arm64 **cancelled** after 15 minutes in the queue ("The job was not acquired by Runner of type hosted even after multiple attempts"; macOS arm64 capacity), so it never ran. Counts (passed/failed/skipped): Windows Core 1,243/0/2, Cli 574/0/2, Capture 191/0/1; Linux and macOS Core 1,234/0/11, Cli 573/0/3, Capture 190/0/2; Hooks 130, Profiles 84, Handoff 20 on all three. The same source tree (`git diff --stat 9db6f6d b1fe899` lists 7 files, all documents) passed every job, osx-arm64 included, in run 48506559870 on the branch tip `9db6f6d`. Main runs on `fc7262e` (48498087396) and `8489fe5` (48500644314) were all green. The cancelled job needs a re-run to make `main` green |
+| Main CI, run 48509733718 on `b1fe899` | `gh run watch` / `gh run view` | conclusion **failure**, but no build or test failed: build and test **success** on windows-latest, ubuntu-22.04 and macos-latest (each including the separate `Category=HookProcess` step, 4 passed); AOT publish **success** for win-x64, win-arm64, osx-x64, linux-x64, linux-arm64, linux-musl-x64, linux-musl-arm64; AOT publish osx-arm64 **cancelled** after 15 minutes in the queue ("The job was not acquired by Runner of type hosted even after multiple attempts"; macOS arm64 capacity), so it never ran. Counts (passed/failed/skipped): Windows Core 1,243/0/2, Cli 574/0/2, Capture 191/0/1; Linux and macOS Core 1,234/0/11, Cli 573/0/3, Capture 190/0/2; Hooks 130, Profiles 84, Handoff 20 on all three. The same source tree (`git diff --stat 9db6f6d b1fe899` lists 7 files, all documents) passed every job, osx-arm64 included, in run 48506559870 on the branch tip `9db6f6d`. Main runs on `fc7262e` (48498087396) and `8489fe5` (48500644314) were all green. The cancelled job has been re-run (attempt 2, queued at the time of writing; result not seen here) |
 
 The 25 local skips are all tests that need a symbolic link (this machine may not create one), a FIFO, `/dev/zero` or
 the Unix file mode. The Windows-only short-name and verbatim-path tests ran. No test was newly skipped.
@@ -80,7 +81,7 @@ delay; the session's model is recorded.*
 |---|---|---|
 | Every Phase 1 task ticked | **MET** | PLAN.md: T1.1 … T1.19 all `[x]` |
 | Every task merged into `main` | **MET** | Merge commits on `main`: T1.1 `950883f` + `7b689a9`, T1.2 `34259d6`, T1.3 `9a6dcf3`, T1.4 `7ab5da4`, T1.5 `6e245ca`, T1.6 `4bdaf2d`, T1.7 `9dfb0fd` + `a297988`, T1.8 `d1fc05b`, T1.9 `57e0b3d`, T1.10 `b35b705`, T1.11 `e40840d`, T1.12 `b693817`, T1.13 `6cf04b4`, T1.14 `97d4ea2`, T1.15 `492fce5`, T1.16 `37c1f38`, T1.17 `3e7ee68`, T1.18 `fe6ba2e`, T1.19 `82caac8` |
-| Reviewed by someone other than the author; owner review for R-REV-4 tasks | **Not provable from git** | Every merge commit has the same git author, so git cannot show who reviewed. Commits that answer a review exist for T1.1 (`task/T1.1-review`, "address T1.1 review findings"), T1.2 ("harden process runners after review"), T1.5, T1.8, T1.9, T1.13, T1.16, T1.17, T1.18, T1.19. `docs/DECISIONS.md` records reviews: T1.5 review and re-review (owner), T1.11 review, T1.8 re-review, T1.9 security review (REQUEST CHANGES), T1.12 review, T1.13 re-review and final review, T1.14 review (REQUEST CHANGES), T1.15 security review and re-review ("approved at merge"), T1.16 security review ("approved at review"), T1.17 review, T1.18 ("approved at review", owner), T1.19 review (owner, S2/S3), CI-a (owner). No review record was found in git or DECISIONS for T1.3, T1.4, T1.6, T1.7 and T1.10. The owner should confirm the reviews of all 19 tasks, and the owner reviews of the R-REV-4 tasks (T1.3 redaction, T1.6 config, T1.9 GitClient, T1.11 hook adapters, T1.15 init, T1.18, T1.19) |
+| Reviewed by someone other than the author; owner review for R-REV-4 tasks | **MET by the owner's confirmation** (git alone cannot show it) | Owner, 2026-12-10, relayed by the coordinator: "Yes, I confirm" that T1.3, T1.4, T1.6, T1.7 and T1.10 were each reviewed by someone other than the author before merging; the owner states this closes S-10 step 3. The rest of this cell is what git and DECISIONS show on their own. Every merge commit has the same git author, so git cannot show who reviewed. Commits that answer a review exist for T1.1 (`task/T1.1-review`, "address T1.1 review findings"), T1.2 ("harden process runners after review"), T1.5, T1.8, T1.9, T1.13, T1.16, T1.17, T1.18, T1.19. `docs/DECISIONS.md` records reviews: T1.5 review and re-review (owner), T1.11 review, T1.8 re-review, T1.9 security review (REQUEST CHANGES), T1.12 review, T1.13 re-review and final review, T1.14 review (REQUEST CHANGES), T1.15 security review and re-review ("approved at merge"), T1.16 security review ("approved at review"), T1.17 review, T1.18 ("approved at review", owner), T1.19 review (owner, S2/S3), CI-a (owner). No review record was found in git or DECISIONS for T1.3, T1.4, T1.6, T1.7 and T1.10; those five are covered by the owner's confirmation above |
 
 ## Open problems
 
@@ -101,8 +102,8 @@ delay; the session's model is recorded.*
 5. **New flaky test found at close.** `DoctorTests.FR20_HotDatabase_IsAWarning_AndNotOneByteChanges` asserts that
    the doctor output does not contain `999` (`HotDatabase.VersionInWal`), but the output contains the random
    temporary folder name (here `tests-init-c7e00a072cfe419992045f198f0048cc`), which holds `999` by chance. The
-   behaviour is right; the assertion is too broad. It failed once in run 1 and passed in three re-runs. Needs a
-   `fix/` branch (assert on the database check's text, not the whole output); not fixed here (report only).
+   behaviour is right; the assertion is too broad. It failed once in run 1 and passed in three re-runs. Being fixed
+   on branch `fix/flaky-hot-database-test`; not fixed here (report only).
 6. **Two main CI runs after T1.19 were red** (`59e0132`, `67e867b`): the Windows link-measurement failure in
    `ConfigLinkTests.UserConfigThatIsASymlink_IsRead`, fixed by `fix/config-symlink-windows`, and the macOS timing
    failure (problem 4). Main was green on `fc7262e` and `8489fe5`; on `b1fe899` only the osx-arm64 AOT job did not run (cancelled, no runner). Branch protection for green CI (R-REV-6) is still not on.
@@ -124,4 +125,5 @@ delay; the session's model is recorded.*
 
 ## Next
 
-Phase 2 (Corrections) does not start until the owner says so.
+The owner approved (2026-12-10) starting Phase 2 (Corrections) wave 1 once this report is merged into `main`; not
+before.
