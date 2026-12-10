@@ -44,6 +44,11 @@ dotnet_diagnostic.RS0030.severity = none
 [src/Tenet.Core/Storage/SqliteConnectionFactory.cs]
 dotnet_diagnostic.RS0030.severity = none
 
+# IChatClient's HTTP (DECISIONS P2-26, T2.5): the one owner of HttpClient and its handler; it is also the Anthropic
+# transport
+[src/Tenet.Agent/Llm/LlmHttpClientFactory.cs]
+dotnet_diagnostic.RS0030.severity = none
+
 # R-SEC-17 (owner decision 2026-12-08, T1.19): whole-file writes (temporary file, then move) and folder creation
 [src/Tenet.Cli/Init/GuardedFiles.cs]
 dotnet_diagnostic.RS0030.severity = none

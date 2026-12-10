@@ -31,6 +31,7 @@ public sealed partial class StaticRuleCheckTests
           <ItemGroup>
             <Compile Include="../Tenet.Core/**/*.cs" />
             <Compile Include="../Tenet.Cli/**/*.cs" />
+            <Compile Include="../Tenet.Agent/**/*.cs" />
             <PackageReference Include="Microsoft.Data.Sqlite" />
             <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
           </ItemGroup>
@@ -239,6 +240,7 @@ public sealed partial class StaticRuleCheckTests
         ("src/Tenet.Core/Processes/SystemProcessRunner.cs", "using var process = new System.Diagnostics.Process(); _ = process.Start();", []),
         ("src/Tenet.Core/Time/SystemClock.cs", "_ = System.DateTimeOffset.UtcNow;", []),
         ("src/Tenet.Core/Storage/SqliteConnectionFactory.cs", "using var connection = new Microsoft.Data.Sqlite.SqliteConnection(\"Data Source=x\");", []),
+        ("src/Tenet.Agent/Llm/LlmHttpClientFactory.cs", "using var client = new System.Net.Http.HttpClient(new System.Net.Http.SocketsHttpHandler());", []),
         ("src/Tenet.Cli/Init/GuardedFiles.cs", "System.IO.File.Move(\"a\", \"b\", overwrite: true);", []),
         ("src/Tenet.Cli/Init/GuardedDeletions.cs", "System.IO.File.Delete(\"a\");", []),
 

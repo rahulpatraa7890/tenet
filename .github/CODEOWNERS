@@ -11,6 +11,7 @@
 #   hook adapters -> src/Tenet.Hooks/             what `tenet init` writes -> src/Tenet.Cli/Init/ and
 #                                                 the AGENTS.md block writer -> src/Tenet.Handoff/AgentsBlock/
 #   LLM request building -> src/Tenet.Agent/Llm/ and its prompts -> src/Tenet.Agent/Prompts/ (R-LLM-3)
+#   and its abstractions -> src/Tenet.Core/Llm/ (DECISIONS P2-27)
 # Later lines win in CODEOWNERS; every line here names the same owner, so order does not matter.
 
 # R-REV-4: GitClient, config loading, redaction
@@ -34,6 +35,7 @@
 # R-REV-4: LLM request building, including the prompt files
 /src/Tenet.Agent/Llm/             @rahulpatraa7890
 /src/Tenet.Agent/Prompts/         @rahulpatraa7890
+/src/Tenet.Core/Llm/              @rahulpatraa7890
 
 # R-REV-4: release and CI workflows, review setup
 /.github/                         @rahulpatraa7890

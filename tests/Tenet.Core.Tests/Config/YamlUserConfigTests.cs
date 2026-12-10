@@ -54,7 +54,9 @@ public sealed class YamlUserConfigTests : IDisposable
     [InlineData("openai-compatible", LlmProvider.OpenAiCompatible, "https://gateway.example.invalid/v1")]
     public void Provider_AcceptsEveryListedName(string name, LlmProvider expected, string baseUrl)
     {
-        var baseUrlLine = baseUrl.Length == 0 ? "" : "  base_url: " + baseUrl + "\n";
+        // openai-compatible also needs api_key_env (DECISIONS P2-27).
+        var baseUrlLine = (baseUrl.Length == 0 ? "" : "  base_url: " + baseUrl + "\n")
+            + (expected == LlmProvider.OpenAiCompatible ? "  api_key_env: GATEWAY_KEY\n" : "");
 
         var llm = Load("version: 1\nllm:\n  provider: " + name + "\n" + Models + baseUrlLine).Value.Llm;
 
@@ -90,6 +92,19 @@ public sealed class YamlUserConfigTests : IDisposable
     public void OpenAiCompatible_WithoutBaseUrl_IsAConfigError()
     {
         AssertConfigError(Load("version: 1\nllm:\n  provider: openai-compatible\n" + Models));
+    }
+
+    // SPEC.md §5.1 (DECISIONS P2-27): openai-compatible has no default key variable, so api_key_env is required.
+    [Theory]
+    [InlineData("")]
+    [InlineData("  api_key_env: \"\"\n")]
+    [InlineData("  api_key_env: \"   \"\n")]
+    public void OpenAiCompatible_WithoutApiKeyEnv_IsAConfigError(string apiKeyEnvLine)
+    {
+        var result = Load("version: 1\nllm:\n  provider: openai-compatible\n" + Models + "  base_url: https://gateway.example.invalid/v1\n" + apiKeyEnvLine);
+
+        AssertConfigError(result);
+        Assert.Contains("'llm.api_key_env' is required for openai-compatible", result.Error.Message, StringComparison.Ordinal);
     }
 
     // SPEC.md §5.1 (DECISIONS P2-11): azure-openai needs base_url too, the resource's v1 endpoint.

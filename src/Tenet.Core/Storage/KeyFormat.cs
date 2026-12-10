@@ -22,6 +22,24 @@ internal static partial class KeyFormat
     public static Error? CheckTranscriptPath(string? value) =>
         value is null ? null : Check(Path.IsPathFullyQualified(value), "transcript path", "a fully qualified path");
 
+    /// <summary>An LLM call id (SPEC.md §9): 1 to 32 letters, digits, dashes or underscores, such as <c>C1</c>.</summary>
+    public static Error? CheckCallId(string value) =>
+        Check(CallIdPattern().IsMatch(value), "LLM call id", "1 to 32 letters, digits, dashes or underscores");
+
+    /// <summary>A SHA-256 digest (prompt version, input hash; SPEC.md §9.1): exactly 64 lowercase hex digits.</summary>
+    public static Error? CheckSha256(string value, string name) =>
+        Check(Sha256Pattern().IsMatch(value), name, "64 lowercase hex digits");
+
+    /// <summary>A model name from the user config: 1 to 200 characters, none of them a control character.</summary>
+    public static Error? CheckModelName(string value) =>
+        Check(value.Length is > 0 and <= 200 && !value.Any(char.IsControl), "model name", "1 to 200 characters, no control characters");
+
+    [GeneratedRegex(@"\A[A-Za-z0-9_-]{1,32}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex CallIdPattern();
+
+    [GeneratedRegex(@"\A[0-9a-f]{64}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex Sha256Pattern();
+
     // \z, not $: $ also matches before a final newline.
     [GeneratedRegex(@"\A[0-9a-f][0-9a-f-]{7,63}\z", RegexOptions.CultureInvariant)]
     private static partial Regex SessionIdPattern();

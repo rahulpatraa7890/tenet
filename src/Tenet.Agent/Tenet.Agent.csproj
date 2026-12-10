@@ -1,8 +1,19 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <!-- DECISIONS P2-10: IChatClient and the one OpenAI client; the OpenAI SDK and System.ClientModel come with them. -->
+    <PackageReference Include="Microsoft.Extensions.AI" />
+    <PackageReference Include="Microsoft.Extensions.AI.OpenAI" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../src/Tenet.Core/Tenet.Core.csproj" />
     <ProjectReference Include="../../src/Tenet.Checks/Tenet.Checks.csproj" />
+  </ItemGroup>
+
+  <!-- R-LLM-3: one prompt file per call, embedded under the fixed prefix PromptLoader.ResourcePrefix. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Prompts/*.md" LogicalName="Tenet.Agent.Prompts.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

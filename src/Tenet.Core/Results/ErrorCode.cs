@@ -59,4 +59,10 @@ public enum ErrorCode
 
     /// <summary>A file or folder could not be read or written (permissions, a locked file, a full disk).</summary>
     FileWriteFailed,
+
+    /// <summary>The LLM call budget of this <c>tenet learn</c> run is used up; the run stops cleanly (R-LLM-6).</summary>
+    LlmBudgetUsedUp,
+
+    /// <summary>An LLM request failed: an HTTP error that is not transient, a network failure, or no API key.</summary>
+    LlmRequestFailed,
 }
