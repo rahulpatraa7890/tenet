@@ -4,7 +4,8 @@ using Tenet.Core.Results;
 namespace Tenet.Core.Git;
 
 /// <summary>
-/// Reads the raw bytes of <see cref="GitCommandLine.SafetyQuery"/> (<c>&lt;key&gt;\n&lt;value&gt;\0</c> per entry) into
+/// Reads the raw bytes of <see cref="GitCommandLine.SafetyQuery"/> (<c>&lt;key&gt;\n&lt;value&gt;\0</c> per entry, or
+/// <c>&lt;key&gt;\0</c> for a key with no value; the whole config) into
 /// the filter drivers to blank and the empty tree of the repository's object format (SPEC.md §7.13). A driver can be
 /// blanked only if its name goes back to git in argv unchanged, so a name outside <c>[A-Za-z0-9._-]</c>, longer than
 /// 128 characters, or more than 64 drivers in all, refuses the call (fail closed).
@@ -42,10 +43,12 @@ internal static class GitSafetyParser
                 continue;
             }
 
+            // The whole config is listed; only "filter.<name>.clean|process|smudge" names a program to blank. Every other
+            // key is skipped unread, whatever bytes it or its value holds.
             var lastDot = key.LastIndexOf((byte)'.');
-            if (!key.StartsWith(FilterPrefix) || lastDot < FilterPrefix.Length)
+            if (!key.StartsWith(FilterPrefix) || lastDot < FilterPrefix.Length || !IsFilterCommand(key[(lastDot + 1)..]))
             {
-                return Failure("git config returned output Tenet cannot read.");
+                continue;
             }
 
             // "filter..clean" is [filter ""]: an empty name cannot be blanked either, so it is refused too.
@@ -64,6 +67,10 @@ internal static class GitSafetyParser
 
         return Result<GitSafety>.Success(new GitSafety(repositoryRoot, [.. drivers], emptyTree));
     }
+
+    // git lists the variable name in lower case, whatever case the config file uses.
+    private static bool IsFilterCommand(ReadOnlySpan<byte> variable) =>
+        variable.SequenceEqual("clean"u8) || variable.SequenceEqual("process"u8) || variable.SequenceEqual("smudge"u8);
 
     // ASCII letters, digits, '.', '_' and '-' only: such a name is the same bytes in UTF-8, in argv, under any
     // Unicode normalisation, and contains no '=' (which would end the key of "-c filter.<name>.clean=").

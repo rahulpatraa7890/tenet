@@ -29,11 +29,12 @@ public sealed class HostileRepositoryTests : IAsyncLifetime
 
     public static TheoryData<string> Operations => ["log", "show", "diff", "staged diff", "hooks location", "index entries"];
 
-    // Plain git commands and the markers each one leaves in the hostile repository. A failing filter stops git, so
-    // external diff and textconv are shown on the index, where no working-tree filter runs.
+    // Plain git commands and the markers each one leaves in the hostile repository. Whether git stops at the failing
+    // process filter or goes on to diff the files depends on its version and on timing, so the working-tree diff turns
+    // external diff and textconv off; both are shown on the index, where no working-tree filter runs.
     public static TheoryData<string[], string[]> UnsafeCommands => new()
     {
-        { ["diff", "HEAD"], [FsMonitor, CleanFilter, InfoAttributesFilter, AttributesFileFilter] },
+        { ["diff", "--no-ext-diff", "--no-textconv", "HEAD"], [FsMonitor, CleanFilter, InfoAttributesFilter, AttributesFileFilter] },
         { ["diff", "--cached"], [ExternalDiff, FsMonitor] },
         { ["diff", "--no-ext-diff", "--cached"], [FsMonitor, Textconv] },
         { ["log", "-p"], [Textconv, SignatureProgram] },

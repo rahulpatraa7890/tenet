@@ -36,6 +36,63 @@ public sealed class FilterDriverLimitTests
         await AssertRefusedAsync(AnsweringConfig(entry));
     }
 
+    // git config lists the whole config (a regex cannot match a key that is not UTF-8 in a UTF-8 locale), so the filter
+    // keys that name no filter command are skipped, whatever their name: only clean, process and smudge run programs.
+    [Fact]
+    public async Task FR19_FilterKeysThatAreNotACommand_AreSkipped()
+    {
+        byte[] entries =
+        [
+            .. "filter.clean\n/x/marker.sh\0"u8,
+            .. "filter.e vil.required\ntrue\0"u8,
+            .. "filter."u8, 0xE9, .. "vil.required\ntrue\0"u8,
+            .. "filter.weird name.cleanx\n/x/marker.sh\0"u8,
+            .. Entry("ok"),
+        ];
+        var runner = AnsweringConfig(entries);
+
+        var result = await Client(runner).DiffAsync(Token);
+
+        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
+        var blanked = runner.Requests[1].Arguments.Where(argument => argument.StartsWith("filter.", StringComparison.Ordinal));
+        Assert.Equal(["filter.ok.clean=", "filter.ok.process=", "filter.ok.smudge="], blanked);
+    }
+
+    // Every key that is not a filter key is skipped, also one whose key or value is not UTF-8, or that has no value;
+    // the listing is read on, and the filter drivers after them are still blanked.
+    [Fact]
+    public async Task OtherConfigKeys_AreSkipped_EvenWhenTheyAreNotUtf8()
+    {
+        byte[] entries =
+        [
+            .. "user.name\n"u8, 0xE9, 0xFF, .. "\0"u8,
+            .. "remote."u8, 0xE9, .. ".url\n/x/repo\0"u8,
+            .. "core.bare\0"u8,
+            .. "filters.x.clean\n/x/marker.sh\0"u8,
+            .. "core.fsmonitor\nfalse\0"u8,
+            .. Entry("ok"),
+        ];
+        var runner = AnsweringConfig(entries);
+
+        var result = await Client(runner).DiffAsync(Token);
+
+        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
+        var blanked = runner.Requests[1].Arguments.Where(argument => argument.StartsWith("filter.", StringComparison.Ordinal));
+        Assert.Equal(["filter.ok.clean=", "filter.ok.process=", "filter.ok.smudge="], blanked);
+    }
+
+    // The driver name is read byte by byte, so a name that is not UTF-8 is refused for every command, after a safe one.
+    [Theory]
+    [InlineData("clean")]
+    [InlineData("process")]
+    [InlineData("smudge")]
+    public async Task FR19_NameThatIsNotUtf8_IsRefused_ForEveryCommand(string command)
+    {
+        byte[] entry = [.. "filter."u8, 0xE9, .. Encoding.ASCII.GetBytes($"vil.{command}\n/x/marker.sh\0")];
+
+        await AssertRefusedAsync(AnsweringConfig([.. Entry("ok"), .. entry]));
+    }
+
     [Theory]
     [InlineData("évil")]
     [InlineData("e vil")]

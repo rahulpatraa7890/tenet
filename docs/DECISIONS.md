@@ -18,6 +18,12 @@ them. The new tests are evidence for behaviour that already exists; no product c
 | G1-c | Gate 1 judges FR-20 on its Phase 1 parts only: the `doctor` checks of ast-grep and of rule tests are deferred to their own tasks by T1.16-a | T1.16-a (this file) |
 | G1-d | The real-session capture for the gate runs in a separate clone, not in the working copy `D:\tenet` | — |
 
+## Decided by the owner on 2026-12-08 (CI cross-platform fix, branch `fix/ci-cross-platform`): CI-a
+
+| # | Decision | Recorded in |
+|---|---|---|
+| CI-a | GitClient lists the repository's filter drivers with `git config -z --list` (no regex) instead of `git config --get-regexp`, and picks the `filter.<name>.clean`, `.process`, `.smudge` and `extensions.objectformat` keys from the raw bytes, skipping every other key. Reason: in a UTF-8 locale on Linux and macOS, git's regex does not match a key holding a byte that is not valid UTF-8, so such a driver was not listed, not blanked, and git could run the repository's clean filter during a diff. Any non-zero exit of the listing is now a failed git call (fail closed); exit 1 no longer means "no drivers". Note for T1.19: its 64 KiB output limit would apply to this call, and a large `.git/config` can exceed it; this call should get a higher limit (1 MiB recommended) | SPEC §7.13; CHANGELOG (Security) |
+
 ## Decided by the owner on 2026-12-08 (T1.18 static rule checks, approved at review): T1.18-a … T1.18-f
 
 The rules name the banned APIs in words; these are the readings `BannedSymbols.txt` implements, as accepted by the
