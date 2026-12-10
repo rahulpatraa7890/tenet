@@ -175,7 +175,7 @@ llm:
   provider: anthropic        # anthropic | openai | azure-openai | google | ollama | openai-compatible | none
   small_model: ""            # required unless provider is none
   strong_model: ""           # required unless provider is none
-  base_url: ""               # required for openai-compatible; optional for ollama and gateways
+  base_url: ""               # required for openai-compatible and azure-openai; optional for ollama and gateways
   api_key_env: ""            # optional: name of the environment variable that holds the key
   call_budget: 50            # LLM calls per `tenet learn` run
 ```
@@ -183,7 +183,8 @@ llm:
 - **All LLM settings live here and only here** (FR-19). A repository cannot choose the provider, the endpoint, the models or the key.
 - API keys are read only from environment variables: the one named in `api_key_env`, else `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `AZURE_OPENAI_API_KEY`, `GEMINI_API_KEY` by provider.
 - `openai-compatible` works with any gateway that speaks the OpenAI chat API (LiteLLM, company gateways, and similar).
-- Proxies and private certificate authorities: `HTTPS_PROXY`, `NO_PROXY` and `SSL_CERT_FILE` are honoured, as is the operating system's trust store.
+- `azure-openai` (owner decision 2026-12-10, DECISIONS P2-11): `base_url` is required; `small_model` and `strong_model` are deployment names; Tenet uses Azure's v1 endpoint, so there is no API-version key.
+- Proxies and private certificate authorities: `HTTPS_PROXY`, `NO_PROXY` and `SSL_CERT_FILE` are honoured, as is the operating system's trust store. The `SSL_CERT_FILE` bundle is read with a limit of 1 MiB (owner decision 2026-12-10, DECISIONS P2-25).
 - The size, nesting and value limits of §5.2 apply to this file too; it may be a symbolic link.
 
 ### 5.2 Repo config `.tenet/config.yml` (committed)
@@ -425,17 +426,30 @@ For each newly recorded commit, for each file in it that has AI edits made befor
    - `DuplicatePatchFilter`: commit `patch_id` already processed.
 4. What remains is stored as a correction: `source = silent_git`, `before` = AI text, `after` = committed text, plus model, file, session and commit.
 
+Details (owner decisions 2026-12-10, DECISIONS P2-2 … P2-9):
+
+- **Region.** A region is one `Edit` (its `written` text) or one `Write` (the whole file). Edit B replaces region A when B's `replaced` text occurs inside A's current text; A's text is then updated by replacing that occurrence. Otherwise B starts a new region.
+- **The same region in the committed file** is found by line-based LCS alignment of the region's lines against the committed file (both redacted, line endings normalised). The span runs from the first to the last matched line and is accepted only when at least half the region's non-blank lines match. Otherwise the region is "gone" and no correction is stored.
+- **Line endings.** CRLF and a lone CR are normalised to LF on both sides before `IdenticalFilter` and the diff.
+- **Line diff.** A hand-written Myers line diff in `Tenet.Agent`, next to the detector: no package, and no `git diff --no-index`.
+- **Committed text** comes from `git show`, at most 4 MiB per file (§7.13). A larger file is skipped for silent corrections with a log line, which is not a failure.
+- **AI edits** come only from Tenet's own record (`ai_edits`); Git AI notes are not used for silent corrections in Phase 2.
+- **Bookkeeping** (T2.1's migration): `commits.corrections_scanned_at` is NULL until the commit has been processed, and `ai_edits.matched_commit_sha` is NULL until the AI edit has been matched to a commit.
+- `FormattingOnlyFilter`: the quote characters are `'`, `"` and `` ` ``. Import lines are TypeScript/JavaScript `import …`, `export … from` and `require(` lines, and Python `import …` and `from … import` lines, matched on the trimmed line start. Other languages compare with no import rule.
+- `AiAuthoredFilter`: a hunk is dropped when its committed lines equal lines written by any AI edit (any session) made before the commit that is not part of this region's chain.
+- `DuplicatePatchFilter`: a hunk is dropped when another commit with the same `patch_id` already has `corrections_scanned_at` set.
+
 Most human edits to AI code change what the code does, not how it is written. Expect most silent corrections to stay unclustered; that is normal.
 
 ### 7.3 Chat corrections (FR-5)
 
-For each user message that follows an AI edit in the same session, the small model is asked whether the message rejects that edit and states a reusable rule (§9, call C1). A "yes" is stored as a correction with `source = chat`, the stated rule, `before` = the AI edit, and `after` = the AI's next edit to the same region if there is one.
+For each user message that follows an AI edit in the same session, the small model is asked whether the message rejects that edit and states a reusable rule (§9, call C1). A "yes" is stored as a correction with `source = chat`, the stated rule, `before` = the AI edit, and `after` = the AI's next edit to the same region if there is one. A "yes" means `IsCorrection` is true, `RuleStatement` is not empty and `Confidence` (a number from 0 to 1) is at least **0.5**, a fixed constant, not a config key (owner decision 2026-12-10, DECISIONS P2-16). The AI edit C1 is shown is the most recent AI edit before the message (§9).
 
 ### 7.4 Clustering (FR-6)
 
-Each new correction gets a one-line rule statement (from C1 for chat, from call C2 for silent). The small model is shown that statement and the statements of open clusters for the same language, and answers with a cluster id or "new" (C2).
+Each new correction gets a one-line rule statement (from C1 for chat, from call C2 for silent). The small model is shown that statement and the statements of open and proposed clusters for the same language, newest first, at most 50, and answers with a cluster id or "new" (C2). The `ClusterId` must be one of the ids shown, or the output is invalid (R-LLM-2). A correction that joins a proposed cluster raises its size but does not start a second proposal (owner decision 2026-12-10, DECISIONS P2-20).
 
-**Independence.** A cluster's size is the number of **independent** corrections in it: corrections count once per distinct commit (silent) or distinct session (chat). Three edits in one sitting count as one. When the independent size reaches `learning.cluster_threshold`, the cluster's status becomes `proposed` and rule generation starts.
+**Independence.** A cluster's size is the number of **independent** corrections in it: corrections count once per distinct commit (silent) or distinct session (chat). Three edits in one sitting count as one. The independence key is the commit sha for a silent correction and the session id for a chat correction, but a silent correction whose AI edits came from session S and a chat correction from session S count once (owner decision 2026-12-10, DECISIONS P2-4). When the independent size reaches `learning.cluster_threshold`, the cluster's status becomes `proposed` and rule generation starts.
 
 ### 7.5 Rule generation and validation (FR-7)
 
@@ -548,8 +562,9 @@ A repository can come from anyone. Tenet treats everything in it as data.
   - on diffs, `--ignore-submodules=all`; on `log` and `show`, `--submodule=short`, `--no-show-signature` and `--encoding=UTF-8`.
 
   Revisions come after `--end-of-options`. Patch ids are computed from the raw bytes of `git log -p` passed to `git patch-id --stable`, never decoded and re-encoded. Requires **git 2.45 or later** (`--no-lazy-fetch`; `--attr-source` needs 2.41). Tenet never runs a git command that triggers hooks. Hostile-repository tests prove that none of these routes runs code or opens a connection: fsmonitor, external diff (also in submodules), textconv, clean and process filters (from `.gitattributes`, `.git/info/attributes` and `core.attributesFile`), signature program, submodule filters, and lazy fetch with `core.sshCommand` (owner decisions 2026-11-25, from T1.9 and its security review).
-- **Git output limits** (R-SEC-16; owner decision 2026-12-08, T1.19). Each git call has a standard-output limit, enforced by `IProcessRunner` (§6): `config -z --list` (the filter listing; DECISIONS CI-a) 1 MiB; `--version`, `config --get core.hooksPath` and `rev-parse` 64 KiB; `ls-files -z --stage` 1 MiB; `log -z --name-only` 16 MiB; `log -p` (the input of `patch-id`) 64 MiB; `patch-id --stable` 1 MiB. Standard error: the first 64 KiB is kept. `show` and `diff` get their limit in the task that adds their first caller. Output over a limit is a failed git call (`ProcessOutputTooLarge`), handled by §4: a hook fails open with a warning, `sync` exits 1, `doctor` reports a fail, an `init` or `uninstall` part is refused; the one exception is a large commit's patch (§7.1).
-- **What the size limits cover** (R-SEC-16; owner decision 2026-12-08, T1.19): environment variables (the user's own, bounded by the system), the database read through SQLite (Tenet's file, refused as §5.7 says) and Tenet's embedded migrations are not data Tenet does not own, and have no limit of their own.
+- **Git output limits** (R-SEC-16; owner decision 2026-12-08, T1.19). Each git call has a standard-output limit, enforced by `IProcessRunner` (§6): `config -z --list` (the filter listing; DECISIONS CI-a) 1 MiB; `--version`, `config --get core.hooksPath` and `rev-parse` 64 KiB; `ls-files -z --stage` 1 MiB; `log -z --name-only` 16 MiB; `log -p` (the input of `patch-id`) 64 MiB; `patch-id --stable` 1 MiB; `show` of one file 4 MiB (owner decision 2026-12-10, DECISIONS P2-6). Standard error: the first 64 KiB is kept. `diff` gets its limit in the task that adds its first caller. Output over a limit is a failed git call (`ProcessOutputTooLarge`), handled by §4: a hook fails open with a warning, `sync` exits 1, `doctor` reports a fail, an `init` or `uninstall` part is refused; the exceptions are a large commit's patch (§7.1) and a committed file over the `show` limit, which is skipped for silent corrections with a log line and is not a failure (§7.2).
+- **What the size limits cover** (R-SEC-16; owner decision 2026-12-08, T1.19): environment variables (the user's own, bounded by the system), the database read through SQLite (Tenet's file, refused as §5.7 says) and Tenet's embedded migrations are not data Tenet does not own, and have no limit of their own. Nor do the embedded prompt files (owner decision 2026-12-10, DECISIONS P2-25).
+- **LLM read limits** (R-SEC-16; owner decision 2026-12-10, DECISIONS P2-25): an LLM HTTP response body is read with a limit of 1 MiB, enforced while reading (a bounded read in the Anthropic adapter, and a size-limiting `HttpMessageHandler` on the OpenAI client's transport); a body over the limit is an invalid output. The `SSL_CERT_FILE` bundle is read with a limit of 1 MiB (§5.1).
 - **Rule files** are data only (§5.3). Tenet never loads repository-supplied ast-grep project config, custom language libraries or utility rules. Tenet always runs ast-grep with `--config` pointing at a config file Tenet writes itself (no rule, utility or language directories), because ast-grep otherwise reads `sgconfig.yml` from the working directory (spike T0.7).
 - **Rule messages** reach the model, so they are plain text, at most 500 characters, and always inside the fixed template of §4.3.
 - **Hook commands.** Tenet writes only the fixed strings `tenet hook <tool> <event>`. `doctor` reports any entry carrying the Tenet marker that differs.
@@ -620,6 +635,11 @@ AI agents sometimes skip local hooks. When `hooks.bypass_guard` is on:
 1. `tenet sync --history` does a normal sync, then also:
    - reads the Claude Code transcripts that already exist for this repository (the folders `<claude>/projects/<encoded path>` whose encoded path is the repository root or a folder inside it, where `<claude>` is `CLAUDE_CONFIG_DIR` or else `~/.claude`, through `IClaudeHome`; a transcript is ingested only when its recorded `cwd` is inside the repository root; the encoded folder name can also match a sibling folder such as `repo-old`, so only a transcript's first line is read to check its `cwd` before it is skipped, and no other file under the Claude folder is opened), from offset 0, with the capture rules of §7.1. Sessions already stored continue from their stored offset;
    - records the commits of the last `learning.history_days` days through `IGitClient` (§7.1 commits).
+
+   Details (owner decision 2026-12-10, DECISIONS P2-12):
+   - **Encoded path.** Every character of the repository root outside `[A-Za-z0-9]` becomes `-` (`D:\tenet` → `D--tenet`). A folder is accepted when its name equals the encoded root, or starts with it followed by `-`. Then the first-line `cwd` check above applies, comparing case-insensitively on Windows and macOS.
+   - **Listing limits** (R-SEC-16): at most 10,000 entries are read from `<claude>/projects/` and at most 10,000 transcript files from each matching folder; past that, the listing stops with a log line. Each transcript is read with the per-ingest-call limit of §7.1 step 4, and `sync` repeats batches.
+   - **Commits by date.** `IGitClient.LogAsync` gains a `since` bound: an absolute UTC instant computed from `IClock` (never git's relative dates, which read the machine clock), passed as `--since=<ISO 8601>`. There is no count cap beyond the 16 MiB and 64 MiB output limits and the per-commit fallback of §7.1 and §7.13.
 2. Transcripts are opened read-only (R-SEC-5) and everything is redacted before storage (R-SEC-1). No network is used.
 3. Silent corrections (§7.2) are then found for those commits wherever AI edits recorded before the commit exist; chat corrections (§7.3) come from the history transcripts when `tenet learn` runs.
 4. `tenet init` ends by offering `tenet sync --history` (no network) and, when an LLM provider is set, printing the `tenet learn` command for the developer to run; `init` itself never opens a network connection (R-SEC-14). The independence rule (§7.4) and approval (§7.7) are unchanged, so a day-one rule still needs three independent corrections.
@@ -683,24 +703,28 @@ Only in `Tenet.Agent` (R-LLM-1). Each call has one prompt file and one typed, va
 
 | Id | Call | Tier | Input (all redacted) | Output record |
 |---|---|---|---|---|
-| C1 | Is this message a correction? | small | The user message; the AI edit it follows | `IsCorrection`, `RuleStatement?`, `Confidence` |
-| C2 | State and cluster a correction | small | The correction diff; open clusters' statements | `RuleStatement`, `ClusterId?` (null = new) |
+| C1 | Is this message a correction? | small | The user message; the most recent AI edit before it, cut to its first `learning.max_correction_lines` lines and 4,000 characters (for a `Write`, only that cut, never the whole file) | `IsCorrection`, `RuleStatement?`, `Confidence` (0–1; §7.3) |
+| C2 | State and cluster a correction | small | The correction diff (for a chat correction, `before` and `after` cut as for C1); the statements of open and proposed clusters (§7.4) | `RuleStatement`, `ClusterId?` (null = new; else one of the ids shown) |
 | C3 | Infer the rule | strong | The cluster's correction diffs, or the statement and confirmed examples of a rule from words (§7.17) | `Id`, `Summary`, `Rationale`, `Language`, `FilesGlobs`, `Message` |
 | C4 | Write the ast-grep rule | strong | C3's output; the diffs or examples; on retry, the validation failure | `RuleObject` (YAML text), `Fix?` (§7.19) |
 | C5 | Judge a borderline backtest hit | small | The rule summary; the matched snippet (±5 lines) | `LikelyReal`, `Reason` |
 | C6 | Examples for a stated rule | strong | The developer's statement; the examples the developer gave (§7.17) | `Language`, `FilesGlobs`, `Invalid[]`, `Valid[]` (at most 5 each) |
 
-Transcript, commit and code text is always placed in a delimited data section of the prompt, never as instructions (R-SEC-8). Each call has a timeout and counts against `llm.call_budget`. With `llm.provider: none`, `tenet learn` reports that learning is off and exits 0.
+Transcript, commit and code text is always placed in a delimited data section of the prompt, never as instructions (R-SEC-8). The delimiter is a fixed tag; before insertion, any occurrence of the opening or closing tag inside the data is escaped (for example `<` → `&lt;` in tag-like sequences). The escaping is deterministic, so the result cache and the stable prefix still work (R-CODE-12), and a test uses a hostile fixture (owner decision 2026-12-10, DECISIONS P2-17). The input cuts of C1 and C2 follow DECISIONS P2-14. Each call has a timeout and counts against `llm.call_budget`. With `llm.provider: none`, `tenet learn` reports that learning is off and exits 0.
+
+**`tenet learn` exit codes** (owner decision 2026-12-10, DECISIONS P2-23): 0 done, including a run stopped because `llm.call_budget` was reached (a clean stop, R-LLM-6) and `provider: none`; 1 an LLM or git call failed or the database stayed locked (the work done so far is kept); 2 usage or config error; 3 internal failure.
 
 ### 9.1 Keeping cost low
 
 Approved by the owner on 2026-11-25 (the minimum set of `docs/proposals/llm-cost-pipeline.md`). Every item runs before or around a call; none changes what a call returns.
 
 1. **C1 pre-filter.** Plain code drops a user message before C1 when it cannot be a correction: it does not follow an AI edit in the same session; it is a slash command or tool output; it is only an approval or a go-ahead (`ok`, `thanks`, `yes`, `continue`, `go on` and similar, compared case-insensitively after trimming punctuation); or it is longer than 4,000 characters (pasted content). In doubt, the message is kept: the filter must never drop a real correction from the FR-5 fixtures.
-2. **Result cache.** Before any call, Tenet looks up `llm_results` by call id, prompt file version, model and SHA-256 of the redacted input. A hit returns the stored, already validated output and makes no request. Only validated outputs are stored.
+2. **Result cache.** Before any call, Tenet looks up `llm_results` by call id, prompt file version, model and SHA-256 of the redacted input. A hit returns the stored, already validated output and makes no request. Only validated outputs are stored. The prompt file version (`prompt_version`) is the SHA-256 of the embedded prompt file's bytes, so it changes with any edit of the file (owner decision 2026-12-10, DECISIONS P2-13).
 3. **Usage record.** Every call, and every cache hit, adds an `llm_usage` row with the token counts the provider reports (input, cache read, cache write, output), latency and outcome. `tenet learn` ends with one line: calls made, calls answered from the cache, and tokens by kind (input, cache read, cache write, output).
-4. **Stable prefix first.** Each prompt file puts the fixed instructions and output schema first, then the slowly changing part (open-cluster statements for C2), then the per-item data in its delimited section. With Anthropic the fixed part carries a cache breakpoint; OpenAI-compatible providers cache prefixes on their own.
-5. **Effort escalation.** Where the provider supports effort, small-model calls (C1, C2, C5) run at `low`. The first C4 attempt runs at a lower effort than retries: a retry after a validation failure (§7.5) raises it one step.
+4. **Stable prefix first.** Each prompt file puts the fixed instructions and output schema first, then the slowly changing part (open and proposed cluster statements for C2), then the per-item data in its delimited section. With Anthropic the fixed part carries a cache breakpoint; OpenAI-compatible providers cache prefixes on their own.
+5. **Effort escalation.** Where the provider supports effort, small-model calls (C1, C2, C5) run at `low`. The first C4 attempt runs at a lower effort than retries: a retry after a validation failure (§7.5) raises it one step. Effort is sent only for `anthropic` and `openai`, and only when the model accepts it: on a "parameter not supported" 400 response the request is retried once without effort, counted as the same call, and the result is remembered for the rest of the run (owner decision 2026-12-10, DECISIONS P2-18).
+
+**One call runner** (owner decision 2026-12-10, DECISIONS P2-19). The cache and the usage record are not `IChatClient` decorators, because the cache key needs the call id and prompt version, which `IChatClient` does not carry. One `LlmCallRunner` in `Tenet.Agent/Llm` performs, for each call: cache lookup → budget → request → validate → store → usage row. No new pattern. A cache hit does not count against `llm.call_budget`. Transient HTTP failures (429 and 5xx) are retried at most 2 times with backoff and count as one call; these retries are separate from R-LLM-2's "invalid output retried at most twice".
 
 ---
 

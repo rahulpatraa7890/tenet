@@ -4,7 +4,7 @@ The ordered task list for building Tenet v1. Phases match REQUIREMENTS.md §6.
 
 ## How to use this plan
 
-1. Work top to bottom: the first unchecked task. Do not skip ahead or batch tasks. Tasks that do not depend on each other's unmerged work may run in parallel as a **wave** (owner approval, 2026-11-25; AGENTS.md rule 1): one branch, worktree and review per task, merged one at a time in plan order.
+1. Work top to bottom: the first unchecked task. Do not skip ahead or batch tasks. Tasks that do not depend on each other's unmerged work may run in parallel as a **wave** (owner approval, 2026-11-25; AGENTS.md rule 1): one branch, worktree and review per task, merged one at a time in plan order within the wave (owner decision 2026-12-10, DECISIONS P2-24). Migration numbers are not fixed in this plan: a task that adds a migration takes the next number in merge order (T2.1 = 003, T2.5 = 004, and so on; owner decision 2026-12-10, DECISIONS P2-1).
 2. Follow the skill for the kind of task (start with S-1, `tenet-implement-task`; SKILLS.md lists them all).
 3. A task is done only when its "Done when" holds **and** the Definition of Done in AGENTS.md holds. Where a task has no "Done when", it is done when the SPEC.md sections it names are implemented and their tests pass.
 4. Tick the box (`- [x]`) in the same commit as the task. Change nothing else in this file.
@@ -69,7 +69,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 
 ## Phase 2 — Corrections (3.5 weeks) — FR-4, FR-5, FR-6, FR-23 (history import)
 
-- [ ] **T2.1** Migration 002: corrections, clusters. Stores: `ICorrectionStore`, `IClusterStore`.
+- [ ] **T2.1** Next migration (numbered in merge order): corrections, clusters. Stores: `ICorrectionStore`, `IClusterStore`.
 - [ ] **T2.2** Final-AI-text builder: the AI's last version of each edited region in a session.
 - [ ] **T2.3** `INoiseFilter` chain with `IdenticalFilter`, `FormattingOnlyFilter`, `AiAuthoredFilter`, `SizeFilter`, `DuplicatePatchFilter`, each with its own fixture test.
 - [ ] **T2.4** `SilentGitCorrectionDetector` per SPEC.md §7.2 (FR-4).
@@ -88,7 +88,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [ ] **T3.1** `IRuleFileStore`: load, validate and save rule files per SPEC.md §5.3, including the data-only checks and the `mode` and `rationale` fields; `IRuleIndex` rebuilt from files (FR-19).
 - [ ] **T3.2** `ICheckEngine` contract tests + `AstGrepCheckEngine` (validate; run once with many rules; run on a snippet; JSON → hits; never loads repository ast-grep config).
 - [ ] **T3.3** Rule test files per SPEC.md §5.4, `IRuleTester`, `tenet rule test` (FR-18).
-- [ ] **T3.4** Migration 003: rule_candidates. Store and lifecycle transitions.
+- [ ] **T3.4** Next migration (numbered in merge order): rule_candidates. Store and lifecycle transitions.
 - [ ] **T3.5** Calls C3 and C4; `IRuleGenerator` with the validation ladder, bounded retries, effort escalation on retry (SPEC.md §9.1) and the `not_expressible` outcome per SPEC.md §7.5 (FR-7).
 - [ ] **T3.6** `IBacktester` per SPEC.md §7.6, call C5, evidence JSON (FR-8); `tenet backtest`.
 - [ ] **T3.7** `tenet learn` runs the full chain to stored candidates.
@@ -106,7 +106,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 
 ## Phase 4 — Enforcement (3.5 weeks) — FR-10, FR-11, FR-12, FR-17, FR-21, FR-24 (fixes in use), FR-27
 
-- [ ] **T4.1** Migration 004: violations (with mode, content hash, reason and the statuses in ARCHITECTURE.md §5), rule_local_demotions. `IViolationStore`, `IRuleHealthStore` and status transitions.
+- [ ] **T4.1** Next migration (numbered in merge order): violations (with mode, content hash, reason and the statuses in ARCHITECTURE.md §5), rule_local_demotions. `IViolationStore`, `IRuleHealthStore` and status transitions.
 - [ ] **T4.2** `IHitFilter` chain: `ChangedLinesFilter`, `SuppressionFilter` (reason required).
 - [ ] **T4.3** `ICheckRunner` per SPEC.md §7.8: modes, idempotency, fixed detection, unused suppressions.
 - [ ] **T4.4** Failure message renderer per SPEC.md §4.3: model-facing and human-facing variants, size cap (FR-11).
@@ -131,7 +131,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 
 - [ ] **T5.1** `IModelAttributor` strategies (session; AI-edit line match; unknown) per SPEC.md §7.9.
 - [ ] **T5.2** `model_profiles` view and `tenet profiles` (FR-13).
-- [ ] **T5.3** Migration 005: handoffs. Handoff state builder from stored events (task, todo list, half-done files, rejected approaches).
+- [ ] **T5.3** Next migration (numbered in merge order): handoffs. Handoff state builder from stored events (task, todo list, half-done files, rejected approaches).
 - [ ] **T5.4** `IHandoffWriter` per SPEC.md §5.6 and §7.10; atomic write; multi-session sections; `tenet handoff` (FR-14).
 - [ ] **T5.5** Model warnings in the handoff from the profile.
 - [ ] **T5.6** `IModelScorecard` and `tenet profiles --scorecard` per SPEC.md §7.21; counts only live AI edits (FR-26).
