@@ -6,6 +6,15 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-10 (T2.9 security review): P2-12b
+
+The security review of T2.9 asked how a session found by the history import is stored, and what happens when an import
+stops partway through one.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| P2-12b | (owner, 2026-12-10) (a) Accepted known behaviour, no code change: when a history import fails partway through a session it newly registered, the next sync finds the session stored and reads the rest of it as `live`. (b) Sessions the history import registers are stored with status `ended`; `started_at` is the transcript's first timestamp (the first top-level `timestamp` of the lines read for the `cwd` check, parsed as the parser parses event times), and the import time only when the transcript has none | SPEC §7.18 |
+
 ## Decided by the owner on 2026-12-10 (T2.9, history import): P2-12a
 
 Writing T2.9 showed that P2-12 (a)'s first-line `cwd` check would skip every real transcript (S-11). The agent checked
