@@ -57,7 +57,7 @@ public sealed class LlmHttpClientFactory : IAnthropicTransport, IOpenAiChatClien
             RetryPolicy = new ClientRetryPolicy(maxRetries: 0),
             NetworkTimeout = requestTimeout,
         };
-        return new OpenAIClient(new ApiKeyCredential(apiKey), options).GetChatClient(model).AsIChatClient();
+        return new OpenAiReplyShapeGuard(new OpenAIClient(new ApiKeyCredential(apiKey), options).GetChatClient(model).AsIChatClient());
     }
 
     /// <inheritdoc />

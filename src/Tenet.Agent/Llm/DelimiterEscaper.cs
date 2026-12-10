@@ -8,9 +8,10 @@ namespace Tenet.Agent.Llm;
 /// P2-17, P2-27). A sequence is a less-than sign (<c>&lt;</c>, or its fullwidth or small form U+FF1C, U+FE64), optional
 /// spaces, an optional slash (<c>/</c> or fullwidth U+FF0F), optional spaces, then a whole word that folds to
 /// <c>data</c>. Format characters (category Cf, such as zero-width spaces) count as spaces and are skipped inside the
-/// word. The word is folded by NFKC, lower case and a fixed map of the Cyrillic and Greek letters that look like
-/// <c>a</c>, <c>d</c> and <c>t</c>. Only the less-than sign changes, to <c>&amp;lt;</c>; everything else is kept, so
-/// code such as <c>List&lt;int&gt;</c> is unchanged. Deterministic (R-CODE-12).
+/// word. The word is folded by NFKC, then by a fixed map that works without ICU (fullwidth letters and digits, lower
+/// case, and the Cyrillic and Greek letters that look like <c>a</c>, <c>d</c> and <c>t</c>). Only the less-than sign
+/// changes, to <c>&amp;lt;</c>; everything else is kept, so code such as <c>List&lt;int&gt;</c> is unchanged.
+/// Deterministic (R-CODE-12).
 /// </summary>
 internal static class DelimiterEscaper
 {
@@ -94,16 +95,35 @@ internal static class DelimiterEscaper
         or UnicodeCategory.LetterNumber or UnicodeCategory.OtherNumber or UnicodeCategory.NonSpacingMark
         or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark or UnicodeCategory.ConnectorPunctuation;
 
-    private static string Fold(string word)
+    private static string Fold(string word) => FoldWithoutNormalization(word.Normalize(NormalizationForm.FormKC));
+
+    /// <summary>
+    /// The fixed part of the fold, which needs no ICU: fullwidth Latin letters and digits (U+FF21–FF3A, U+FF41–FF5A,
+    /// U+FF10–FF19) to ASCII, lower case, then the Cyrillic and Greek look-alikes of <c>a</c>, <c>d</c> and <c>t</c>. With
+    /// invariant globalization (no ICU) the NFKC step changes nothing, so this map alone must catch <c>ｄａｔａ</c>.
+    /// </summary>
+    internal static string FoldWithoutNormalization(string word)
     {
-        var folded = word.Normalize(NormalizationForm.FormKC).ToLowerInvariant().ToCharArray();
+        var folded = word.ToCharArray();
         for (var index = 0; index < folded.Length; index++)
         {
             folded[index] = folded[index] switch
             {
-                '\u0430' or '\u03B1' => 'a', // Cyrillic a, Greek alpha
-                '\u0501' => 'd', // Cyrillic komi de
-                '\u0442' or '\u03C4' => 't', // Cyrillic te, Greek tau
+                >= 'Ａ' and <= 'Ｚ' and var upper => (char)('A' + (upper - 'Ａ')),
+                >= 'ａ' and <= 'ｚ' and var lower => (char)('a' + (lower - 'ａ')),
+                >= '０' and <= '９' and var digit => (char)('0' + (digit - '０')),
+                var other => other,
+            };
+        }
+
+        folded = new string(folded).ToLowerInvariant().ToCharArray();
+        for (var index = 0; index < folded.Length; index++)
+        {
+            folded[index] = folded[index] switch
+            {
+                'а' or 'α' => 'a', // Cyrillic a, Greek alpha
+                'ԁ' => 'd', // Cyrillic komi de
+                'т' or 'τ' => 't', // Cyrillic te, Greek tau
                 var other => other,
             };
         }

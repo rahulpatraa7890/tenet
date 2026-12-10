@@ -79,6 +79,19 @@ public sealed class PromptRendererTests
         Assert.Equal(data, PromptRenderer.Escape(data));
     }
 
+    // Without ICU (DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1, common on Alpine) the NFKC step changes nothing, so the fixed
+    // map alone must fold the fullwidth forms (re-review of T2.5, DECISIONS P2-27).
+    [Theory]
+    [InlineData("ｄａｔａ", "data")]
+    [InlineData("ＤＡＴＡ", "data")]
+    [InlineData("ｄаｔα", "data")]
+    [InlineData("０９", "09")]
+    [InlineData("database", "database")]
+    public void FoldWithoutNormalization_MapsFullwidthAndLookAlikeLetters(string word, string expected)
+    {
+        Assert.Equal(expected, DelimiterEscaper.FoldWithoutNormalization(word));
+    }
+
     [Fact]
     public void Render_IsDeterministic()
     {

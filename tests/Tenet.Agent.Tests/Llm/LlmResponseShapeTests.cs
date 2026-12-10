@@ -53,6 +53,21 @@ public sealed class LlmResponseShapeTests : IAsyncLifetime
         Assert.Equal(["failed"], await OutcomesAsync());
     }
 
+    // JSON in the wrong shape from the OpenAI client is an invalid output, not an unhandled exception (re-review of T2.5).
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"choices\":[]}")]
+    [InlineData("null")]
+    [InlineData("[]")]
+    [InlineData("{\"choices\":\"x\"}")]
+    public async Task JsonOfTheWrongShapeWithStatus200_IsAnInvalidOutput(string body)
+    {
+        var result = await RunAgainstAsync(LlmProvider.OpenAiCompatible, LocalHttpServer.Response(200, body));
+
+        Assert.Equal(ErrorCode.LlmRefused, result.Error.Code);
+        Assert.Equal(["invalid", "invalid", "invalid"], await OutcomesAsync());
+    }
+
     [Theory]
     [InlineData(LlmProvider.Anthropic)]
     [InlineData(LlmProvider.OpenAiCompatible)]
