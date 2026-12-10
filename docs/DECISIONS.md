@@ -6,6 +6,12 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-10 (CI cost, branch `fix/ci-cost`): CI-cost
+
+| # | Decision | Recorded in |
+|---|---|---|
+| CI-cost | CI cost (owner, 2026-12-10): repo public; full matrix on every push; cancel superseded branch runs; NuGet cache; docs-only pushes skip CI. Every push and every pull request to `main` runs build and test on Windows, macOS and Linux and the AOT publish for all eight RIDs (R-REV-6). A newer run on the same ref cancels the older one, except on `main`, where the concurrency group is the commit itself, so every commit on `main` keeps its run (none is cancelled or replaced while it waits). NuGet packages are cached by `actions/setup-dotnet` (same pinned commit), keyed on `**/packages.lock.json`; the Alpine jobs are not cached. A push or pull request whose changed files are all under `docs/`, are `*.md` files or are `LICENSE` does not start CI; `workflow_dispatch` allows a manual run, which always runs. An earlier draft that ran only Linux on branch pushes, while the repository was private, was dropped the same day. **Open for the owner:** once R-REV-6's required status checks are turned on, a docs-only pull request starts no workflow, so its required checks stay pending; until the owner decides, such a pull request needs a manual `workflow_dispatch` run (`gh workflow run ci --ref <branch>`) | `.github/workflows/ci.yml` |
+
 ## Decided by the owner on 2026-12-10 (Phase 2 preparation): P2-1 … P2-26
 
 The Phase 2 preparation brief (2026-12-10, read-only, not committed) asked the owner 26 questions where the documents

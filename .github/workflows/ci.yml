@@ -1,9 +1,21 @@
 name: ci
 
+# CI (owner, 2026-12-10): every push and every pull request to main runs the full matrix: build and test on Windows,
+# macOS and Linux, and the AOT publish for all eight RIDs (R-REV-6). A push or pull request that changes only
+# documentation does not start CI; a manual run (workflow_dispatch) always does.
 on:
   push:
+    paths-ignore: ['docs/**', '**/*.md', 'LICENSE']
   pull_request:
     branches: [main]
+    paths-ignore: ['docs/**', '**/*.md', 'LICENSE']
+  workflow_dispatch:
+
+# A newer run on the same ref cancels the older one. On main the group is the commit itself, so no run there is
+# cancelled or replaced while it waits: every commit on main keeps its run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # R-DEP-4: smallest permissions; actions pinned to full commit hashes.
 permissions:
@@ -31,6 +43,8 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
       - run: dotnet build -c Release
       # The HookProcess tests run the real `tenet hook` program against its 2 s budget, so they run in their own step,
       # with nothing else in parallel (owner decision 2026-12-10, G1-b in docs/DECISIONS.md).
@@ -65,6 +79,8 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
 
       - if: ${{ !matrix.alpine && startsWith(matrix.rid, 'linux-') }}
         run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
