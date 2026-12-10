@@ -423,14 +423,10 @@ public sealed class TranscriptIngestTests : IAsyncLifetime
         Assert.Equal(0, await workspace.ReadOffsetAsync());
     }
 
-    // The fixture was recorded in C:workdemo; its paths are moved into this test's repository folder, so its edits are
+    // The fixture was recorded in C:\work\demo; its paths are moved into this test's repository folder, so its edits are
     // inside the repository on every OS.
-    private static async Task<byte[]> ReadFixtureAsync(string name, string repoRoot)
-    {
-        var text = await File.ReadAllTextAsync(Path.Combine(RepositoryRoot.Find(), "tests", "fixtures", "claude-code", name), Token);
-        var escapedRoot = JsonEncodedText.Encode(repoRoot, System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping).ToString();
-        return Encoding.UTF8.GetBytes(text.Replace(@"C:\\work\\demo", escapedRoot, StringComparison.Ordinal));
-    }
+    private static Task<byte[]> ReadFixtureAsync(string name, string repoRoot) =>
+        Task.FromResult(Encoding.UTF8.GetBytes(ClaudeCodeTranscriptFixtures.ReadMovedTo(name, repoRoot)));
 
     private static string Sha256(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
