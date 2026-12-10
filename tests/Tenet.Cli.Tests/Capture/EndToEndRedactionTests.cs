@@ -1,4 +1,6 @@
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Tenet.Core.Redaction;
 
@@ -15,6 +17,9 @@ public sealed class EndToEndRedactionTests : IDisposable
     private const string Config = "version: 1\nredaction:\n  extra_patterns: ['ACME-[0-9]{6}']\n";
 
     private const string Alphabet = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+    // A line of a multi-line secret this long is searched on its own: long enough that only a leak can contain it.
+    private const int UniqueLineLength = 16;
 
     /// <summary>Every kind of SPEC.md §8: the fourteen built-in kinds and <c>extra</c>.</summary>
     private static readonly string[] AllKinds =
@@ -83,23 +88,42 @@ public sealed class EndToEndRedactionTests : IDisposable
 
         foreach (var (kind, secret) in secrets)
         {
-            Assert.False(database.Contains(secret.Value, StringComparison.Ordinal), $"the {kind} value is in the database");
-            foreach (var (path, bytes) in tenetFiles)
+            foreach (var term in SearchTerms(secret.Value))
             {
-                Assert.False(Contains(bytes, Encoding.UTF8.GetBytes(secret.Value)), $"the {kind} value is in {path}");
-            }
+                Assert.False(database.Contains(term, StringComparison.Ordinal), $"the {kind} value is in the database as '{term}'");
+                foreach (var (path, bytes) in tenetFiles)
+                {
+                    Assert.False(Contains(bytes, Encoding.UTF8.GetBytes(term)), $"the {kind} value is in {path} as '{term}'");
+                }
 
-            Assert.All(outputs, output =>
-            {
-                Assert.DoesNotContain(secret.Value, output.Stdout, StringComparison.Ordinal);
-                Assert.DoesNotContain(secret.Value, output.Stderr, StringComparison.Ordinal);
-            });
+                Assert.All(outputs, output =>
+                {
+                    Assert.DoesNotContain(term, output.Stdout, StringComparison.Ordinal);
+                    Assert.DoesNotContain(term, output.Stderr, StringComparison.Ordinal);
+                });
+            }
         }
     }
 
     /// <summary>
+    /// The forms a leaked <paramref name="value"/> could take: as written; JSON-escaped, as in a JSON column
+    /// (<c>events.payload_json</c>) or a JSON log line, with both the default and the relaxed encoder; and, for a value of
+    /// several lines, each line of at least <see cref="UniqueLineLength"/> characters on its own.
+    /// </summary>
+    private static IEnumerable<string> SearchTerms(string value) =>
+        new[]
+        {
+            value,
+            JsonEncodedText.Encode(value).Value,
+            JsonEncodedText.Encode(value, JavaScriptEncoder.UnsafeRelaxedJsonEscaping).Value,
+        }
+        .Concat(value.Split('\n').Where(line => line.Length >= UniqueLineLength))
+        .Distinct(StringComparer.Ordinal);
+
+    /// <summary>
     /// One fake secret per kind: <c>Text</c> is how it is written, <c>Value</c> the part the redactor must remove. Each is
-    /// built from parts, so no secret-shaped literal sits in the source, and each uses its own filler, so no two share text.
+    /// built from parts, so no secret-shaped literal sits in the source, and each filler comes from its own pseudo-random
+    /// sequence, so no two values share a run of <see cref="UniqueLineLength"/> characters that could make a false match.
     /// </summary>
     private static Dictionary<string, (string Text, string Value)> FakeSecrets()
     {
@@ -130,7 +154,10 @@ public sealed class EndToEndRedactionTests : IDisposable
         };
     }
 
-    /// <summary>Every text value of every row of every table of the database, to search for a secret.</summary>
+    /// <summary>
+    /// Every value of every column of every row of every table of the database, as text (a BLOB read as UTF-8), to search
+    /// for a secret.
+    /// </summary>
     private async Task<string> DumpEveryTableAsync()
     {
         var text = new StringBuilder();
@@ -156,7 +183,9 @@ public sealed class EndToEndRedactionTests : IDisposable
             {
                 for (var i = 0; i < reader.FieldCount; i++)
                 {
-                    text.Append(reader.IsDBNull(i) ? string.Empty : Convert.ToString(reader.GetValue(i), System.Globalization.CultureInfo.InvariantCulture)).Append('\n');
+                    var value = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                    text.Append(value is byte[] blob ? Encoding.UTF8.GetString(blob) : Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture))
+                        .Append('\n');
                 }
             }
         }
@@ -178,12 +207,19 @@ public sealed class EndToEndRedactionTests : IDisposable
 
     private static bool Contains(byte[] haystack, byte[] needle) => haystack.AsSpan().IndexOf(needle) >= 0;
 
+    /// <summary>
+    /// <paramref name="length"/> letters and digits from a fixed pseudo-random sequence of its own per
+    /// <paramref name="seed"/> (Knuth's 64-bit linear congruential generator), so the values are the same in every run
+    /// but, unlike rotations of one alphabet, no two seeds give text with a long run in common.
+    /// </summary>
     private static string Filler(int length, int seed) =>
         string.Create(length, seed, static (span, start) =>
         {
+            var state = (ulong)start * 0x9E3779B97F4A7C15UL;
             for (var i = 0; i < span.Length; i++)
             {
-                span[i] = Alphabet[((start * 7) + i) % Alphabet.Length];
+                state = (state * 6364136223846793005UL) + 1442695040888963407UL;
+                span[i] = Alphabet[(int)((state >> 33) % (ulong)Alphabet.Length)];
             }
         });
 
