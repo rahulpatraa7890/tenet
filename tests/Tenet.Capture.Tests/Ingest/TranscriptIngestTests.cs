@@ -415,6 +415,29 @@ public sealed class TranscriptIngestTests : IAsyncLifetime
         Assert.Empty(await workspace.EventsAsync());
     }
 
+    // SPEC.md §7.1 step 3: a transcript the hook names may be a link, and its length is the length of the file it points
+    // to. On Windows a link's own length is 0, which must not read as "no content". Creating a link needs developer mode
+    // or admin rights on Windows; where the OS refuses, the test is skipped with that reason.
+    [Fact]
+    public async Task FR01_ATranscriptThatIsASymlink_IsRead()
+    {
+        var target = Path.Combine(workspace.ClaudeFolder, "elsewhere.jsonl");
+        await File.WriteAllBytesAsync(target, Bytes(User("Never use var.")), Token);
+        try
+        {
+            File.CreateSymbolicLink(workspace.TranscriptPath, target);
+        }
+        catch (Exception exception) when (exception is UnauthorizedAccessException or IOException)
+        {
+            Assert.Skip($"This OS refused to create a symbolic link ({exception.GetType().Name}): on Windows that needs developer mode or admin rights.");
+        }
+
+        var outcome = await workspace.IngestAsync();
+
+        Assert.Equal(IngestOutcome.Stored, outcome.Value);
+        Assert.Equal([EventKind.UserMessage], (await workspace.EventsAsync()).Select(e => e.Kind));
+    }
+
     // SPEC.md §7.1 step 3: a transcript path that names a folder is a missing transcript.
     [Fact]
     public async Task FR01_ATranscriptPathThatIsAFolder_IsMissing()
