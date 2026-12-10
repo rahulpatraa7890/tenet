@@ -6,6 +6,17 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-10 (T2.9, history import): P2-12a
+
+Writing T2.9 showed that P2-12 (a)'s first-line `cwd` check would skip every real transcript (S-11). The agent checked
+the 10 newest Claude Code transcripts of one repository on the developer's machine, counting lines only and quoting no
+content: none had a `cwd` on line 1; the first `cwd` was on line 3, 5, 7 or 8, behind bookkeeping lines. The repo's
+own fixtures start the same way.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| P2-12a | (1) Replaces P2-12 (a)'s "first-line `cwd` check": lines are read from the start up to the first one carrying a `cwd`, at most 64 lines and 1 MiB per transcript (R-SEC-16); that `cwd` gets the same prefix, case-insensitivity and inside-the-root test; when no line within the limit has one, the transcript is skipped with a log line; only transcript files are opened. (2) AI edits of sessions the history import newly registers (read from offset 0) are stored with `source = history`; sessions already stored keep `live` | SPEC §7.18 |
+
 ## Decided by the owner on 2026-12-10 (CI cost, branch `fix/ci-cost`): CI-cost
 
 | # | Decision | Recorded in |
