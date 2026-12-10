@@ -15,6 +15,11 @@ internal static class TranscriptLines
     public static string Edit(string file, string oldText, string newText, int second = 0) =>
         Assistant(ToolUse("Edit", $$"""{"file_path":{{Json(file)}},"old_string":{{Json(oldText)}},"new_string":{{Json(newText)}}}"""), second);
 
+    public static string ReplaceAllEdit(string file, string oldText, string newText, int second = 0) =>
+        Assistant(
+            ToolUse("Edit", $$"""{"file_path":{{Json(file)}},"old_string":{{Json(oldText)}},"new_string":{{Json(newText)}},"replace_all":true}"""),
+            second);
+
     public static string Write(string file, string content, int second = 0) =>
         Assistant(ToolUse("Write", $$"""{"file_path":{{Json(file)}},"content":{{Json(content)}}}"""), second);
 

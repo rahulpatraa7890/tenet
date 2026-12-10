@@ -125,6 +125,47 @@ public sealed class FinalAiTextBuilderTests
         Assert.Equal("c b a", region.FinalText);
     }
 
+    // DECISIONS P2-2c: an Edit with replace_all changes every occurrence of its replaced text in the region it joins.
+    [Fact]
+    public void FR04_ReplaceAllEdit_ReplacesEveryOccurrenceInTheRegion()
+    {
+        var first = Edit(1, FileA, "x", "a b a");
+        var second = Edit(2, FileA, "a", "c", replaceAll: true);
+
+        var region = Assert.Single(builder.Build([first, second]));
+
+        Assert.Equal("c b c", region.FinalText);
+        Assert.Equal([first.AiEdit, second.AiEdit], region.Chain);
+    }
+
+    // PLAN T2.11 "Done when", proved at the region level (the detector, T2.4, is not built yet): the AI wrote a file,
+    // then renamed a variable with replace_all, and the developer committed the file unchanged. The region's final text
+    // equals the committed text, so no hunk can come from it; read as one replacement it would differ on two lines.
+    [Fact]
+    public void FR04_ReplaceAllEdit_FollowedByAnUnchangedCommit_GivesExactlyTheCommittedText()
+    {
+        const string committed = "let total = 0;\nfor (let i = 0; i < n; i++) {\n  total += i;\n}\nreturn total;\n";
+        var write = Write(1, FileA, "let sum = 0;\nfor (let i = 0; i < n; i++) {\n  sum += i;\n}\nreturn sum;\n");
+        var rename = Edit(2, FileA, "sum", "total", replaceAll: true);
+
+        var region = Assert.Single(builder.Build([write, rename]));
+
+        Assert.Equal(committed, region.FinalText);
+    }
+
+    // DECISIONS P2-2c: containment still decides which region the edit joins; replace_all changes only that region.
+    [Fact]
+    public void ReplaceAllEdit_ChangesOnlyTheRegionItJoins()
+    {
+        var first = Edit(1, FileA, "x", "a one a");
+        var second = Edit(2, FileA, "y", "a two a");
+        var third = Edit(3, FileA, "a", "c", replaceAll: true);
+
+        var regions = builder.Build([first, second, third]);
+
+        Assert.Equal(["a one a", "c two c"], regions.Select(r => r.FinalText));
+    }
+
     [Fact]
     public void ReplacedTextInSeveralRegions_UpdatesTheMostRecentlyChangedRegion()
     {
@@ -173,11 +214,12 @@ public sealed class FinalAiTextBuilderTests
         Assert.Equal(["b changed", "a region"], regions.Select(r => r.FinalText));
     }
 
-    private static RegionEdit Edit(long lineOffset, string file, string replaced, string written, int seq = 0) =>
-        new(AiEditAt(lineOffset, seq, file, written), replaced);
+    private static RegionEdit Edit(
+        long lineOffset, string file, string replaced, string written, int seq = 0, bool replaceAll = false) =>
+        new(AiEditAt(lineOffset, seq, file, written), replaced, replaceAll);
 
     private static RegionEdit Write(long lineOffset, string file, string written) =>
-        new(AiEditAt(lineOffset, 0, file, written), null);
+        new(AiEditAt(lineOffset, 0, file, written), null, ReplaceAll: false);
 
     private static AiEdit AiEditAt(long lineOffset, int seq, string file, string written) =>
         new(

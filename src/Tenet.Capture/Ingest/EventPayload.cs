@@ -29,13 +29,14 @@ internal static class EventPayload
     public static Redacted<string> OutsideEdit(IRedactor redactor, AiEditEvent edit) =>
         ToolCall(redactor.Redact(edit.Model), redactor.Redact(edit.ToolName), redactor.Redact("{}"));
 
-    /// <summary><c>{model,tool,file,replaced|null,written}</c>, from the edit's already redacted fields.</summary>
+    /// <summary><c>{model,tool,file,replaced|null,written,replace_all}</c>, from the edit's already redacted fields.</summary>
     public static Redacted<string> Edit(RedactedEdit edit) => new RedactedJson()
         .Add("model", edit.Model)
         .Add("tool", edit.ToolName)
         .Add("file", edit.File)
         .Add("replaced", edit.ReplacedText)
         .Add("written", edit.WrittenText)
+        .Add("replace_all", edit.ReplaceAll)
         .Build();
 
     private static Redacted<string> ToolCall(Redacted<string> model, Redacted<string> tool, Redacted<string> input) =>

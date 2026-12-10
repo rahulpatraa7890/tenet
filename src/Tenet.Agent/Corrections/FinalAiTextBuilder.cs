@@ -44,7 +44,7 @@ internal sealed class FinalAiTextBuilder
         }
         else
         {
-            target.Replace(replaced, written, edit.AiEdit, position);
+            target.Replace(replaced, written, edit.ReplaceAll, edit.AiEdit, position);
         }
     }
 
@@ -70,10 +70,19 @@ internal sealed class FinalAiTextBuilder
 
         public IReadOnlyList<AiEdit> Chain => chain;
 
-        public void Replace(string replaced, string written, AiEdit aiEdit, int changePosition)
+        // A replace_all edit replaces every occurrence; any other edit only the first (DECISIONS P2-2a (4), P2-2c).
+        public void Replace(string replaced, string written, bool replaceAll, AiEdit aiEdit, int changePosition)
         {
-            var index = Text.IndexOf(replaced, StringComparison.Ordinal);
-            Text = string.Concat(Text.AsSpan(0, index), written, Text.AsSpan(index + replaced.Length));
+            if (replaceAll)
+            {
+                Text = Text.Replace(replaced, written, StringComparison.Ordinal);
+            }
+            else
+            {
+                var index = Text.IndexOf(replaced, StringComparison.Ordinal);
+                Text = string.Concat(Text.AsSpan(0, index), written, Text.AsSpan(index + replaced.Length));
+            }
+
             chain.Add(aiEdit);
             LastChange = changePosition;
         }

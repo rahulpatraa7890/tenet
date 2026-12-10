@@ -259,6 +259,24 @@ public sealed class TranscriptIngestTests : IAsyncLifetime
             edit);
     }
 
+    // DECISIONS P2-2c, SPEC.md §7.1 step 6, ARCHITECTURE.md §5: the edit event's payload records replace_all as a JSON
+    // boolean, true only for an Edit with replace_all; an ordinary Edit and a Write have it false.
+    [Fact]
+    public async Task FR02_TheEditEventPayload_RecordsReplaceAll()
+    {
+        var file = Path.Combine(workspace.RepoRoot, "a.ts");
+        await workspace.WriteTranscriptAsync(Bytes(
+            Write(file, "var a = 1;\nvar b = 2;\n"), Edit(file, "a = 1", "a = 3", 1), ReplaceAllEdit(file, "var", "let", 2)));
+
+        Assert.Equal(IngestOutcome.Stored, (await workspace.IngestAsync()).Value);
+
+        var payloads = (await workspace.EventsAsync()).Select(e => JsonDocument.Parse(e.PayloadJson).RootElement).ToList();
+        Assert.Equal(
+            [JsonValueKind.False, JsonValueKind.False, JsonValueKind.True],
+            payloads.Select(p => p.GetProperty("replace_all").ValueKind));
+        Assert.Equal("var", payloads[2].GetProperty("replaced").GetString());
+    }
+
     [Fact]
     public async Task FR02_AWholeFileWrite_HasNoBeforeHash()
     {

@@ -110,7 +110,8 @@ internal static class ClaudeCodeLineMapper
     /// </summary>
     private static bool IsNotTypedByTheUser(JsonElement root) => IsTrue(root, "isMeta") || IsTrue(root, "isSidechain");
 
-    private static bool IsTrue(JsonElement element, string name) =>
+    /// <summary>True only when <paramref name="name"/> is a JSON <c>true</c>; absent, false or any other value is false.</summary>
+    internal static bool IsTrue(JsonElement element, string name) =>
         JsonText.TryGetProperty(element, name, out var value) && value.ValueKind == JsonValueKind.True;
 
     private static MappedLine MapMessageLine(
