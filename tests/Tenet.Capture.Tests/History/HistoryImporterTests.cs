@@ -70,6 +70,20 @@ public sealed partial class HistoryImporterTests : IAsyncLifetime
         Assert.Equal(Now, session.EndedAt);
     }
 
+    // P2-12b (owner, T2.9 review): a first timestamp later than the import time is replaced by the import time, so a
+    // session never starts after it ended.
+    [Fact]
+    public async Task FR23_Import_ClampsAFutureFirstTimestamp_ToTheImportTime()
+    {
+        WriteFixture(EncodedRoot, "history-future-timestamp.jsonl");
+
+        var report = await CreateImporter().ImportAsync(workspace.RepoRoot, Token);
+
+        Assert.Equal(1, report.Value.SessionsImported);
+        var session = (await Sessions.GetAsync(SessionId, Token)).Value!;
+        Assert.Equal((Now, Now, SessionStatus.Ended), (session.StartedAt, session.EndedAt, session.Status));
+    }
+
     // P2-12b: with no timestamp up to the cwd line, the session starts at the import time.
     [Fact]
     public async Task FR23_Import_WithNoTimestamp_StartsTheSessionAtTheImportTime()

@@ -61,6 +61,7 @@ bytes the same on every OS (LF), except `crlf-line-endings.jsonl`, which is stor
 | `history-cwd-on-line-4.jsonl` (T2.9) | `tenet sync --history`: three bookkeeping lines with no `cwd` (as real transcripts start, DECISIONS P2-12a), then a `user` line and an `Edit` line with `cwd` `C:\work\demo` | `cwd` found on line 4; 2 events, 1 AI edit of `src/one.ts` |
 | `history-no-cwd-in-64-lines.jsonl` (T2.9) | 64 bookkeeping lines with no `cwd`; the first `cwd` is on line 65 | Skipped by the history import: no `cwd` within 64 lines |
 | `history-sibling-repo-old.jsonl` (T2.9) | Like `history-cwd-on-line-4.jsonl`, recorded in the sibling folder `C:\work\demo-old` | Skipped by the history import: its `cwd` is outside the repository |
+| `history-future-timestamp.jsonl` (T2.9) | Like `history-cwd-on-line-4.jsonl`, with timestamps in 2099 | The history session's `started_at` is clamped to the import time (P2-12b) |
 
 Also tested in code, without fixture files: a string the parser reads that holds invalid UTF-8 or a lone surrogate
 escape (`\ud800`, which a JSON writer leaves when it cuts a string inside an emoji) makes its line malformed; a

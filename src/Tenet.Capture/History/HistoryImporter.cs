@@ -77,13 +77,14 @@ public sealed class HistoryImporter : IHistoryImporter
     }
 
     // True when the transcript became a new session and was read. The session is stored ended, starting at the
-    // transcript's first timestamp or else now (P2-12b), and marked ended before its lines are read.
+    // transcript's first timestamp or else now, never later than now (P2-12b), and marked ended now, before its lines are
+    // read, so it never starts after it ended.
     private async Task<Result<bool>> ImportTranscriptAsync(string repoRoot, HistoryTranscript transcript, CancellationToken cancellationToken)
     {
         var now = clock.UtcNow;
         var added = await sessions.AddAsync(
             new NewSession(
-                transcript.SessionId, AiTool.ClaudeCode, redactor.Redact(ModelName.Unknown), transcript.Path, transcript.FirstTimestamp ?? now),
+                transcript.SessionId, AiTool.ClaudeCode, redactor.Redact(ModelName.Unknown), transcript.Path, StartedAt(transcript.FirstTimestamp, now)),
             cancellationToken).ConfigureAwait(false);
         if (!added.IsSuccess || !added.Value)
         {
@@ -110,4 +111,7 @@ public sealed class HistoryImporter : IHistoryImporter
         var read = await reader.ReadAsync(repoRoot, stored, AiEditSource.History, cancellationToken).ConfigureAwait(false);
         return read.IsSuccess ? Result<bool>.Success(true) : Result<bool>.Failure(read.Error);
     }
+
+    private static DateTimeOffset StartedAt(DateTimeOffset? firstTimestamp, DateTimeOffset now) =>
+        firstTimestamp is { } first && first < now ? first : now;
 }
