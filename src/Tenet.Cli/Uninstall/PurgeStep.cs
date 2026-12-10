@@ -99,7 +99,7 @@ internal sealed class PurgeStep(GuardedDeletions deletions, CommittedFileGuard c
             var name = Path.GetRelativePath(repositoryRoot, folder).Replace('\\', '/');
             messages.Add(new InitMessage(
                 InitOutcome.Refused,
-                $"{name} holds more than {MaxEntries} entries, more than Tenet ever writes there, so --purge deleted nothing in it."));
+                FormattableString.Invariant($"{name} holds more than {MaxEntries} entries, more than Tenet ever writes there, so --purge deleted nothing in it.")));
             return [];
         }
 

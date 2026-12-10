@@ -114,7 +114,10 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   `.claude/settings.json`, git hook scripts, lefthook and pre-commit configs: 4 MiB; `.tenet/installed.yml`: 64 KiB);
   init and uninstall then exit 1, doctor reports a fail. git output over its limit counts as a failed git call.
 - `tenet sync` and the hooks read a large transcript in batches of at most 64 MiB, continuing where the last batch
-  stopped; a transcript line over 64 MiB is skipped with a warning, and a transcript that is not a regular file is
-  treated as missing. A commit whose patch is over 64 MiB is still recorded, without a patch id.
+  stopped; a transcript line over 64 MiB is skipped with a warning; a transcript that reports a length of 0 is not
+  opened (nothing new; a FIFO is never waited for), and one that cannot seek, or a folder, is treated as missing.
+  A commit whose patch is over 64 MiB is still recorded, without a patch id.
 - `tenet uninstall --purge` reads at most 32 entries from `.tenet` and from `.tenet/logs`; a folder with more is not
   purged, and uninstall says so and exits 1.
+- A config file, or a file `tenet init`, `uninstall` or `doctor` reads, that reports a length of 0 is not opened and
+  reads as empty, so a FIFO in its place is never waited for; `tenet init` may replace such a FIFO with a regular file.

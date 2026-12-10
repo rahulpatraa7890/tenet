@@ -143,6 +143,20 @@ public sealed class ClaudeCodeTranscriptParserTests
         Assert.Single(second.Lines);
     }
 
+    // "Reaches" includes "ends exactly at": a line ending at the limit stops the call.
+    [Fact]
+    public async Task FR01_ALineEndingExactlyAtTheLimit_StopsTheCall()
+    {
+        var line = Encoding.UTF8.GetBytes(NextLine + "\n");
+        var parser = new ClaudeCodeTranscriptParser(ClaudeCodeTranscriptParser.MaxLineBytes, maxBytesPerCall: line.Length);
+        await using var stream = new MemoryStream([.. line, .. line], writable: false);
+
+        var result = await parser.ParseAsync(stream, 0, Token);
+
+        Assert.Equal(line.Length, result.NextOffset);
+        Assert.True(result.ReachedLimit);
+    }
+
     // A line over the per-line limit still counts towards the per-call limit, though its bytes are never kept.
     [Fact]
     public async Task FR01_ASkippedLongLine_CountsTowardsThePerCallLimit()

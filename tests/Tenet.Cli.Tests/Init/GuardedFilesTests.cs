@@ -183,6 +183,22 @@ public sealed class GuardedFilesTests : IDisposable
         Assert.Empty(Directory.GetFiles(root));
     }
 
+    // Text that cannot be written as UTF-8 (a lone surrogate) is refused before any file is made: the old file stays
+    // byte for byte and no temporary file is left.
+    [Fact]
+    public void RSec17_TextThatCannotBeEncoded_IsRefusedBeforeAnyFileIsMade()
+    {
+        var path = Path.Combine(root, "AGENTS.md");
+        File.WriteAllText(path, "old\n");
+
+        var result = files.WriteText(root, path, "new \uD800 text\n", executable: false);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCode.FileNotEditable, result.Error.Code);
+        Assert.Equal("old\n", File.ReadAllText(path));
+        Assert.Equal(["AGENTS.md"], Directory.GetFiles(root).Select(Path.GetFileName));
+    }
+
     private static GuardedFiles FailingAt(WriteStep failing) => new(step =>
     {
         if (step == failing)
@@ -269,6 +285,31 @@ public sealed class GuardedFilesTests : IDisposable
         {
             Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(path));
         }
+    }
+
+    // The temporary copy of a private file is never readable by others, not even before its mode is set: it is created
+    // with the old file's mode (the umask can only take more away).
+    [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public void Write_ExistingPrivateFile_TemporaryFileIsCreatedPrivateOnUnix()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows has no Unix file mode; this runs on Linux and macOS.");
+        var path = Path.Combine(root, "private");
+        File.WriteAllText(path, "old\n");
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        UnixFileMode? modeWhileWriting = null;
+        var observing = new GuardedFiles(step =>
+        {
+            if (step == WriteStep.Write)
+            {
+                var temporary = Directory.GetFiles(root, ".private.tenet-*.tmp").Single();
+                modeWhileWriting = File.GetUnixFileMode(temporary);
+            }
+        });
+
+        Assert.True(observing.WriteText(root, path, "new\n", executable: false).IsSuccess);
+
+        Assert.Equal(UnixFileMode.None, modeWhileWriting & ~(UnixFileMode.UserRead | UnixFileMode.UserWrite));
     }
 
     // A hard link needs no special rights: `mklink /H` on Windows, `ln` elsewhere.

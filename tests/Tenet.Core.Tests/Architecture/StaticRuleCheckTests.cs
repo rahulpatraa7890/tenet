@@ -129,30 +129,103 @@ public sealed partial class StaticRuleCheckTests
 
         // R-SEC-17 (owner decision 2026-12-08, T1.19): files are written, moved and deleted only by GuardedFiles and
         // GuardedDeletions.
-        ("src/Probe/FileWriteAllText.cs", "System.IO.File.WriteAllText(\"a\", \"b\");", ["RS0030"]),
-        ("src/Probe/FileWriteAllTextEncoding.cs", "System.IO.File.WriteAllText(\"a\", \"b\", System.Text.Encoding.UTF8);", ["RS0030"]),
-        ("src/Probe/FileWriteAllBytes.cs", "System.IO.File.WriteAllBytes(\"a\", new byte[1]);", ["RS0030"]),
-        ("src/Probe/FileWriteAllLines.cs", "System.IO.File.WriteAllLines(\"a\", new[] { \"b\" });", ["RS0030"]),
-        ("src/Probe/FileAppendAllText.cs", "System.IO.File.AppendAllText(\"a\", \"b\");", ["RS0030"]),
-        ("src/Probe/FileAppendText.cs", "using var writer = System.IO.File.AppendText(\"a\");", ["RS0030"]),
-        ("src/Probe/FileCreate.cs", "using var stream = System.IO.File.Create(\"a\");", ["RS0030"]),
-        ("src/Probe/FileCreateText.cs", "using var writer = System.IO.File.CreateText(\"a\");", ["RS0030"]),
-        ("src/Probe/FileOpenWrite.cs", "using var stream = System.IO.File.OpenWrite(\"a\");", ["RS0030"]),
-        ("src/Probe/FileOpenMode.cs", "using var stream = System.IO.File.Open(\"a\", System.IO.FileMode.Truncate);", ["RS0030"]),
-        ("src/Probe/FileMove.cs", "System.IO.File.Move(\"a\", \"b\", overwrite: true);", ["RS0030"]),
-        ("src/Probe/FileReplace.cs", "System.IO.File.Replace(\"a\", \"b\", null);", ["RS0030"]),
-        ("src/Probe/FileCopy.cs", "System.IO.File.Copy(\"a\", \"b\");", ["RS0030"]),
-        ("src/Probe/FileDelete.cs", "System.IO.File.Delete(\"a\");", ["RS0030"]),
-        ("src/Probe/FileSetUnixFileMode.cs", "System.IO.File.SetUnixFileMode(\"a\", System.IO.UnixFileMode.UserRead);", ["CA1416", "RS0030"]),
-        ("src/Probe/DirectoryCreate.cs", "_ = System.IO.Directory.CreateDirectory(\"a\");", ["RS0030"]),
-        ("src/Probe/DirectoryDelete.cs", "System.IO.Directory.Delete(\"a\", recursive: true);", ["RS0030"]),
-        ("src/Probe/DirectoryMove.cs", "System.IO.Directory.Move(\"a\", \"b\");", ["RS0030"]),
-        ("src/Probe/FileInfoDelete.cs", "new System.IO.FileInfo(\"a\").Delete();", ["RS0030"]),
-        ("src/Probe/FileInfoMoveTo.cs", "new System.IO.FileInfo(\"a\").MoveTo(\"b\");", ["RS0030"]),
-        ("src/Probe/DirectoryInfoDelete.cs", "new System.IO.DirectoryInfo(\"a\").Delete(recursive: true);", ["RS0030"]),
-        ("src/Probe/StreamWriterPath.cs", "using var writer = new System.IO.StreamWriter(\"a\");", ["RS0030"]),
-        ("src/Probe/FileStreamOptionsNew.cs", "_ = new System.IO.FileStreamOptions();", ["RS0030"]),
-        ("src/Probe/RandomAccessType.cs", "_ = typeof(System.IO.RandomAccess);", ["RS0030"]),
+        ("src/Probe/RSec17/File_AppendAllBytes1.cs", "_ = (System.Action)(() => System.IO.File.AppendAllBytes(\"a\", new byte[1]));", ["RS0030"]),
+        ("src/Probe/RSec17/File_AppendAllBytes2.cs", "_ = (System.Action)(() => System.IO.File.AppendAllBytes(\"a\", new System.ReadOnlySpan<byte>(new byte[1])));", ["RS0030"]),
+        ("src/Probe/RSec17/File_AppendAllBytesAsync1.cs", "_ = (System.Action)(() => System.IO.File.AppendAllBytesAsync(\"a\", new byte[1], System.Threading.CancellationToken.None));", ["RS0030"]),
+        ("src/Probe/RSec17/File_AppendAllBytesAsync2.cs", "_ = (System.Action)(() => System.IO.File.AppendAllBytesAsync(\"a\", new System.ReadOnlyMemory<byte>(new byte[1]), System.Threading.CancellationToken.None));", ["RS0030"]),
+        ("src/Probe/RSec17/File_AppendAllLines1.cs", "_ = (System.Action)(() => System.IO.File.AppendAllLines(\"a\", new System.Collections.Generic.List<string>()));", ["RS0030"]),
+        ("src/Probe/RSec17/File_AppendAllLines2.cs", "_ = (System.Action)(() => System.IO.File.AppendAllLines(\"a\", new System.Collections.Generic.List<string>(), System.Text.Encoding.UTF8));", ["RS0030"]),
+        ("src/Probe/RSec17/File_AppendAllLinesAsync1.cs", "_ = (System.Action)(() => System.IO.File.AppendAllLinesAsync(\"a\", new System.Collections.Generic.List<string>(), System.Threading.CancellationToken.None));", ["RS0030"]),
+        ("src/Probe/RSec17/File_AppendAllLinesAsync2.cs", "_ = (System.Action)(() => System.IO.File.AppendAllLinesAsync(\"a\", new System.Collections.Generic.List<string>(), System.Text.Encoding.UTF8, System.Threading.CancellationToken.None));", ["RS0030"]),
+        ("src/Probe/RSec17/File_AppendAllText1.cs", "_ = (System.Action)(() => System.IO.File.AppendAllText(\"a\", \"a\"));", ["RS0030"]),
+        ("src/Probe/RSec17/File_AppendAllText2.cs", "_ = (System.Action)(() => System.IO.File.AppendAllText(\"a\", \"b\".AsSpan()));", ["RS0030"]),
+        ("src/Probe/RSec17/File_AppendAllText3.cs", "_ = (System.Action)(() => System.IO.File.AppendAllText(\"a\", \"a\", System.Text.Encoding.UTF8));", ["RS0030"]),
+        ("src/Probe/RSec17/File_AppendAllText4.cs", "_ = (System.Action)(() => System.IO.File.AppendAllText(\"a\", \"b\".AsSpan(), System.Text.Encoding.UTF8));", ["RS0030"]),
+        ("src/Probe/RSec17/File_AppendAllTextAsync1.cs", "_ = (System.Action)(() => System.IO.File.AppendAllTextAsync(\"a\", \"a\", System.Threading.CancellationToken.None));", ["RS0030"]),
+        ("src/Probe/RSec17/File_AppendAllTextAsync2.cs", "_ = (System.Action)(() => System.IO.File.AppendAllTextAsync(\"a\", \"b\".AsMemory(), System.Threading.CancellationToken.None));", ["RS0030"]),
+        ("src/Probe/RSec17/File_AppendAllTextAsync3.cs", "_ = (System.Action)(() => System.IO.File.AppendAllTextAsync(\"a\", \"a\", System.Text.Encoding.UTF8, System.Threading.CancellationToken.None));", ["RS0030"]),
+        ("src/Probe/RSec17/File_AppendAllTextAsync4.cs", "_ = (System.Action)(() => System.IO.File.AppendAllTextAsync(\"a\", \"b\".AsMemory(), System.Text.Encoding.UTF8, System.Threading.CancellationToken.None));", ["RS0030"]),
+        ("src/Probe/RSec17/File_AppendText1.cs", "_ = (System.Action)(() => System.IO.File.AppendText(\"a\"));", ["RS0030"]),
+        ("src/Probe/RSec17/File_Copy1.cs", "_ = (System.Action)(() => System.IO.File.Copy(\"a\", \"a\"));", ["RS0030"]),
+        ("src/Probe/RSec17/File_Copy2.cs", "_ = (System.Action)(() => System.IO.File.Copy(\"a\", \"a\", true));", ["RS0030"]),
+        ("src/Probe/RSec17/File_Create1.cs", "_ = (System.Action)(() => System.IO.File.Create(\"a\"));", ["RS0030"]),
+        ("src/Probe/RSec17/File_Create2.cs", "_ = (System.Action)(() => System.IO.File.Create(\"a\", 1));", ["RS0030"]),
+        ("src/Probe/RSec17/File_Create3.cs", "_ = (System.Action)(() => System.IO.File.Create(\"a\", 1, System.IO.FileOptions.None));", ["RS0030"]),
+        ("src/Probe/RSec17/File_CreateSymbolicLink1.cs", "_ = (System.Action)(() => System.IO.File.CreateSymbolicLink(\"a\", \"a\"));", ["RS0030"]),
+        ("src/Probe/RSec17/File_CreateText1.cs", "_ = (System.Action)(() => System.IO.File.CreateText(\"a\"));", ["RS0030"]),
+        ("src/Probe/RSec17/File_Delete1.cs", "_ = (System.Action)(() => System.IO.File.Delete(\"a\"));", ["RS0030"]),
+        ("src/Probe/RSec17/File_Move1.cs", "_ = (System.Action)(() => System.IO.File.Move(\"a\", \"a\"));", ["RS0030"]),
+        ("src/Probe/RSec17/File_Move2.cs", "_ = (System.Action)(() => System.IO.File.Move(\"a\", \"a\", true));", ["RS0030"]),
+        ("src/Probe/RSec17/File_Open1.cs", "_ = (System.Action)(() => System.IO.File.Open(\"a\", (System.IO.FileStreamOptions)null!));", ["RS0030"]),
+        ("src/Probe/RSec17/File_Open2.cs", "_ = (System.Action)(() => System.IO.File.Open(\"a\", System.IO.FileMode.Open));", ["RS0030"]),
+        ("src/Probe/RSec17/File_Open3.cs", "_ = (System.Action)(() => System.IO.File.Open(\"a\", System.IO.FileMode.Open, System.IO.FileAccess.Read));", ["RS0030"]),
+        ("src/Probe/RSec17/File_Open4.cs", "_ = (System.Action)(() => System.IO.File.Open(\"a\", System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.Read));", ["RS0030"]),
+        ("src/Probe/RSec17/File_OpenHandle1.cs", "_ = (System.Action)(() => System.IO.File.OpenHandle(\"a\", System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.Read, System.IO.FileOptions.None, 0L));", ["RS0030"]),
+        ("src/Probe/RSec17/File_OpenWrite1.cs", "_ = (System.Action)(() => System.IO.File.OpenWrite(\"a\"));", ["RS0030"]),
+        ("src/Probe/RSec17/File_Replace1.cs", "_ = (System.Action)(() => System.IO.File.Replace(\"a\", \"a\", \"a\"));", ["RS0030"]),
+        ("src/Probe/RSec17/File_Replace2.cs", "_ = (System.Action)(() => System.IO.File.Replace(\"a\", \"a\", \"a\", true));", ["RS0030"]),
+        ("src/Probe/RSec17/File_SetAttributes1.cs", "_ = (System.Action)(() => System.IO.File.SetAttributes(\"a\", System.IO.FileAttributes.Normal));", ["RS0030"]),
+        ("src/Probe/RSec17/File_SetAttributes2.cs", "_ = (System.Action)(() => System.IO.File.SetAttributes((Microsoft.Win32.SafeHandles.SafeFileHandle)null!, System.IO.FileAttributes.Normal));", ["RS0030"]),
+        ("src/Probe/RSec17/File_SetUnixFileMode1.cs", "_ = (System.Action)(() => System.IO.File.SetUnixFileMode(\"a\", System.IO.UnixFileMode.UserRead));", ["CA1416", "RS0030"]),
+        ("src/Probe/RSec17/File_SetUnixFileMode2.cs", "_ = (System.Action)(() => System.IO.File.SetUnixFileMode((Microsoft.Win32.SafeHandles.SafeFileHandle)null!, System.IO.UnixFileMode.UserRead));", ["CA1416", "RS0030"]),
+        ("src/Probe/RSec17/File_WriteAllBytes1.cs", "_ = (System.Action)(() => System.IO.File.WriteAllBytes(\"a\", new byte[1]));", ["RS0030"]),
+        ("src/Probe/RSec17/File_WriteAllBytes2.cs", "_ = (System.Action)(() => System.IO.File.WriteAllBytes(\"a\", new System.ReadOnlySpan<byte>(new byte[1])));", ["RS0030"]),
+        ("src/Probe/RSec17/File_WriteAllBytesAsync1.cs", "_ = (System.Action)(() => System.IO.File.WriteAllBytesAsync(\"a\", new byte[1], System.Threading.CancellationToken.None));", ["RS0030"]),
+        ("src/Probe/RSec17/File_WriteAllBytesAsync2.cs", "_ = (System.Action)(() => System.IO.File.WriteAllBytesAsync(\"a\", new System.ReadOnlyMemory<byte>(new byte[1]), System.Threading.CancellationToken.None));", ["RS0030"]),
+        ("src/Probe/RSec17/File_WriteAllLines1.cs", "_ = (System.Action)(() => System.IO.File.WriteAllLines(\"a\", new[] { \"b\" }));", ["RS0030"]),
+        ("src/Probe/RSec17/File_WriteAllLines2.cs", "_ = (System.Action)(() => System.IO.File.WriteAllLines(\"a\", new System.Collections.Generic.List<string>()));", ["RS0030"]),
+        ("src/Probe/RSec17/File_WriteAllLines3.cs", "_ = (System.Action)(() => System.IO.File.WriteAllLines(\"a\", new[] { \"b\" }, System.Text.Encoding.UTF8));", ["RS0030"]),
+        ("src/Probe/RSec17/File_WriteAllLines4.cs", "_ = (System.Action)(() => System.IO.File.WriteAllLines(\"a\", new System.Collections.Generic.List<string>(), System.Text.Encoding.UTF8));", ["RS0030"]),
+        ("src/Probe/RSec17/File_WriteAllLinesAsync1.cs", "_ = (System.Action)(() => System.IO.File.WriteAllLinesAsync(\"a\", new System.Collections.Generic.List<string>(), System.Threading.CancellationToken.None));", ["RS0030"]),
+        ("src/Probe/RSec17/File_WriteAllLinesAsync2.cs", "_ = (System.Action)(() => System.IO.File.WriteAllLinesAsync(\"a\", new System.Collections.Generic.List<string>(), System.Text.Encoding.UTF8, System.Threading.CancellationToken.None));", ["RS0030"]),
+        ("src/Probe/RSec17/File_WriteAllText1.cs", "_ = (System.Action)(() => System.IO.File.WriteAllText(\"a\", \"a\"));", ["RS0030"]),
+        ("src/Probe/RSec17/File_WriteAllText2.cs", "_ = (System.Action)(() => System.IO.File.WriteAllText(\"a\", \"b\".AsSpan()));", ["RS0030"]),
+        ("src/Probe/RSec17/File_WriteAllText3.cs", "_ = (System.Action)(() => System.IO.File.WriteAllText(\"a\", \"a\", System.Text.Encoding.UTF8));", ["RS0030"]),
+        ("src/Probe/RSec17/File_WriteAllText4.cs", "_ = (System.Action)(() => System.IO.File.WriteAllText(\"a\", \"b\".AsSpan(), System.Text.Encoding.UTF8));", ["RS0030"]),
+        ("src/Probe/RSec17/File_WriteAllTextAsync1.cs", "_ = (System.Action)(() => System.IO.File.WriteAllTextAsync(\"a\", \"a\", System.Threading.CancellationToken.None));", ["RS0030"]),
+        ("src/Probe/RSec17/File_WriteAllTextAsync2.cs", "_ = (System.Action)(() => System.IO.File.WriteAllTextAsync(\"a\", \"b\".AsMemory(), System.Threading.CancellationToken.None));", ["RS0030"]),
+        ("src/Probe/RSec17/File_WriteAllTextAsync3.cs", "_ = (System.Action)(() => System.IO.File.WriteAllTextAsync(\"a\", \"a\", System.Text.Encoding.UTF8, System.Threading.CancellationToken.None));", ["RS0030"]),
+        ("src/Probe/RSec17/File_WriteAllTextAsync4.cs", "_ = (System.Action)(() => System.IO.File.WriteAllTextAsync(\"a\", \"b\".AsMemory(), System.Text.Encoding.UTF8, System.Threading.CancellationToken.None));", ["RS0030"]),
+        ("src/Probe/RSec17/Directory_CreateDirectory1.cs", "_ = (System.Action)(() => System.IO.Directory.CreateDirectory(\"a\"));", ["RS0030"]),
+        ("src/Probe/RSec17/Directory_CreateDirectory2.cs", "_ = (System.Action)(() => System.IO.Directory.CreateDirectory(\"a\", System.IO.UnixFileMode.UserRead));", ["CA1416", "RS0030"]),
+        ("src/Probe/RSec17/Directory_CreateSymbolicLink1.cs", "_ = (System.Action)(() => System.IO.Directory.CreateSymbolicLink(\"a\", \"a\"));", ["RS0030"]),
+        ("src/Probe/RSec17/Directory_CreateTempSubdirectory1.cs", "_ = (System.Action)(() => System.IO.Directory.CreateTempSubdirectory(\"a\"));", ["RS0030"]),
+        ("src/Probe/RSec17/Directory_Delete1.cs", "_ = (System.Action)(() => System.IO.Directory.Delete(\"a\"));", ["RS0030"]),
+        ("src/Probe/RSec17/Directory_Delete2.cs", "_ = (System.Action)(() => System.IO.Directory.Delete(\"a\", true));", ["RS0030"]),
+        ("src/Probe/RSec17/Directory_Move1.cs", "_ = (System.Action)(() => System.IO.Directory.Move(\"a\", \"a\"));", ["RS0030"]),
+        ("src/Probe/RSec17/FileInfo_AppendText1.cs", "_ = (System.Action)(() => new System.IO.FileInfo(\"a\").AppendText());", ["RS0030"]),
+        ("src/Probe/RSec17/FileInfo_CopyTo1.cs", "_ = (System.Action)(() => new System.IO.FileInfo(\"a\").CopyTo(\"a\"));", ["RS0030"]),
+        ("src/Probe/RSec17/FileInfo_CopyTo2.cs", "_ = (System.Action)(() => new System.IO.FileInfo(\"a\").CopyTo(\"a\", true));", ["RS0030"]),
+        ("src/Probe/RSec17/FileInfo_Create1.cs", "_ = (System.Action)(() => new System.IO.FileInfo(\"a\").Create());", ["RS0030"]),
+        ("src/Probe/RSec17/FileInfo_CreateText1.cs", "_ = (System.Action)(() => new System.IO.FileInfo(\"a\").CreateText());", ["RS0030"]),
+        ("src/Probe/RSec17/FileInfo_Delete1.cs", "_ = (System.Action)(() => new System.IO.FileInfo(\"a\").Delete());", ["RS0030"]),
+        ("src/Probe/RSec17/FileInfo_MoveTo1.cs", "_ = (System.Action)(() => new System.IO.FileInfo(\"a\").MoveTo(\"a\"));", ["RS0030"]),
+        ("src/Probe/RSec17/FileInfo_MoveTo2.cs", "_ = (System.Action)(() => new System.IO.FileInfo(\"a\").MoveTo(\"a\", true));", ["RS0030"]),
+        ("src/Probe/RSec17/FileInfo_Open1.cs", "_ = (System.Action)(() => new System.IO.FileInfo(\"a\").Open((System.IO.FileStreamOptions)null!));", ["RS0030"]),
+        ("src/Probe/RSec17/FileInfo_Open2.cs", "_ = (System.Action)(() => new System.IO.FileInfo(\"a\").Open(System.IO.FileMode.Open));", ["RS0030"]),
+        ("src/Probe/RSec17/FileInfo_Open3.cs", "_ = (System.Action)(() => new System.IO.FileInfo(\"a\").Open(System.IO.FileMode.Open, System.IO.FileAccess.Read));", ["RS0030"]),
+        ("src/Probe/RSec17/FileInfo_Open4.cs", "_ = (System.Action)(() => new System.IO.FileInfo(\"a\").Open(System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.Read));", ["RS0030"]),
+        ("src/Probe/RSec17/FileInfo_OpenWrite1.cs", "_ = (System.Action)(() => new System.IO.FileInfo(\"a\").OpenWrite());", ["RS0030"]),
+        ("src/Probe/RSec17/FileInfo_Replace1.cs", "_ = (System.Action)(() => new System.IO.FileInfo(\"a\").Replace(\"a\", \"a\"));", ["RS0030"]),
+        ("src/Probe/RSec17/FileInfo_Replace2.cs", "_ = (System.Action)(() => new System.IO.FileInfo(\"a\").Replace(\"a\", \"a\", true));", ["RS0030"]),
+        ("src/Probe/RSec17/DirectoryInfo_Create1.cs", "_ = (System.Action)(() => new System.IO.DirectoryInfo(\"a\").Create());", ["RS0030"]),
+        ("src/Probe/RSec17/DirectoryInfo_CreateSubdirectory1.cs", "_ = (System.Action)(() => new System.IO.DirectoryInfo(\"a\").CreateSubdirectory(\"a\"));", ["RS0030"]),
+        ("src/Probe/RSec17/DirectoryInfo_Delete1.cs", "_ = (System.Action)(() => new System.IO.DirectoryInfo(\"a\").Delete());", ["RS0030"]),
+        ("src/Probe/RSec17/DirectoryInfo_Delete2.cs", "_ = (System.Action)(() => new System.IO.DirectoryInfo(\"a\").Delete(true));", ["RS0030"]),
+        ("src/Probe/RSec17/DirectoryInfo_MoveTo1.cs", "_ = (System.Action)(() => new System.IO.DirectoryInfo(\"a\").MoveTo(\"a\"));", ["RS0030"]),
+        ("src/Probe/RSec17/FileSystemInfo_CreateAsSymbolicLink1.cs", "_ = (System.Action)(() => ((System.IO.FileSystemInfo)new System.IO.FileInfo(\"a\")).CreateAsSymbolicLink(\"a\"));", ["RS0030"]),
+        ("src/Probe/RSec17/FileSystemInfo_Delete1.cs", "_ = (System.Action)(() => ((System.IO.FileSystemInfo)new System.IO.FileInfo(\"a\")).Delete());", ["RS0030"]),
+        ("src/Probe/RSec17/StreamWriter_New1.cs", "_ = new System.IO.StreamWriter(\"a\");", ["RS0030"]),
+        ("src/Probe/RSec17/StreamWriter_New2.cs", "_ = new System.IO.StreamWriter(\"a\", true);", ["RS0030"]),
+        ("src/Probe/RSec17/StreamWriter_New3.cs", "_ = new System.IO.StreamWriter(\"a\", true, System.Text.Encoding.UTF8);", ["RS0030"]),
+        ("src/Probe/RSec17/StreamWriter_New4.cs", "_ = new System.IO.StreamWriter(\"a\", true, System.Text.Encoding.UTF8, 1);", ["RS0030"]),
+        ("src/Probe/RSec17/StreamWriter_New5.cs", "_ = new System.IO.StreamWriter(\"a\", (System.IO.FileStreamOptions)null!);", ["RS0030"]),
+        ("src/Probe/RSec17/StreamWriter_New6.cs", "_ = new System.IO.StreamWriter(\"a\", System.Text.Encoding.UTF8, (System.IO.FileStreamOptions)null!);", ["RS0030"]),
+        ("src/Probe/RSec17/FileStream_New1.cs", "_ = new System.IO.FileStream(\"a\", (System.IO.FileStreamOptions)null!);", ["RS0030"]),
+        ("src/Probe/RSec17/FileStreamOptions_Type1.cs", "_ = typeof(System.IO.FileStreamOptions);", ["RS0030"]),
+        ("src/Probe/RSec17/RandomAccess_Type1.cs", "_ = typeof(System.IO.RandomAccess);", ["RS0030"]),
+        ("src/Probe/RSec17/FileStream_New2.cs", "_ = new System.IO.FileStream(\"a\", System.IO.FileMode.Open);", ["RS0030"]),
+        ("src/Probe/RSec17/Path_GetTempFileName1.cs", "_ = (System.Action)(() => System.IO.Path.GetTempFileName());", ["RS0030"]),
 
         // R-CODE-11: culture-sensitive calls.
         ("src/Probe/ToLowerCurrentCulture.cs", "_ = \"A\".ToLower();", ["CA1304", "CA1311"]),
@@ -195,6 +268,37 @@ public sealed partial class StaticRuleCheckTests
 
         var reported = errors.TryGetValue(file, out var ids) ? ids : [];
         Assert.Equal(expected.Order(StringComparer.Ordinal), reported.Order(StringComparer.Ordinal));
+    }
+
+    // R-SEC-17 (review of T1.19): every R-SEC-17 entry of BannedSymbols.txt has its own probe, named after the entry's type
+    // and member and numbered per overload, and there is no R-SEC-17 probe without an entry.
+    [Fact]
+    public void RSec17_EveryBannedEntry_HasItsOwnProbe()
+    {
+        var entries = File.ReadLines(Path.Combine(RepositoryRoot.Find(), "BannedSymbols.txt"))
+            .Where(line => !line.StartsWith('#') && line.Contains(";R-SEC-17:", StringComparison.Ordinal))
+            .Select(line => ProbeKey(line[..line.IndexOf(';', StringComparison.Ordinal)]))
+            .ToList();
+        var expected = entries
+            .GroupBy(key => key, StringComparer.Ordinal)
+            .SelectMany(group => Enumerable.Range(1, group.Count()).Select(number => $"src/Probe/RSec17/{group.Key}{number}.cs"))
+            .Order(StringComparer.Ordinal);
+        var probes = ProbeFiles
+            .Where(probe => probe.File.StartsWith("src/Probe/RSec17/", StringComparison.Ordinal))
+            .ToList();
+
+        Assert.NotEmpty(entries);
+        Assert.Equal(expected, probes.Select(probe => probe.File).Order(StringComparer.Ordinal));
+        Assert.All(probes, probe => Assert.Contains("RS0030", probe.Expected));
+    }
+
+    // "M:System.IO.File.Move(System.String,System.String)" is "File_Move"; a constructor is "New", a type is "Type".
+    private static string ProbeKey(string id)
+    {
+        var name = id.Split('(')[0][2..].Split('.');
+        return id.StartsWith("T:", StringComparison.Ordinal)
+            ? name[^1] + "_Type"
+            : name[^2] + "_" + (name[^1] == "#ctor" ? "New" : name[^1]);
     }
 
     [Fact]

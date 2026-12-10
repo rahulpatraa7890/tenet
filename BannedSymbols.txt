@@ -87,8 +87,8 @@ T:Microsoft.Extensions.DependencyInjection.ServiceProviderKeyedServiceExtensions
 T:Microsoft.Extensions.DependencyInjection.ActivatorUtilities;R-SOLID-D: take the dependency through the constructor
 
 # R-SEC-17, SPEC.md section 5.7: files are written, moved and deleted, and folders created, only by GuardedFiles and
-# GuardedDeletions (owner decision 2026-12-08, T1.19). A FileStream opened for writing cannot be banned by its arguments;
-# StaticRuleCheckTests scans src/ for write modes instead.
+# GuardedDeletions (owner decision 2026-12-08, T1.19). FileStream(string, FileMode) is banned, as it opens for writing;
+# a FileStream given its access cannot be banned by its arguments, so FileWriteScanTests scans src/ for write modes.
 M:System.IO.File.AppendAllBytes(System.String,System.Byte[]);R-SEC-17: write, move and delete files through GuardedFiles and GuardedDeletions
 M:System.IO.File.AppendAllBytes(System.String,System.ReadOnlySpan{System.Byte});R-SEC-17: write, move and delete files through GuardedFiles and GuardedDeletions
 M:System.IO.File.AppendAllBytesAsync(System.String,System.Byte[],System.Threading.CancellationToken);R-SEC-17: write, move and delete files through GuardedFiles and GuardedDeletions
@@ -184,3 +184,5 @@ M:System.IO.StreamWriter.#ctor(System.String,System.Text.Encoding,System.IO.File
 M:System.IO.FileStream.#ctor(System.String,System.IO.FileStreamOptions);R-SEC-17: write, move and delete files through GuardedFiles and GuardedDeletions
 T:System.IO.FileStreamOptions;R-SEC-17: write, move and delete files through GuardedFiles and GuardedDeletions
 T:System.IO.RandomAccess;R-SEC-17: write, move and delete files through GuardedFiles and GuardedDeletions
+M:System.IO.FileStream.#ctor(System.String,System.IO.FileMode);R-SEC-17: write, move and delete files through GuardedFiles and GuardedDeletions
+M:System.IO.Path.GetTempFileName;R-SEC-17: write, move and delete files through GuardedFiles and GuardedDeletions

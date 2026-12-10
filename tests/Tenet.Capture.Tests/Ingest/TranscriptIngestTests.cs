@@ -424,6 +424,24 @@ public sealed class TranscriptIngestTests : IAsyncLifetime
         Assert.Equal(IngestOutcome.TranscriptMissing, (await workspace.IngestAsync()).Value);
     }
 
+    // SPEC.md §7.1 step 4 (review of T1.19): a transcript cut to nothing after lines were read was replaced; the offset goes
+    // back to 0 without opening the file, so lines written into it later are read from the start, not from the old offset (an
+    // empty file is never opened: a FIFO or device also reports a length of 0).
+    [Fact]
+    public async Task FR01_ATranscriptTruncatedToNothing_IsReplaced_AndTheOffsetGoesBackToZero()
+    {
+        var first = User("Never use var.");
+        await workspace.WriteTranscriptAsync(Bytes(first, User("Or let.", 1)));
+        Assert.Equal(IngestOutcome.Stored, (await workspace.IngestAsync()).Value);
+        await workspace.WriteTranscriptAsync([]);
+
+        var emptied = await workspace.IngestAsync();
+
+        Assert.Equal(IngestOutcome.Stored, emptied.Value);
+        Assert.Equal(0, await workspace.ReadOffsetAsync());
+        Assert.Contains(workspace.Log.Warnings, warning => warning.Contains(IngestWorkspace.SessionId, StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task ASessionThatIsNotStored_StoresNothing()
     {
