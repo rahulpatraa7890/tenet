@@ -1,5 +1,6 @@
 using Tenet.Core.Hooks;
 using Tenet.Core.Results;
+using Tenet.Core.Storage;
 using Tenet.Hooks.ClaudeCode;
 
 namespace Tenet.Hooks.Tests;
@@ -216,6 +217,20 @@ public sealed class HookEntryPointTests
         Assert.Equal(
             "tenet: hook stopped: internal error (OperationCanceledException); nothing more was done.",
             FakeAdapter.FailOpenWarningOf(output));
+    }
+
+    // A published tenet without its native SQLite library still fails open (SPEC.md §4.2), and the warning names the
+    // missing library instead of a bare "internal error (TypeInitializationException)".
+    [Fact]
+    public async Task SqliteLibraryUnavailable_FailsOpen_NamingTheLibrary()
+    {
+        var missing = new SqliteLibraryUnavailableException(new DllNotFoundException("e_sqlite3"));
+        var entry = new HookEntryPoint(new FakeAdapter(), (_, _) => throw missing, FullBudget);
+
+        var output = await RunAsync(entry);
+
+        Assert.Equal($"tenet: hook stopped: {missing.Message} Nothing more was done.", FakeAdapter.FailOpenWarningOf(output));
+        Assert.Contains("e_sqlite3", missing.Message, StringComparison.Ordinal);
     }
 
     // R-PERF-1: a hook finishes within 2 s, so a longer or missing budget is a wiring bug.
