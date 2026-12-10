@@ -6,6 +6,12 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-10 (CI cost, branch `fix/ci-cost`): CI-cost
+
+| # | Decision | Recorded in |
+|---|---|---|
+| CI-cost | CI cost (owner, 2026-12-10): branch pushes run Linux build+test only; main, PRs to main and manual runs run the full OS + AOT matrix; docs-only pushes skip CI; superseded branch runs are cancelled; NuGet cache. Reason: the repository is private, so Actions minutes are billed (macOS 10×, Windows 2×, Linux 1×). The full matrix that R-REV-6 asks for before a commit reaches `main` is run on a branch by hand with `gh workflow run ci --ref <branch>`. "Docs-only" means every changed file is under `docs/`, is a `*.md` file or is `LICENSE`; a manual run always runs. Runs on `main` are never cancelled. NuGet packages are cached by `actions/setup-dotnet` (same pinned commit), keyed on `**/packages.lock.json`; the Alpine jobs are not cached | `.github/workflows/ci.yml` |
+
 ## Decided by the owner on 2026-12-08 (CI cross-platform fix, branch `fix/ci-cross-platform`): CI-a
 
 | # | Decision | Recorded in |
