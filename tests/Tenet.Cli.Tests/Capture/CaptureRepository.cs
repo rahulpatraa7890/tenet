@@ -126,9 +126,7 @@ internal sealed class CaptureRepository : IDisposable
     /// <summary>The fixture transcript of tests/fixtures/claude-code with its paths moved into this repository.</summary>
     public void WriteFixtureTranscript(string name = "var-to-let-correction.jsonl")
     {
-        var text = File.ReadAllText(Path.Combine(RepositoryRoot.Find(), "tests", "fixtures", "claude-code", name));
-        var escapedRoot = JsonEncodedText.Encode(Root, JavaScriptEncoder.UnsafeRelaxedJsonEscaping).ToString();
-        File.WriteAllText(TranscriptPath, text.Replace(@"C:\\work\\demo", escapedRoot, StringComparison.Ordinal));
+        File.WriteAllText(TranscriptPath, ClaudeCodeTranscriptFixtures.ReadMovedTo(name, Root));
     }
 
     public void AppendTranscript(string line) => File.AppendAllText(TranscriptPath, line + "\n");

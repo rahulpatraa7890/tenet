@@ -6,6 +6,12 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-08 (CI cross-platform fix, branch `fix/ci-cross-platform`): CI-a
+
+| # | Decision | Recorded in |
+|---|---|---|
+| CI-a | GitClient lists the repository's filter drivers with `git config -z --list` (no regex) instead of `git config --get-regexp`, and picks the `filter.<name>.clean`, `.process`, `.smudge` and `extensions.objectformat` keys from the raw bytes, skipping every other key. Reason: in a UTF-8 locale on Linux and macOS, git's regex does not match a key holding a byte that is not valid UTF-8, so such a driver was not listed, not blanked, and git could run the repository's clean filter during a diff. Any non-zero exit of the listing is now a failed git call (fail closed); exit 1 no longer means "no drivers". Note for T1.19: its 64 KiB output limit would apply to this call, and a large `.git/config` can exceed it; this call should get a higher limit (1 MiB recommended) | SPEC §7.13; CHANGELOG (Security) |
+
 ## Decided by the owner on 2026-12-08 (T1.18 static rule checks, approved at review): T1.18-a … T1.18-f
 
 The rules name the banned APIs in words; these are the readings `BannedSymbols.txt` implements, as accepted by the

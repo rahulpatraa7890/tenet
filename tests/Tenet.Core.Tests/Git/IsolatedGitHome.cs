@@ -15,6 +15,8 @@ public sealed class IsolatedGitHome : IDisposable
         "[user]\n\tname = Tenet Test\n\temail = tenet-test@example.invalid\n" +
         "[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n[commit]\n\tgpgsign = false\n";
 
+    private static readonly Dictionary<string, string?> Originals = new(StringComparer.Ordinal);
+
     private readonly string folder;
 
     public IsolatedGitHome()
@@ -23,10 +25,22 @@ public sealed class IsolatedGitHome : IDisposable
         Directory.CreateDirectory(folder);
         var config = Path.Combine(folder, "gitconfig");
         File.WriteAllText(config, GlobalConfig);
-        Environment.SetEnvironmentVariable("HOME", folder);
-        Environment.SetEnvironmentVariable("XDG_CONFIG_HOME", Path.Combine(folder, "xdg"));
-        Environment.SetEnvironmentVariable("GIT_CONFIG_GLOBAL", config);
-        Environment.SetEnvironmentVariable("GIT_CONFIG_NOSYSTEM", "1");
+        Replace("HOME", folder);
+        Replace("XDG_CONFIG_HOME", Path.Combine(folder, "xdg"));
+        Replace("GIT_CONFIG_GLOBAL", config);
+        Replace("GIT_CONFIG_NOSYSTEM", "1");
+    }
+
+    /// <summary>
+    /// The variables this fixture replaced, with their values before it ran (null: not set). A child process that is
+    /// not git, such as a <c>dotnet build</c>, gets them back: on Linux and macOS NuGet finds its package cache under HOME.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string?> OriginalEnvironment => Originals;
+
+    private static void Replace(string name, string value)
+    {
+        Originals.TryAdd(name, Environment.GetEnvironmentVariable(name));
+        Environment.SetEnvironmentVariable(name, value);
     }
 
     public void Dispose() => Directory.Delete(folder, recursive: true);

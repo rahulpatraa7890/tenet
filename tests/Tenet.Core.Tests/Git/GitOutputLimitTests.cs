@@ -26,7 +26,7 @@ public sealed class GitOutputLimitTests
 
     public static TheoryData<string, int> NamedLimits => new()
     {
-        { "config -z --get-regexp", 64 * KiB },
+        { "config -z --list", 64 * KiB },
         { "--version", 64 * KiB },
         { "config --get core.hooksPath", 64 * KiB },
         { "rev-parse --git-path", 64 * KiB },
@@ -64,7 +64,7 @@ public sealed class GitOutputLimitTests
         await Client(runner).DiffAsync(456, Token);
         await Client(runner).StagedDiffAsync(789, Token);
 
-        Assert.Equal([123, 456, 789], runner.Requests.Where(request => !Matches(request, "config -z --get-regexp")).Select(request => request.MaxOutputBytes));
+        Assert.Equal([123, 456, 789], runner.Requests.Where(request => !Matches(request, "config -z --list")).Select(request => request.MaxOutputBytes));
     }
 
     // SPEC.md §7.1: the batch's patches are over the limit, so each commit is asked for on its own; the one still over it

@@ -121,3 +121,7 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   purged, and uninstall says so and exits 1.
 - A config file, or a file `tenet init`, `uninstall` or `doctor` reads, that reports a length of 0 is not opened and
   reads as empty, so a FIFO in its place is never waited for; `tenet init` may replace such a FIFO with a regular file.
+- On Linux and macOS, a git filter driver whose name is not valid UTF-8 was not blocked, so git could run the
+  repository's clean filter during a diff Tenet asked for. Tenet now lists every filter driver byte by byte
+  (`git config -z --list`) and blanks or refuses it like any other. The listing may be at most 1 MiB; a larger one
+  fails the git call, and a listing whose last entry is cut off is refused.
