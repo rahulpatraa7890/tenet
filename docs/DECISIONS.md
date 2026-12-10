@@ -13,7 +13,7 @@ stops partway through one.
 
 | # | Decision | Recorded in |
 |---|---|---|
-| P2-12b | (owner, 2026-12-10) (a) Accepted known behaviour, no code change: when a history import fails partway through a session it newly registered, the next sync finds the session stored and reads the rest of it as `live`. (b) Sessions the history import registers are stored with status `ended`; `started_at` is the transcript's first timestamp (the first top-level `timestamp` of the lines read for the `cwd` check, parsed as the parser parses event times), and the import time only when the transcript has none | SPEC §7.18 |
+| P2-12b | (owner, 2026-12-10) (a) Accepted known behaviour, no code change: when a history import fails partway through a session it newly registered, the next sync finds the session stored and reads the rest of it as `live`. (b) Sessions the history import registers are stored with status `ended`; `started_at` is the transcript's first timestamp (the first top-level `timestamp` of the lines read for the `cwd` check, parsed as the parser parses event times), and the import time only when the transcript has none. Note (owner, 2026-12-10, T2.9 review): `ended_at` stays the import time, and a first timestamp later than the import time is replaced by the import time. The owner approved T2.9 on 2026-12-10 with this change | SPEC §7.18 |
 
 ## Decided by the owner on 2026-12-10 (T2.9, history import): P2-12a
 
