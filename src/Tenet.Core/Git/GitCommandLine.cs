@@ -26,7 +26,7 @@ internal static class GitCommandLine
     /// </summary>
     public static GitInvocation SafetyQuery(string repositoryRoot) =>
         new("config", new ProcessRequest(
-            Executable, [.. Global(repositoryRoot), "config", "-z", "--list"], GitOutputLimits.Small));
+            Executable, [.. Global(repositoryRoot), "config", "-z", "--list"], GitOutputLimits.ConfigListing));
 
     /// <summary>
     /// <c>git --version</c> with every safe global option. It needs no repository and reads no filter, so no config

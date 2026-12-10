@@ -26,7 +26,7 @@ public sealed class GitOutputLimitTests
 
     public static TheoryData<string, int> NamedLimits => new()
     {
-        { "config -z --list", 64 * KiB },
+        { "config -z --list", 1 * MiB },
         { "--version", 64 * KiB },
         { "config --get core.hooksPath", 64 * KiB },
         { "rev-parse --git-path", 64 * KiB },
@@ -114,6 +114,19 @@ public sealed class GitOutputLimitTests
 
         Assert.False(log.IsSuccess);
         Assert.Equal(ErrorCode.ProcessOutputTooLarge, log.Error.Code);
+    }
+
+    // The config listing over its 1 MiB limit fails the call (fail closed): no cut-off listing is read, and git is not run.
+    [Fact]
+    public async Task RSec16_ConfigListingOverTheLimit_FailsTheCall_AndNothingElseRuns()
+    {
+        var runner = new RecordingProcessRunner(request => Matches(request, "config -z --list") ? TooLarge() : Answer(request));
+
+        var diff = await Client(runner).DiffAsync(1 << 24, Token);
+
+        Assert.False(diff.IsSuccess);
+        Assert.Equal(ErrorCode.ProcessOutputTooLarge, diff.Error.Code);
+        Assert.Single(runner.Requests);
     }
 
     private static GitClient Client(RecordingProcessRunner runner) => new(runner, Root);

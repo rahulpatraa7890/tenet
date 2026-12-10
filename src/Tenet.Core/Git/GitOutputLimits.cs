@@ -6,6 +6,12 @@ internal static class GitOutputLimits
     /// <summary><c>--version</c>, <c>config --get core.hooksPath</c> and <c>rev-parse</c>: 64 KiB.</summary>
     public const int Small = 64 * 1024;
 
+    /// <summary>
+    /// <c>config -z --list</c>, the whole config read for the filter drivers: 1 MiB (a large <c>.git/config</c> can pass
+    /// 64 KiB). Over it the call fails; a cut-off listing is never read (DECISIONS CI-a).
+    /// </summary>
+    public const int ConfigListing = 1024 * 1024;
+
     /// <summary><c>ls-files -z --stage</c>: 1 MiB.</summary>
     public const int IndexListing = 1024 * 1024;
 
