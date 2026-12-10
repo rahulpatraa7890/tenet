@@ -289,7 +289,7 @@ tenet/
 | Rule file loader (`IRuleFileStore`) | `src/Tenet.Checks/RuleFiles/` |
 | Hook adapters | `src/Tenet.Hooks/` (the whole project) |
 | What `tenet init` writes | `src/Tenet.Cli/Init/`, and the AGENTS.md block writer in `src/Tenet.Handoff/AgentsBlock/` |
-| LLM request building and prompt files | `src/Tenet.Agent/Llm/`, `src/Tenet.Agent/Prompts/` |
+| LLM request building and prompt files | `src/Tenet.Agent/Llm/`, `src/Tenet.Agent/Prompts/`, and its abstractions in `src/Tenet.Core/Llm/` (DECISIONS P2-27) |
 | Rule pack reader and writer | `src/Tenet.Checks/RulePacks/` |
 | `tenet fix` file writer | `src/Tenet.Checks/Fixes/` |
 | History importer, which reads the Claude Code folder | `src/Tenet.Capture/History/` |
