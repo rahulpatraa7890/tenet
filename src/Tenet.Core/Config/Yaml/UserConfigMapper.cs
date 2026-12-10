@@ -39,7 +39,8 @@ internal static partial class UserConfigMapper
             needsModels && strongModel.Length == 0 ? "'llm.strong_model' is required unless 'llm.provider' is none." :
             baseUrlText.Length > 0 && baseUrl is null ? "'llm.base_url' must be an absolute http or https URL with no user name or password in it; "
                 + "keys come from environment variables." :
-            provider == LlmProvider.OpenAiCompatible && baseUrl is null ? "'llm.base_url' is required for openai-compatible." :
+            (provider is LlmProvider.OpenAiCompatible or LlmProvider.AzureOpenAi) && baseUrl is null
+                ? $"'llm.base_url' is required for {NameOf(provider)}." :
             apiKeyEnv.Length > 0 && !EnvironmentVariableName().IsMatch(apiKeyEnv) ? "'llm.api_key_env' must be the name of an environment variable, not a key." :
             llm.CallBudget is < ConfigLimits.MinCallBudget or > ConfigLimits.MaxCallBudget
                 ? $"'llm.call_budget' must be from {ConfigLimits.MinCallBudget} to {ConfigLimits.MaxCallBudget}." :
@@ -53,6 +54,9 @@ internal static partial class UserConfigMapper
         return Result<UserConfig>.Success(
             new UserConfig(new LlmConfig(provider, smallModel, strongModel, baseUrl, apiKeyEnv, llm.CallBudget)));
     }
+
+    // The provider's name as SPEC.md §5.1 writes it, from the same table that parsed it.
+    private static string NameOf(LlmProvider provider) => Providers.First(pair => pair.Value == provider).Key;
 
     private static Uri? ParseHttpUrl(string text) =>
         Uri.TryCreate(text, UriKind.Absolute, out var uri)

@@ -104,6 +104,18 @@ public sealed class InitTests : IAsyncLifetime
         Assert.Contains("llm.provider", run.Output, StringComparison.Ordinal);
     }
 
+    // SPEC.md §5.1 (DECISIONS P2-11): the written user config carries SPEC's comment for base_url.
+    [Fact]
+    public async Task FR16_UserConfig_CarriesSpecsCommentForBaseUrl()
+    {
+        await InitRun.RunAsync(repository);
+
+        Assert.Contains(
+            "  base_url: \"\"               # required for openai-compatible and azure-openai; optional for ollama and gateways\n",
+            File.ReadAllText(repository.UserConfigFile),
+            StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task FR16_ExistingUserConfig_IsNotTouched()
     {

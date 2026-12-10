@@ -114,6 +114,18 @@ public sealed class SqliteCorrectionStoreTests : IAsyncLifetime
         Assert.Equal(0L, await Database.ScalarAsync("SELECT COUNT(*) FROM corrections;"));
     }
 
+    // SPEC.md §7.3: a chat correction is stored only when C1 gave a non-empty rule statement.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public async Task Add_AChatCorrectionWithNoRuleStatement_IsABug(string? ruleStatement)
+    {
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Store.AddAsync(fixture.Chat(TestKeys.Session1, 0, ruleStatement: ruleStatement), Token));
+
+        Assert.Equal(0L, await Database.ScalarAsync("SELECT COUNT(*) FROM corrections;"));
+    }
+
     // SPEC.md §6: session id and commit sha are plain keys checked by format; a refused value is never echoed.
     [Theory]
     [InlineData("NOT-A-SESSION", TestKeys.Sha)]

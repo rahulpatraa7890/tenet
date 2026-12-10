@@ -113,6 +113,11 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
 
 ### Fixed
 
+- The user config now requires `llm.base_url` for `provider: azure-openai`, as it already did for
+  `openai-compatible`: Azure OpenAI is reached through its v1 endpoint, so `base_url` names it, and the models are
+  deployment names. A user config with `azure-openai` and no `base_url` is a config error: set `base_url` to your
+  resource's v1 endpoint, for example `https://<resource>.openai.azure.com/openai/v1/`. The user config that
+  `tenet init` writes says so in its comment for `base_url`.
 - A published `tenet` needs its native SQLite library (`e_sqlite3.dll` on Windows, `libe_sqlite3.so` on Linux,
   `libe_sqlite3.dylib` on macOS) beside the executable. When it is missing or cannot be loaded, Tenet now says so and
   names the library, instead of `internal error (TypeInitializationException)`: a hook still fails open with that

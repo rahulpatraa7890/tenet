@@ -608,7 +608,15 @@ public sealed class DoctorTests : IAsyncLifetime
         Assert.Equal(before, Snapshot());
         Assert.Equal("warn", run.Check("database").Status);
         Assert.Contains("not closed cleanly", run.Check("database").Text, StringComparison.Ordinal);
-        Assert.DoesNotContain(HotDatabase.VersionInWal.ToString(System.Globalization.CultureInfo.InvariantCulture), run.Output, StringComparison.Ordinal);
+
+        // No line reports the WAL's version. The output also prints the temp folder paths (the repository root and the
+        // user config file beside it), whose random digits can contain the version by chance, so those are removed first.
+        var version = HotDatabase.VersionInWal.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var withoutTempPaths = run.Output
+            .Replace(repository.UserConfigFile, "<user-config>", StringComparison.Ordinal)
+            .Replace(repository.Root, "<repository>", StringComparison.Ordinal);
+        Assert.DoesNotContain(version, withoutTempPaths, StringComparison.Ordinal);
+        Assert.DoesNotContain(version, run.Check("database").Text, StringComparison.Ordinal);
     }
 
     [Fact]

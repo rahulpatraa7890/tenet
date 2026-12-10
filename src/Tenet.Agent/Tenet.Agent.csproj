@@ -17,6 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The correction finder's internal steps (the region model first) are tested directly. -->
     <InternalsVisibleTo Include="Tenet.Agent.Tests" />
   </ItemGroup>
 
