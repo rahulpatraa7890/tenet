@@ -39,7 +39,8 @@ internal static partial class UserConfigMapper
             needsModels && strongModel.Length == 0 ? "'llm.strong_model' is required unless 'llm.provider' is none." :
             baseUrlText.Length > 0 && baseUrl is null ? "'llm.base_url' must be an absolute http or https URL with no user name or password in it; "
                 + "keys come from environment variables." :
-            provider == LlmProvider.OpenAiCompatible && baseUrl is null ? "'llm.base_url' is required for openai-compatible." :
+            (provider is LlmProvider.OpenAiCompatible or LlmProvider.AzureOpenAi) && baseUrl is null
+                ? $"'llm.base_url' is required for {llm.Provider}." :
             apiKeyEnv.Length > 0 && !EnvironmentVariableName().IsMatch(apiKeyEnv) ? "'llm.api_key_env' must be the name of an environment variable, not a key." :
             llm.CallBudget is < ConfigLimits.MinCallBudget or > ConfigLimits.MaxCallBudget
                 ? $"'llm.call_budget' must be from {ConfigLimits.MinCallBudget} to {ConfigLimits.MaxCallBudget}." :

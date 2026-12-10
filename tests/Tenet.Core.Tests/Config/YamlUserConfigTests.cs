@@ -48,7 +48,6 @@ public sealed class YamlUserConfigTests : IDisposable
     [Theory]
     [InlineData("anthropic", LlmProvider.Anthropic)]
     [InlineData("openai", LlmProvider.OpenAi)]
-    [InlineData("azure-openai", LlmProvider.AzureOpenAi)]
     [InlineData("google", LlmProvider.Google)]
     [InlineData("ollama", LlmProvider.Ollama)]
     public void Provider_AcceptsEveryListedName(string name, LlmProvider expected)
@@ -86,6 +85,22 @@ public sealed class YamlUserConfigTests : IDisposable
     public void OpenAiCompatible_WithoutBaseUrl_IsAConfigError()
     {
         AssertConfigError(Load("version: 1\nllm:\n  provider: openai-compatible\n" + Models));
+    }
+
+    // SPEC.md §5.1 (DECISIONS P2-11): azure-openai needs base_url too, the resource's v1 endpoint.
+    [Fact]
+    public void AzureOpenAi_WithoutBaseUrl_IsAConfigError()
+    {
+        AssertConfigError(Load("version: 1\nllm:\n  provider: azure-openai\n" + Models));
+    }
+
+    [Fact]
+    public void AzureOpenAi_WithBaseUrl_IsAccepted()
+    {
+        var llm = Load("version: 1\nllm:\n  provider: azure-openai\n" + Models + "  base_url: https://resource.example.invalid/openai/v1/\n").Value.Llm;
+
+        Assert.Equal(LlmProvider.AzureOpenAi, llm.Provider);
+        Assert.Equal(new Uri("https://resource.example.invalid/openai/v1/"), llm.BaseUrl);
     }
 
     [Theory]
