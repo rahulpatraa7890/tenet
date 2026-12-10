@@ -61,7 +61,7 @@ internal static class CompositionRoot
     /// content (R-ERR-5); a native SQLite library that cannot be loaded shows its fixed message, which names the library.
     /// </summary>
     internal static string InternalErrorLine(Exception exception) => exception is SqliteLibraryUnavailableException
-        ? $"tenet: {exception.Message}"
+        ? $"tenet: {exception.Message}."
         : $"tenet: internal error ({exception.GetType().Name}).";
 
     /// <summary>The command tree, with each verb's graph built when it runs.</summary>

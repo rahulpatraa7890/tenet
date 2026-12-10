@@ -6,7 +6,7 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
-## 2026-12-10 (fix `fix/single-file-sqlite`, owner-approved fix task): SF-a
+## Decided by the owner on 2026-12-10 (fix `fix/single-file-sqlite`): SF-a
 
 A published `tenet` needs `e_sqlite3` beside it; with only the executable installed, the first hook that opened the
 database failed open with `internal error (TypeInitializationException)`, and CI only ran `tenet --version`, which
@@ -15,7 +15,7 @@ and did not try static linking.
 
 | # | Decision | Status | Recorded in |
 |---|---|---|---|
-| SF-a | The native SQLite library stays beside the executable for now. Static linking was looked at: the packages already in the graph (Microsoft.Data.Sqlite 10.0.15, SQLitePCLRaw.bundle_e_sqlite3 / lib.e_sqlite3 / provider.e_sqlite3 2.1.13) hold a static `e_sqlite3.a` for `browser-wasm` only, none for the eight RIDs, so linking it in needs either a new package (a SQLitePCLRaw static-library bundle) or building SQLite's amalgamation per RID in the build; both need an owner decision (R-DEP-5, AGENTS.md §6) and are not done. What is done: a library that cannot be loaded is reported by name (`SqliteLibraryUnavailableException`; a hook fails open with it, the CLI exits 3 with it), and CI's AOT job runs `.github/scripts/aot-smoke.sh` on every RID: it opens a database with the published binary in a fresh repository, and checks that the executable alone fails open naming the library | Fix approved by the owner; static linking **waits for the owner** | TECH_STACK.md (Native SQLite library); SPEC.md §2; CHANGELOG (Fixed) |
+| SF-a | For v1 the native SQLite library stays beside the executable, and the release archives (T6.1) ship `e_sqlite3` for every RID (option c). Static linking was looked at and not chosen: the packages already in the graph (Microsoft.Data.Sqlite 10.0.15, SQLitePCLRaw.bundle_e_sqlite3 / lib.e_sqlite3 / provider.e_sqlite3 2.1.13) hold a static `e_sqlite3.a` for `browser-wasm` only, none for the eight RIDs, so it would need a new package (a SQLitePCLRaw static-library bundle) or building SQLite's amalgamation per RID in the build. With the fix: a library that cannot be loaded is reported by name (`SqliteLibraryUnavailableException`): a hook fails open with it, `tenet doctor` reports a failed database check with a reinstall hint and exits 1, other verbs exit 3 with it; and CI's AOT job runs `.github/scripts/aot-smoke.sh` on every RID: it opens a database with the published binary in a fresh repository, and checks that the executable alone fails open naming the library and that doctor reports it | Decided (option c) | TECH_STACK.md (Native SQLite library); SPEC.md §2; CHANGELOG (Fixed) |
 
 ## Decided by the owner on 2026-12-10 (Gate 1 evidence): G1-a … G1-d
 

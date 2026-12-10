@@ -229,8 +229,8 @@ public sealed class HookEntryPointTests
 
         var output = await RunAsync(entry);
 
-        Assert.Equal($"tenet: hook stopped: {missing.Message} Nothing more was done.", FakeAdapter.FailOpenWarningOf(output));
-        Assert.Contains("e_sqlite3", missing.Message, StringComparison.Ordinal);
+        Assert.Equal($"tenet: hook stopped: {missing.Message}; nothing more was done.", FakeAdapter.FailOpenWarningOf(output));
+        Assert.StartsWith("the native SQLite library e_sqlite3 could not be loaded", missing.Message, StringComparison.Ordinal);
     }
 
     // R-PERF-1: a hook finishes within 2 s, so a longer or missing budget is a wiring bug.

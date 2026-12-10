@@ -32,7 +32,7 @@ Use these words, with these meanings, everywhere (code, tests, messages):
 
 ## 2. Command-line interface
 
-One executable, `tenet`. Every verb is one Command + one Handler (R-PAT-5). Until the native SQLite library is linked in (TECH_STACK.md, DECISIONS SF-a), it ships beside the executable (`e_sqlite3.dll` on Windows, `libe_sqlite3.so` on Linux, `libe_sqlite3.dylib` on macOS) and must be installed with it. If it is missing or cannot be loaded, the first database open fails with a message naming the library: a hook fails open with it (§4.2), and the CLI exits 3 with it.
+One executable, `tenet`. Every verb is one Command + one Handler (R-PAT-5). In v1 the native SQLite library ships beside the executable (`e_sqlite3.dll` on Windows, `libe_sqlite3.so` on Linux, `libe_sqlite3.dylib` on macOS; TECH_STACK.md, owner decision SF-a) and must be installed with it. If it is missing or cannot be loaded, the first database open fails with a message naming the library: a hook fails open with it (§4.2), `tenet doctor` reports it as a failed database check with a fix hint and still prints every other check (§7.14, exit 1), and every other verb exits 3 with it.
 
 | Verb | Arguments | What it does | FR |
 |---|---|---|---|

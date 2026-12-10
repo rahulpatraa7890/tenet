@@ -74,7 +74,7 @@ public sealed class HookEntryPoint
         catch (SqliteLibraryUnavailableException exception)
         {
             // An installation problem, not a bug: its fixed message names the missing library (SPEC.md §4.2).
-            return adapter.FailOpen($"tenet: hook stopped: {exception.Message} Nothing more was done.");
+            return adapter.FailOpen($"tenet: hook stopped: {exception.Message}; nothing more was done.");
         }
         catch (Exception exception)
         {

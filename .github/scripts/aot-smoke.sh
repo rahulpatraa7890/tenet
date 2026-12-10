@@ -9,6 +9,9 @@ if [ -f "$publish/tenet.exe" ]; then
   exe=tenet.exe
 fi
 
+work=$(mktemp -d)
+trap 'cd / && rm -rf "$work"' EXIT
+
 fail() {
   echo "aot-smoke: $*" >&2
   exit 1
@@ -35,8 +38,6 @@ run_session_start() {
   echo "$status"
 }
 
-work=$(mktemp -d)
-
 # 1. The publish folder as it is: the hook stores the session, so .tenet/tenet.db exists, and doctor opens it.
 "$publish/$exe" --version
 status=$(run_session_start "$publish/$exe" "$work/repo")
@@ -47,14 +48,24 @@ cat hook.err >&2
 "$publish/$exe" doctor
 "$publish/$exe" doctor | grep -q '^ok   database:' || fail "doctor did not open the database"
 
-# 2. The executable alone, without the native SQLite library beside it (SPEC.md §4.2): the hook still fails open
-# (Claude Code: exit 1) and its warning names the missing library.
+# 2. The executable alone, without the native SQLite library beside it (SPEC.md §2, §4.2, §7.14). The hook still fails
+# open (Claude Code: exit 1) with a warning naming the library. Doctor, run where a database exists, reports a failed
+# database check naming the library, still prints the other checks, and exits 1.
 mkdir "$work/alone"
 cp "$publish/$exe" "$work/alone/$exe"
 status=$(run_session_start "$work/alone/$exe" "$work/alone-repo")
 cd "$work/alone-repo"
 cat hook.err >&2
 [ "$status" = 1 ] || fail "session-start hook without e_sqlite3 exited $status, not 1 (fail open)"
-grep -q 'e_sqlite3' hook.err || fail "the warning without e_sqlite3 does not name the library"
+grep -q '^tenet: hook stopped: the native SQLite library e_sqlite3 could not be loaded' hook.err \
+  || fail "the hook warning without e_sqlite3 does not name the library"
+
+cd "$work/repo"
+status=0
+"$work/alone/$exe" doctor > doctor.out 2>&1 || status=$?
+cat doctor.out
+[ "$status" = 1 ] || fail "doctor without e_sqlite3 exited $status, not 1"
+grep -q '^fail database: .*e_sqlite3' doctor.out || fail "doctor without e_sqlite3 has no failed database check naming it"
+grep -q '^ok   git:' doctor.out || fail "doctor without e_sqlite3 did not print its other checks"
 
 echo "aot-smoke: ok"

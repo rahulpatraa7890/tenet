@@ -112,7 +112,8 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
 - A published `tenet` needs its native SQLite library (`e_sqlite3.dll` on Windows, `libe_sqlite3.so` on Linux,
   `libe_sqlite3.dylib` on macOS) beside the executable. When it is missing or cannot be loaded, Tenet now says so and
   names the library, instead of `internal error (TypeInitializationException)`: a hook still fails open with that
-  warning, and the CLI exits 3 with it.
+  warning, `tenet doctor` reports a failed `database` check with a reinstall hint (and still prints every other check,
+  exit 1), and other verbs exit 3 with it.
 - On Windows, a user config or a transcript that is a symbolic link was measured by the link's own length, 0, so its
   content was not read (the user config failed as invalid). Its length is now the length of the file the link points
   to. Links are followed and refused exactly where they were before. On Windows, a user config link whose target does

@@ -14,7 +14,8 @@ public sealed class InternalErrorLineTests
 
         var line = CompositionRoot.InternalErrorLine(missing);
 
-        Assert.Equal($"tenet: {missing.Message}", line);
+        Assert.Equal($"tenet: {missing.Message}.", line);
+        Assert.StartsWith("tenet: the native SQLite library e_sqlite3 could not be loaded", line, StringComparison.Ordinal);
         Assert.Contains("e_sqlite3", line, StringComparison.Ordinal);
     }
 
