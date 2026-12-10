@@ -50,11 +50,19 @@ internal static class CompositionRoot
         }
         catch (Exception exception)
         {
-            // R-CODE-6: the top-level catch of the CLI. The exception text is not printed: it could hold file content.
-            environment.Error.WriteLine($"tenet: internal error ({exception.GetType().Name}).");
+            // R-CODE-6: the top-level catch of the CLI.
+            environment.Error.WriteLine(InternalErrorLine(exception));
             return InternalFailureExitCode;
         }
     }
+
+    /// <summary>
+    /// The line printed for a failure inside Tenet. Only the exception's kind is shown, because its text could hold file
+    /// content (R-ERR-5); a native SQLite library that cannot be loaded shows its fixed message, which names the library.
+    /// </summary>
+    internal static string InternalErrorLine(Exception exception) => exception is SqliteLibraryUnavailableException
+        ? $"tenet: {exception.Message}."
+        : $"tenet: internal error ({exception.GetType().Name}).";
 
     /// <summary>The command tree, with each verb's graph built when it runs.</summary>
     public static RootCommand CreateRootCommand(CliEnvironment environment)

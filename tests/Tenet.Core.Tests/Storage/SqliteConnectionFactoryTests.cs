@@ -167,6 +167,57 @@ public sealed class SqliteConnectionFactoryTests : IDisposable
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
     }
 
+    // A published tenet whose native SQLite library (e_sqlite3) is missing or cannot be loaded: SqliteConnection's type
+    // initializer fails. The open says which library is missing instead of a bare TypeInitializationException.
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("no-entry-point")]
+    [InlineData("wrong-architecture")]
+    [InlineData("nested")]
+    public async Task Open_NativeSqliteLibraryCannotBeLoaded_ThrowsSqliteLibraryUnavailable(string kind)
+    {
+        var loadFailure = NativeLoadFailure(kind);
+        var factory = FailingFactory(loadFailure);
+
+        var error = await Assert.ThrowsAsync<SqliteLibraryUnavailableException>(() => factory.OpenAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains("e_sqlite3", error.Message, StringComparison.Ordinal);
+        Assert.Contains("beside the tenet executable", error.Message, StringComparison.Ordinal);
+        Assert.Same(loadFailure, error.InnerException?.InnerException);
+    }
+
+    [Fact]
+    public async Task OpenWithoutJournalChangeAndOpenImmutable_NativeSqliteLibraryMissing_ThrowSqliteLibraryUnavailable()
+    {
+        var factory = FailingFactory(new DllNotFoundException("e_sqlite3"));
+
+        await Assert.ThrowsAsync<SqliteLibraryUnavailableException>(() => factory.OpenWithoutJournalChangeAsync(TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<SqliteLibraryUnavailableException>(() => factory.OpenImmutableAsync(TestContext.Current.CancellationToken));
+    }
+
+    // Any other failure of a type initializer is a bug, not a missing library: it is not renamed.
+    [Fact]
+    public async Task Open_OtherTypeInitializerFailure_IsNotRenamed()
+    {
+        var factory = FailingFactory(new InvalidOperationException());
+
+        await Assert.ThrowsAsync<TypeInitializationException>(() => factory.OpenAsync(TestContext.Current.CancellationToken));
+    }
+
+    private SqliteConnectionFactory FailingFactory(Exception loadFailure) =>
+        new(
+            temp.DatabasePath,
+            SqliteConnectionFactory.DefaultBusyTimeout,
+            _ => throw new TypeInitializationException("Microsoft.Data.Sqlite.SqliteConnection", loadFailure));
+
+    private static Exception NativeLoadFailure(string kind) => kind switch
+    {
+        "missing" => new DllNotFoundException("Unable to load DLL 'e_sqlite3'"),
+        "no-entry-point" => new EntryPointNotFoundException("sqlite3_libversion_number"),
+        "wrong-architecture" => new BadImageFormatException("e_sqlite3"),
+        _ => new TypeInitializationException("SQLitePCL.raw", new DllNotFoundException("e_sqlite3")),
+    };
+
     private Task<SqliteConnection> Open() =>
         new SqliteConnectionFactory(temp.DatabasePath).OpenAsync(TestContext.Current.CancellationToken);
 

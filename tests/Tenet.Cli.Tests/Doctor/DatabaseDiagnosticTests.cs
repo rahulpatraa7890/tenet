@@ -56,12 +56,40 @@ public sealed class DatabaseDiagnosticTests : IAsyncLifetime
         Assert.Contains("git could not say", result.Message, StringComparison.Ordinal);
     }
 
-    private Task<DiagnosticResult> RunAsync(IProcessRunner runner, IShortNames shortNames)
+    // SPEC.md §7.14: a tenet installed without its native SQLite library cannot open the database. That is a failed check
+    // with a fix hint, not an internal error, so doctor still prints every other check.
+    [Fact]
+    public async Task FR20_NativeSqliteLibraryMissing_FailsWithAReinstallHint()
+    {
+        repository.Write(".tenet/tenet.db", "SQLite format 3\0" + new string('\0', 84));
+        var runner = new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(60));
+
+        var result = await RunAsync(runner, new FailingShortNames(""), new MissingLibraryConnections());
+
+        Assert.Equal(DiagnosticStatus.Fail, result.Status);
+        Assert.Contains("e_sqlite3", result.Message, StringComparison.Ordinal);
+        Assert.Contains("Reinstall Tenet with every file of its release archive", result.FixHint, StringComparison.Ordinal);
+    }
+
+    private Task<DiagnosticResult> RunAsync(IProcessRunner runner, IShortNames shortNames, ISqliteConnectionFactory? connections = null)
     {
         var guard = new CommittedFileGuard(new GitIndex(runner, repository.Root), shortNames, repository.Root);
         var databasePath = repository.PathOf(Path.Combine(".tenet", "tenet.db"));
-        var check = new DatabaseDiagnostic(repository.Root, guard, new DatabaseInspector(databasePath, new SqliteConnectionFactory(databasePath)), 1);
+        var inspector = new DatabaseInspector(databasePath, connections ?? new SqliteConnectionFactory(databasePath));
+        var check = new DatabaseDiagnostic(repository.Root, guard, inspector, 1);
         return check.RunAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Connections as a tenet without its native SQLite library makes them: every open fails.</summary>
+    private sealed class MissingLibraryConnections : ISqliteConnectionFactory
+    {
+        public Task<Microsoft.Data.Sqlite.SqliteConnection> OpenAsync(CancellationToken cancellationToken) => throw Missing();
+
+        public Task<Microsoft.Data.Sqlite.SqliteConnection> OpenWithoutJournalChangeAsync(CancellationToken cancellationToken) => throw Missing();
+
+        public Task<Microsoft.Data.Sqlite.SqliteConnection> OpenImmutableAsync(CancellationToken cancellationToken) => throw Missing();
+
+        private static SqliteLibraryUnavailableException Missing() => new(new DllNotFoundException("e_sqlite3"));
     }
 
     /// <summary>A short-name lookup that fails for one full path, as Windows can for an existing file; none elsewhere.</summary>

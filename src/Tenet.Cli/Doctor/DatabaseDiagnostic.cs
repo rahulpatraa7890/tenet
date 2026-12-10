@@ -76,7 +76,20 @@ internal sealed class DatabaseDiagnostic(string repositoryRoot, CommittedFileGua
             return NotYet();
         }
 
-        var state = await inspector.InspectAsync(cancellationToken).ConfigureAwait(false);
+        Result<DatabaseState> state;
+        try
+        {
+            state = await inspector.InspectAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (SqliteLibraryUnavailableException)
+        {
+            // An installation problem: a failed check with its fix (SPEC.md §7.14), so doctor still prints every other check.
+            return DiagnosticResult.Fail(
+                $"{Label} cannot be opened: the native SQLite library e_sqlite3 could not be loaded.",
+                "Reinstall Tenet with every file of its release archive: e_sqlite3.dll (Windows), libe_sqlite3.so (Linux) or "
+                + "libe_sqlite3.dylib (macOS) must be beside the tenet executable.");
+        }
+
         if (!state.IsSuccess)
         {
             return state.Error.Code switch

@@ -1,4 +1,5 @@
 using Tenet.Core.Hooks;
+using Tenet.Core.Storage;
 
 namespace Tenet.Hooks;
 
@@ -69,6 +70,11 @@ public sealed class HookEntryPoint
         catch (OperationCanceledException) when (limit.IsCancellationRequested)
         {
             return adapter.FailOpen(Stopped(overrun.IsCancellationRequested));
+        }
+        catch (SqliteLibraryUnavailableException exception)
+        {
+            // An installation problem, not a bug: its fixed message names the missing library (SPEC.md §4.2).
+            return adapter.FailOpen($"tenet: hook stopped: {exception.Message}; nothing more was done.");
         }
         catch (Exception exception)
         {

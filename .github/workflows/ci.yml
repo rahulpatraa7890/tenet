@@ -69,17 +69,20 @@ jobs:
       - if: ${{ !matrix.alpine && startsWith(matrix.rid, 'linux-') }}
         run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
 
+      # The smoke test really opens a database with the published binary, in a fresh git repository, and checks that
+      # the executable alone (no native SQLite library beside it) fails open with a warning naming the library.
       - if: ${{ !matrix.alpine }}
         run: |
           dotnet publish src/Tenet.Cli -c Release -r ${{ matrix.rid }} -warnaserror -o artifacts/publish/${{ matrix.rid }}
-          ./artifacts/publish/${{ matrix.rid }}/tenet --version
+          bash .github/scripts/aot-smoke.sh artifacts/publish/${{ matrix.rid }}
 
       # JavaScript actions cannot run inside Alpine containers on arm64, so the container is started by hand.
-      # The -aot image already holds the native toolchain.
+      # The -aot image already holds the native toolchain; git is added for the smoke test if the image lacks it.
       - if: ${{ matrix.alpine }}
         run: |
           docker run --rm -v "$PWD:/src" -w /src \
             -e CI -e DOTNET_NOLOGO -e DOTNET_CLI_TELEMETRY_OPTOUT \
             mcr.microsoft.com/dotnet/sdk:10.0.404-alpine3.24-aot@sha256:85991a5d9f61414223b52fa0e343fd4418acd2d71fe00b99253cf974b8a2e117 \
             sh -c 'dotnet publish src/Tenet.Cli -c Release -r ${{ matrix.rid }} -warnaserror -o artifacts/publish/${{ matrix.rid }} \
-              && ./artifacts/publish/${{ matrix.rid }}/tenet --version'
+              && { command -v git > /dev/null || apk add --no-cache git; } \
+              && sh .github/scripts/aot-smoke.sh artifacts/publish/${{ matrix.rid }}'
