@@ -608,7 +608,10 @@ public sealed class DoctorTests : IAsyncLifetime
         Assert.Equal(before, Snapshot());
         Assert.Equal("warn", run.Check("database").Status);
         Assert.Contains("not closed cleanly", run.Check("database").Text, StringComparison.Ordinal);
-        Assert.DoesNotContain(HotDatabase.VersionInWal.ToString(System.Globalization.CultureInfo.InvariantCulture), run.Output, StringComparison.Ordinal);
+
+        // Only the database line reports a schema version; the whole output also holds the random temp folder path,
+        // whose digits can contain the version by chance.
+        Assert.DoesNotContain(HotDatabase.VersionInWal.ToString(System.Globalization.CultureInfo.InvariantCulture), run.Check("database").Text, StringComparison.Ordinal);
     }
 
     [Fact]
