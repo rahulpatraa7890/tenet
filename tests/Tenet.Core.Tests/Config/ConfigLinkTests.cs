@@ -47,6 +47,33 @@ public sealed class ConfigLinkTests : IDisposable
         Assert.Equal(LlmProvider.None, result.Value.Llm.Provider);
     }
 
+    // A link that points at itself cannot be resolved: the user config cannot be read, and Load never throws.
+    [Fact]
+    public void UserConfigThatIsASelfLoopLink_CannotBeRead()
+    {
+        var path = Path.Combine(folder.Path, "config.yml");
+        CreateLinkOrSkip(path, path, directory: false);
+
+        var result = new YamlUserConfig(path).Load();
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCode.ConfigInvalid, result.Error.Code);
+        Assert.Contains("cannot be read", result.Error.Message, StringComparison.Ordinal);
+    }
+
+    // A link whose target does not exist is a missing user config, not an empty (invalid) one.
+    [Fact]
+    public void UserConfigThatIsADanglingLink_IsMissing()
+    {
+        var path = Path.Combine(folder.Path, "config.yml");
+        CreateLinkOrSkip(path, Path.Combine(folder.Path, "nothing-here.yml"), directory: false);
+
+        var result = new YamlUserConfig(path).Load();
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCode.FileNotFound, result.Error.Code);
+    }
+
     // The attack the review found: a committed link to an endless device. Refused before a single byte is read.
     [Fact]
     public void FR19_RepoConfigLinkedToDevZero_IsRefusedQuickly()
