@@ -167,7 +167,7 @@ public sealed partial class ChatCorrectionDetector : ICorrectionDetector
         [
             new PromptSection("user_message", redactor.Redact(message.Text)),
             new PromptSection(
-                "ai_edit", redactor.Redact(C1InputCut.Cut(LineEndings.ToLf(corrected.AiEdit.AfterText), maxCorrectionLines))),
+                "ai_edit", redactor.Redact(SnippetCut.Cut(corrected.AiEdit.AfterText, maxCorrectionLines))),
         ]);
 
     // DECISIONS P2-30 (b), (c), (d): before is the corrected edit's whole written text; after is the region after the
