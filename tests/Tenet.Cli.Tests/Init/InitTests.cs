@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Tenet.Core.Config;
+using Tenet.Cli.Tests.RuleFiles;
 
 namespace Tenet.Cli.Tests.Init;
 
@@ -256,5 +257,35 @@ public sealed class InitTests : IAsyncLifetime
             Assert.Equal(command, handler.GetProperty("command").GetString());
             Assert.Equal(2, handler.GetProperty("timeout").GetInt32());
         }
+    }
+
+    // T1.15-g, SPEC.md §5.5: from T3.10 init lists the approved rules in warn or block mode.
+    [Fact]
+    public async Task FR16_ApprovedRules_AreListedInTheAgentsBlock()
+    {
+        repository.Write(".tenet/rules/a-rule.yml", YamlRuleFileStoreTests.RuleText("a-rule"));
+        repository.Write(".tenet/rules/off-rule.yml", YamlRuleFileStoreTests.RuleText("off-rule").Replace("mode: warn", "mode: off", StringComparison.Ordinal));
+
+        var run = await InitRun.RunAsync(repository);
+
+        Assert.True(run.ExitCode == 0, run.ToString());
+        var agents = repository.Read("AGENTS.md");
+        Assert.Contains("## Project rules (enforced by Tenet)\n- [a-rule] No direct database calls in routes.\n\nMessages", agents, StringComparison.Ordinal);
+        Assert.DoesNotContain("off-rule", agents, StringComparison.Ordinal);
+    }
+
+    // DECISIONS P3-10 (b): a repeated marker leaves Tenet unable to tell which block is its own.
+    [Theory]
+    [InlineData("<!-- tenet:begin (generated; do not edit by hand) -->\na\n<!-- tenet:end -->\n<!-- tenet:begin (generated; do not edit by hand) -->\nb\n<!-- tenet:end -->\n")]
+    [InlineData("<!-- tenet:begin (generated; do not edit by hand) -->\na\n<!-- tenet:end -->\n<!-- tenet:end -->\n")]
+    public async Task FR16_AgentsFileWithARepeatedMarker_IsLeftAloneAndReported(string broken)
+    {
+        repository.Write("AGENTS.md", broken);
+
+        var run = await InitRun.RunAsync(repository);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Contains("by hand", run.Error, StringComparison.Ordinal);
+        Assert.Equal(broken, repository.Read("AGENTS.md"));
     }
 }

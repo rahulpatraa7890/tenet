@@ -11,13 +11,16 @@ using Tenet.Cli.Uninstall;
 using Tenet.Core.Config;
 using Tenet.Core.Doctor;
 using Tenet.Core.Git;
+using Tenet.Core.Handoff;
 using Tenet.Core.Init;
 using Tenet.Core.Logging;
 using Tenet.Core.Processes;
 using Tenet.Core.Redaction;
 using Tenet.Core.Repository;
+using Tenet.Core.Results;
 using Tenet.Core.Storage;
 using Tenet.Core.Time;
+using Tenet.Handoff.AgentsBlock;
 
 namespace Tenet.Cli;
 
@@ -121,13 +124,31 @@ internal static class CompositionRoot
         [
             new UserConfigStep(files, UserConfigPath.Resolve(configFolders)),
             new GitignoreStep(files),
-            new AgentsBlockStep(files),
+            new AgentsBlockStep(config => CreateAgentsBlockWriter(repositoryRoot, config.Redaction.ExtraPatterns)),
             new ClaudeIncludeStep(files),
             new ClaudeCodeHooksStep(files, ClaudeCodeHookEntry.All),
             new GitHooksStep(CreateGitClient(repositoryRoot), CreateGitHookSetups(files, new GuardedDeletions())),
         ];
         return new InitService(
             repositoryRoot, new RepoConfigFile(files), new YamlRepoConfig(repositoryRoot), steps, new InstalledRecord(files), new TrustNoticeStep());
+    }
+
+    /// <summary>
+    /// The AGENTS.md block writer for the repository at <paramref name="repositoryRoot"/> (SPEC.md §5.5): rules from the
+    /// rule files, summaries redacted with the built-in kinds and <paramref name="extraPatterns"/> (the repo config's
+    /// <c>redaction.extra_patterns</c>); an invalid pattern is the config error.
+    /// </summary>
+    internal static Result<IAgentsBlockWriter> CreateAgentsBlockWriter(string repositoryRoot, IReadOnlyList<string> extraPatterns)
+    {
+        var redactor = Redactor.Create(extraPatterns);
+        if (!redactor.IsSuccess)
+        {
+            return Result<IAgentsBlockWriter>.Failure(redactor.Error);
+        }
+
+        var files = new GuardedFiles();
+        return Result<IAgentsBlockWriter>.Success(
+            new AgentsBlockWriter(repositoryRoot, new YamlRuleFileStore(repositoryRoot, files), files, redactor.Value));
     }
 
     /// <summary>The object graph of <c>tenet uninstall</c> for the repository at <paramref name="repositoryRoot"/>.</summary>
