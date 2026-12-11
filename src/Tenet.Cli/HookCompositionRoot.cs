@@ -59,7 +59,7 @@ internal static class HookCompositionRoot
     {
         var elapsed = Stopwatch.GetElapsedTime(startTimestamp);
         var settings = new HookSettings(
-            WorkBudget(elapsed), MaximumHookTime, new TimeoutProcessRunner(new SystemProcessRunner(), MaximumHookTime), startTimestamp);
+            WorkBudget(elapsed), MaximumHookTime, new TimeoutProcessRunner(new SystemProcessRunner(), MaximumHookTime), startTimestamp, new SystemProcessRunner());
         return Guard(() => RunAsync(args, openInput, output, error, workingDirectory, settings), WatchdogLimit(elapsed));
     }
 
@@ -67,7 +67,8 @@ internal static class HookCompositionRoot
     /// Runs the hook with the given <paramref name="workBudget"/> and <paramref name="watchdogLimit"/>, which may be longer
     /// than a real hook's: tests of what a hook does pass generous limits, so their outcome does not depend on how loaded
     /// the machine is. <c>checks.timeout_ms</c> below its 2,000 ms default still lowers the budget, counted from this call.
-    /// Git runs through <paramref name="gitRunner"/> when given (tests count its processes).
+    /// Git runs through <paramref name="gitRunner"/> when given (tests count its processes). A detached <c>tenet learn</c> is started
+    /// only through <paramref name="learnStarter"/>: without one (tests), none is started.
     /// </summary>
     internal static int Run(
         IReadOnlyList<string> args,
@@ -77,13 +78,15 @@ internal static class HookCompositionRoot
         TextWriter output,
         TextWriter error,
         Func<string> workingDirectory,
-        IProcessRunner? gitRunner = null)
+        IProcessRunner? gitRunner = null,
+        IDetachedTenetStarter? learnStarter = null)
     {
         var settings = new HookSettings(
             workBudget,
             workBudget > MaximumHookTime ? workBudget : MaximumHookTime,
             gitRunner ?? new TimeoutProcessRunner(new SystemProcessRunner(), MaximumHookTime),
-            Stopwatch.GetTimestamp());
+            Stopwatch.GetTimestamp(),
+            learnStarter);
         return Guard(() => RunAsync(args, openInput, output, error, workingDirectory, settings), watchdogLimit);
     }
 
@@ -209,7 +212,7 @@ internal static class HookCompositionRoot
 
         try
         {
-            return await Router(graph).RunAsync(request, configured.Token).ConfigureAwait(false);
+            return await Router(graph, settings.LearnStarter).RunAsync(request, configured.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (configured.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
@@ -221,17 +224,28 @@ internal static class HookCompositionRoot
         ErrorCode.Timeout,
         FormattableString.Invariant($"it did not finish within checks.timeout_ms ({timeoutMs} ms); nothing more was done."));
 
-    // SPEC.md §3.1: each event's work; pre-commit checks come with the check runner (Phase 4).
-    private static HookEventRouter Router(RepositoryGraph graph) => new(new Dictionary<HookEvent, HookWork>
+    // SPEC.md §3.1: each event's work; pre-commit checks come with the check runner (Phase 4). Stop and post-commit then
+    // start `tenet learn` detached when learning.auto is on (DECISIONS P2-32 (e)); without a starter (tests) they do not.
+    private static HookEventRouter Router(RepositoryGraph graph, IDetachedTenetStarter? learnStarter)
     {
-        [HookEvent.SessionStart] = graph.Session.RunAsync,
-        [HookEvent.ModelSwitch] = graph.Session.RunAsync,
-        [HookEvent.PostToolUse] = graph.Session.RunAsync,
+        HookWork stop = graph.Session.RunAsync;
+        HookWork postCommit = graph.PostCommit.RunAsync;
+        if (learnStarter is not null)
+        {
+            var learn = graph.LearnStart(learnStarter);
+            stop = learn.After(stop);
+            postCommit = learn.After(postCommit);
+        }
 
-        // TODO(T2.8): Stop and post-commit also start `tenet learn --detach` when learning.auto is on (SPEC.md §3.1).
-        [HookEvent.Stop] = graph.Session.RunAsync,
-        [HookEvent.PostCommit] = graph.PostCommit.RunAsync,
-    });
+        return new HookEventRouter(new Dictionary<HookEvent, HookWork>
+        {
+            [HookEvent.SessionStart] = graph.Session.RunAsync,
+            [HookEvent.ModelSwitch] = graph.Session.RunAsync,
+            [HookEvent.PostToolUse] = graph.Session.RunAsync,
+            [HookEvent.Stop] = stop,
+            [HookEvent.PostCommit] = postCommit,
+        });
+    }
 
     private static async Task<int> WriteAsync(HookOutput result, TextWriter output, TextWriter error)
     {

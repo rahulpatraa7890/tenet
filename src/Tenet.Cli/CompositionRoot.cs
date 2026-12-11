@@ -4,6 +4,7 @@ using Tenet.Agent.Corrections.NoiseFilters;
 using Tenet.Checks.RuleFiles;
 using Tenet.Cli.Doctor;
 using Tenet.Cli.Init;
+using Tenet.Cli.Learn;
 using Tenet.Cli.Logging;
 using Tenet.Cli.Sync;
 using Tenet.Cli.Uninstall;
@@ -36,6 +37,16 @@ internal static class CompositionRoot
     /// <summary>Parses <paramref name="args"/>, runs the verb and returns the exit code; a failure inside Tenet is exit 3.</summary>
     public static int Run(IReadOnlyList<string> args, CliEnvironment environment)
     {
+        using var llm = new NetworkLearnLlm(new ProcessEnvironmentVariables());
+        return Run(args, environment, llm, new SystemProcessRunner());
+    }
+
+    /// <summary>
+    /// Runs the CLI with <paramref name="llm"/> as the LLM of <c>tenet learn</c> and <paramref name="starter"/> as what starts
+    /// it in the background (tests pass fakes, R-TEST-4).
+    /// </summary>
+    internal static int Run(IReadOnlyList<string> args, CliEnvironment environment, ILearnLlm llm, IDetachedTenetStarter starter)
+    {
         try
         {
             var configuration = new InvocationConfiguration
@@ -44,7 +55,7 @@ internal static class CompositionRoot
                 Error = environment.Error,
                 EnableDefaultExceptionHandler = false,
             };
-            var parsed = CreateRootCommand(environment).Parse(args);
+            var parsed = CreateRootCommand(environment, llm, starter).Parse(args);
             var exitCode = parsed.Invoke(configuration);
 
             // The parser prints the problem and help, but exits 1; SPEC.md §4 makes a usage error 2.
@@ -67,10 +78,12 @@ internal static class CompositionRoot
         : $"tenet: internal error ({exception.GetType().Name}).";
 
     /// <summary>The command tree, with each verb's graph built when it runs.</summary>
-    public static RootCommand CreateRootCommand(CliEnvironment environment)
+    public static RootCommand CreateRootCommand(CliEnvironment environment, ILearnLlm llm, IDetachedTenetStarter starter)
     {
         var root = new RootCommand(Description);
         root.Subcommands.Add(SyncCommand.Create(new SyncHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, environment.ClaudeHome)));
+        root.Subcommands.Add(LearnCommand.Create(new LearnHandler(
+            environment.Output, environment.Error, () => environment.WorkingDirectory, environment.ConfigFolders, llm, starter)));
         root.Subcommands.Add(InitCommand.Create((noHooks, cancellationToken) => RunInitAsync(environment, noHooks, cancellationToken)));
         root.Subcommands.Add(UninstallCommand.Create((purge, cancellationToken) => RunUninstallAsync(environment, purge, cancellationToken)));
         root.Subcommands.Add(DoctorCommand.Create((format, cancellationToken) => RunDoctorAsync(environment, format, cancellationToken)));

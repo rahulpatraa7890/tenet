@@ -34,6 +34,20 @@ public static partial class KeyFormat
     public static Error? CheckModelName(string value) =>
         Check(value.Length is > 0 and <= 200 && !value.Any(char.IsControl), "model name", "1 to 200 characters, no control characters");
 
+    /// <summary>A lease name (SPEC.md §9): 1 to 32 lowercase letters, such as <c>learn</c>.</summary>
+    public static Error? CheckLeaseName(string value) =>
+        Check(LeaseNamePattern().IsMatch(value), "lease name", "1 to 32 lowercase letters");
+
+    /// <summary>A lease holder (DECISIONS P2-32 (f)): a GUID as 32 lowercase hex digits.</summary>
+    public static Error? CheckLeaseHolder(string value) =>
+        Check(LeaseHolderPattern().IsMatch(value), "lease holder", "32 lowercase hex digits");
+
+    [GeneratedRegex(@"\A[a-z]{1,32}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex LeaseNamePattern();
+
+    [GeneratedRegex(@"\A[0-9a-f]{32}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex LeaseHolderPattern();
+
     [GeneratedRegex(@"\A[A-Za-z0-9_-]{1,32}\z", RegexOptions.CultureInvariant)]
     private static partial Regex CallIdPattern();
 

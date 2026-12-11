@@ -1,4 +1,8 @@
 using Microsoft.Extensions.Logging;
+using Tenet.Agent.Clustering;
+using Tenet.Agent.Corrections;
+using Tenet.Agent.Learning;
+using Tenet.Agent.Llm;
 using Tenet.Capture.ClaudeCode;
 using Tenet.Capture.Commits;
 using Tenet.Capture.History;
@@ -14,27 +18,35 @@ using Tenet.Core.Results;
 using Tenet.Core.Storage;
 using Tenet.Core.Time;
 using Tenet.Hooks.Capture;
+using Tenet.Hooks.Learning;
 using Tenet.Profiles.Models;
 
 namespace Tenet.Cli;
 
 /// <summary>
-/// The capture object graph of one repository (R-PAT-11), shared by the hooks and <c>tenet sync</c>: its repo config,
-/// redactor, database (migrated), hardened git client and log. Disposing it closes the log file.
+/// The object graph of one repository (R-PAT-11), shared by the hooks, <c>tenet sync</c> and <c>tenet learn</c>: its repo
+/// config, redactor, database (migrated), hardened git client and log. Disposing it closes the log file.
 /// </summary>
 internal sealed class RepositoryGraph : IDisposable
 {
     private readonly ILoggerFactory loggers;
     private readonly Func<IClaudeHome, RepositorySync> sync;
+    private readonly Parts parts;
 
     private RepositoryGraph(
-        RepoConfig config, ILoggerFactory loggers, AgentSessionCapture session, Func<IClaudeHome, RepositorySync> sync, PostCommitCapture postCommit)
+        RepoConfig config,
+        ILoggerFactory loggers,
+        AgentSessionCapture session,
+        Func<IClaudeHome, RepositorySync> sync,
+        PostCommitCapture postCommit,
+        Parts parts)
     {
         Config = config;
         this.loggers = loggers;
         Session = session;
         this.sync = sync;
         PostCommit = postCommit;
+        this.parts = parts;
     }
 
     /// <summary>The repository's validated config (SPEC.md §5.2).</summary>
@@ -121,7 +133,7 @@ internal sealed class RepositoryGraph : IDisposable
             loggers.CreateLogger<RepositorySync>());
 
         return Result<RepositoryGraph>.Success(new RepositoryGraph(
-            config.Value, loggers, session, Sync, new PostCommitCapture(commits)));
+            config.Value, loggers, session, Sync, new PostCommitCapture(commits), new Parts(repoRoot, connections, redactor.Value, git, clock)));
     }
 
     /// <summary>
@@ -130,5 +142,56 @@ internal sealed class RepositoryGraph : IDisposable
     /// </summary>
     public RepositorySync Sync(IClaudeHome claudeHome) => sync(claudeHome);
 
+    /// <summary>
+    /// One <c>tenet learn</c> run over <paramref name="clients"/> (SPEC.md §9; DECISIONS P2-32): the learn lease, the
+    /// silent detector, the chat detector and the clusterer. The run's LLM usage goes through the tally of the cost line
+    /// and renews the lease, as does each commit the silent detector stores.
+    /// </summary>
+    public LearnService Learn(LlmClients clients)
+    {
+        ArgumentNullException.ThrowIfNull(clients);
+        var (_, connections, redactor, git, clock) = parts;
+        var learning = Config.Learning;
+        var lease = LearnLease.Create(new SqliteLeaseStore(connections), clock);
+        var tally = new LlmUsageTally(new SqliteLlmUsageStore(connections));
+        var runner = new LlmCallRunner(
+            clients, PromptLoader.ForTenet(), new SqliteLlmResultStore(connections), new LeaseRenewingUsageStore(tally, lease), redactor, clock);
+        var corrections = new SqliteCorrectionStore(connections);
+        var silent = new SilentGitCorrectionDetector(
+            new LeaseRenewingCommitScanStore(new SqliteCommitStore(connections), lease),
+            new SqliteAiEditStore(connections),
+            corrections,
+            git,
+            redactor,
+            CompositionRoot.CreateNoiseFilterChain(learning.MaxCorrectionLines),
+            clock,
+            loggers.CreateLogger<SilentGitCorrectionDetector>());
+        var chat = new ChatCorrectionDetector(
+            new SqliteEventStore(connections), corrections, runner, redactor, clock, learning.MaxCorrectionLines, loggers.CreateLogger<ChatCorrectionDetector>());
+        var clusterer = new LlmClusterer(
+            corrections,
+            new SqliteClusterStore(connections),
+            runner,
+            redactor,
+            clock,
+            loggers.CreateLogger<LlmClusterer>(),
+            learning.ClusterThreshold,
+            learning.MaxCorrectionLines);
+        return new LearnService(lease, silent, chat, clusterer, tally, loggers.CreateLogger<LearnService>());
+    }
+
+    /// <summary>
+    /// The start of a detached <c>tenet learn</c> after the Stop and post-commit hooks, through <paramref name="starter"/>,
+    /// when the repository's <c>learning.auto</c> is on (SPEC.md §3.1; DECISIONS P2-32 (e)).
+    /// </summary>
+    public DetachedLearnStart LearnStart(IDetachedTenetStarter starter) =>
+        new(starter, parts.RepoRoot, Config.Learning.Auto, loggers.CreateLogger<DetachedLearnStart>());
+
+    /// <summary>A logger writing to this repository's redacted log (SPEC.md §5.9).</summary>
+    public ILogger<T> CreateLogger<T>() => loggers.CreateLogger<T>();
+
     public void Dispose() => loggers.Dispose();
+
+    // What learn and the learn start are built from.
+    private sealed record Parts(string RepoRoot, ISqliteConnectionFactory Connections, IRedactor Redactor, IGitClient Git, IClock Clock);
 }

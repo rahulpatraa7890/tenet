@@ -23,7 +23,9 @@ public sealed class HookProcessTests : IDisposable
 {
     private static readonly TimeSpan ProcessTimeout = TimeSpan.FromSeconds(60);
 
-    private readonly CaptureRepository repository = CaptureRepository.Create();
+    // learning.auto is off: the real stop hook must not start a real `tenet learn`, which would read the real user config
+    // (R-TEST-4; DECISIONS P2-32 (e)). The detached start is tested in DetachedLearnProcessTests.
+    private readonly CaptureRepository repository = CaptureRepository.Create("version: 1\nlearning:\n  auto: false\n");
 
     private static CancellationToken Token => CaptureRepository.Token;
 

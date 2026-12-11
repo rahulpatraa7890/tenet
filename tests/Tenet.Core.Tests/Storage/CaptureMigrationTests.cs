@@ -21,7 +21,7 @@ public sealed class CaptureMigrationTests : IDisposable
     }
 
     // S-5: the migration-from-previous-version test. Before 001 the database has only an empty schema_version; it moves
-    // through every migration to the newest version (006 since T3.1, which added the rules index).
+    // through every migration to the newest version (007 since T2.8, which added the leases table).
     [Fact]
     public async Task DatabaseAtVersionZero_MovesToTheNewestVersionWithTheCaptureTables()
     {
@@ -32,7 +32,7 @@ public sealed class CaptureMigrationTests : IDisposable
         Assert.True(result.IsSuccess);
         Assert.Equal((long)TenetMigrations.CreateReader().Read().Count, await Scalar("SELECT MAX(version) FROM schema_version;"));
         Assert.Equal(
-            ["ai_edits", "clusters", "commits", "corrections", "events", "llm_results", "llm_usage", "rules", "schema_version", "sessions"],
+            ["ai_edits", "clusters", "commits", "corrections", "events", "leases", "llm_results", "llm_usage", "rules", "schema_version", "sessions"],
             await Strings("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name;"));
     }
 

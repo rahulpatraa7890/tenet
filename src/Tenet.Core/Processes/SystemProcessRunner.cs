@@ -9,9 +9,9 @@ namespace Tenet.Core.Processes;
 /// The real process runner; wired only in the composition root, always inside a <see cref="TimeoutProcessRunner"/> (R-PERF-4).
 /// On cancellation it kills the process and every descendant it can still find. A background grandchild whose parent
 /// has already exited is orphaned and cannot be found, so it is not killed; a Job Object or process group would be
-/// needed for that and is out of scope.
+/// needed for that and is out of scope. It also starts Tenet itself detached (<see cref="IDetachedTenetStarter"/>).
 /// </summary>
-public sealed class SystemProcessRunner : IProcessRunner
+public sealed class SystemProcessRunner : IProcessRunner, IDetachedTenetStarter
 {
     // Decodes stdout; invalid bytes become U+FFFD in the text view while StandardOutputBytes keeps them.
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
@@ -19,6 +19,129 @@ public sealed class SystemProcessRunner : IProcessRunner
     // SPEC.md §6: of stderr only the first 64 KiB is kept (only its first line is ever shown).
     private const int MaxErrorBytes = 64 * 1024;
     private const int ChunkBytes = 64 * 1024;
+
+    private readonly Func<Result> clearInheritance;
+
+    /// <summary>Creates the real runner.</summary>
+    public SystemProcessRunner()
+        : this(StandardHandleInheritance.Clear)
+    {
+    }
+
+    /// <summary>Creates a runner whose detached starts clear handle inheritance with <paramref name="clearInheritance"/> (tests plant a failure).</summary>
+    internal SystemProcessRunner(Func<Result> clearInheritance) => this.clearInheritance = clearInheritance;
+
+    /// <summary>
+    /// Git's per-hook variables (DECISIONS P2-32 (h)): they point git at the committing index and folders, so the detached
+    /// child, whose own git calls run later, does not inherit them. Git 2.54 sets GIT_INDEX_FILE and GIT_PREFIX for
+    /// post-commit; GIT_DIR and GIT_WORK_TREE in worktrees or with --git-dir; GIT_COMMON_DIR, GIT_OBJECT_DIRECTORY,
+    /// GIT_ALTERNATE_OBJECT_DIRECTORIES and GIT_QUARANTINE_PATH for linked worktrees and receive hooks.
+    /// </summary>
+    internal static readonly IReadOnlyList<string> GitHookVariables =
+    [
+        "GIT_INDEX_FILE", "GIT_DIR", "GIT_WORK_TREE", "GIT_PREFIX", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_QUARANTINE_PATH",
+    ];
+
+    /// <inheritdoc />
+    public Result StartDetached(IReadOnlyList<string> arguments, string workingDirectory) =>
+        StartTenet(Environment.ProcessPath, arguments, workingDirectory);
+
+    /// <summary>
+    /// True when <paramref name="processPath"/> names tenet itself (DECISIONS P2-32 (h)): its file name without extension
+    /// is <c>tenet</c>, ignoring case on Windows only.
+    /// </summary>
+    internal static bool IsTenet(string processPath) =>
+        string.Equals(
+            Path.GetFileNameWithoutExtension(processPath),
+            "tenet",
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    /// <summary>
+    /// Starts the running executable <paramref name="processPath"/> detached, only when it is tenet itself: under another
+    /// host (<c>dotnet</c>) the arguments could resolve to a repository's own tools, so the start is refused (DECISIONS
+    /// P2-32 (h)).
+    /// </summary>
+    internal Result StartTenet(string? processPath, IReadOnlyList<string> arguments, string workingDirectory)
+    {
+        if (processPath is null)
+        {
+            return Result.Failure(new Error(ErrorCode.ProcessStartFailed, "The path of the running tenet executable is not known, so nothing was started."));
+        }
+
+        return IsTenet(processPath)
+            ? StartDetached(processPath, arguments, workingDirectory)
+            : Result.Failure(new Error(
+                ErrorCode.ProcessStartFailed,
+                $"The running program '{Path.GetFileName(processPath)}' is not tenet, so tenet learn was not started in the background."));
+    }
+
+    /// <summary>
+    /// Starts <paramref name="executable"/> detached (DECISIONS P2-32 (a)): the standard handles of this process are made
+    /// non-inheritable first (nothing starts when that fails); the child's three streams are redirected and this side's
+    /// ends closed at once, so the child holds none of the caller's pipes; no window. The <see cref="IDetachedTenetStarter"/>
+    /// member passes <see cref="Environment.ProcessPath"/>; tests pass another program.
+    /// </summary>
+    internal Result StartDetached(string executable, IReadOnlyList<string> arguments, string workingDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(executable);
+        ArgumentNullException.ThrowIfNull(arguments);
+        ArgumentException.ThrowIfNullOrWhiteSpace(workingDirectory);
+
+        var cleared = clearInheritance();
+        if (!cleared.IsSuccess)
+        {
+            return cleared;
+        }
+
+        try
+        {
+            using var process = Process.Start(CreateDetachedStartInfo(executable, arguments, workingDirectory));
+            if (process is null)
+            {
+                return Result.Failure(new Error(ErrorCode.ProcessStartFailed, $"'{Path.GetFileName(executable)}' did not start."));
+            }
+
+            // The child sees end of input, and its writes to closed pipes are dropped; disposing does not stop it.
+            process.StandardInput.Close();
+            process.StandardOutput.Close();
+            process.StandardError.Close();
+            return Result.Success();
+        }
+        catch (Win32Exception exception)
+        {
+            return Result.Failure(new Error(
+                ErrorCode.ProcessStartFailed, $"Could not start '{Path.GetFileName(executable)}' in the background: {exception.Message}"));
+        }
+    }
+
+    /// <summary>
+    /// The start of a detached child: no shell, no window, all three streams redirected, in <paramref name="workingDirectory"/>,
+    /// and without <see cref="GitHookVariables"/>.
+    /// </summary>
+    internal static ProcessStartInfo CreateDetachedStartInfo(string executable, IReadOnlyList<string> arguments, string workingDirectory)
+    {
+        var startInfo = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            WorkingDirectory = workingDirectory,
+        };
+        foreach (var argument in arguments)
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        foreach (var name in GitHookVariables)
+        {
+            startInfo.Environment.Remove(name);
+        }
+
+        return startInfo;
+    }
 
     /// <inheritdoc />
     public async Task<Result<ProcessOutput>> RunAsync(ProcessRequest request, CancellationToken cancellationToken)

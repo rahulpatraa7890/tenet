@@ -133,6 +133,28 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   database gains the `rules` index (migration 006), rebuilt from the rule files that load.
 - The database's `events` table gains `chat_scanned_at` (migration 005), set once a user message has been judged
   for chat corrections, so `tenet learn` (from T2.8) never sends a message to the LLM twice.
+- `tenet learn` finds corrections and clusters them (generating rules comes later). With `llm.provider: none`, or
+  with no user config at all, it prints `tenet: learning is off (llm.provider: none in your user config).` and exits
+  0. Otherwise it takes the `learn` lease (one run at a time per repository; a second run prints `tenet: learn is
+  already running in this repository.` and exits 0), then finds silent corrections in recorded commits, chat corrections in recorded sessions
+  (LLM call C1) and clusters them (C2). It prints `tenet: learn: <s> silent and <c> chat correction(s) found; <k>
+  clustered, <p> cluster(s) proposed.` and ends with the cost line `tenet: LLM usage: <n> call(s) made, <m> answered
+  from the cache; tokens: <i> input, <r> cache read, <w> cache write, <o> output.`, also written to the log. Exit 0
+  when done or stopped at `llm.call_budget`; 1 when an LLM, git or database step failed (work so far is kept), when
+  corrections could not be clustered because the model's output was invalid (said on stderr; they are tried again
+  next run), or when another run took over a lease left unrenewed for 15 minutes; 2 outside a Tenet repository or for
+  a config error (for example a missing API key or a user config that exists but is invalid). A failure is also
+  written to `.tenet/logs/`.
+- `tenet learn --detach` starts `tenet learn` in the background from the repository root and returns at once
+  (`tenet: learn started in the background; see .tenet/logs/.`). The background run prints nothing anyone sees: its
+  summary, cost line, failures and "already running" are written to `.tenet/logs/`; "learning is off" is not. It
+  is started only when the running program is `tenet` itself (not `dotnet`), and without git's per-hook variables
+  (`GIT_INDEX_FILE`, `GIT_DIR` and the like).
+- The Claude Code Stop hook and the git post-commit hook start `tenet learn` in the background when `learning.auto` is
+  on (the default) and the hook's own work succeeded. The background run never holds the hook's output open, so the
+  AI tool and git do not wait for it; a start that fails, or a hook already out of time, is logged and the hook goes
+  on as before.
+- The database gains the `leases` table (migration 007), which keeps one `tenet learn` running at a time.
 
 ### Fixed
 
