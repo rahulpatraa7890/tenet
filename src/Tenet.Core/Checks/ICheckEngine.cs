@@ -29,7 +29,9 @@ public interface ICheckEngine
 
     /// <summary>
     /// Runs all <paramref name="rules"/> on a piece of code, each in its own language, ignoring their file globs; hits
-    /// have an empty file.
+    /// have an empty file. An engine may need several runs for this (ast-grep: one per language, each under its own
+    /// time limit, so up to N times the limit for N languages); a hook-time caller must budget for that or give the
+    /// whole call one overall limit.
     /// </summary>
     Task<Result<IReadOnlyList<Hit>>> RunOnSnippetAsync(IReadOnlyList<RuleCheck> rules, string snippet, CancellationToken cancellationToken);
 }

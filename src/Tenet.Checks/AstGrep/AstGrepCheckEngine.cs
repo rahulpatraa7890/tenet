@@ -12,7 +12,9 @@ namespace Tenet.Checks.AstGrep;
 /// files are batched and the hits merged. A snippet runs once per rule language, since ast-grep parses standard input
 /// in the first rule's language only (DECISIONS P3-2 j). ast-grep always runs with Tenet's own config, so a
 /// repository's <c>sgconfig.yml</c>, rule, utility and language folders are never read. The time limit comes from the
-/// <see cref="TimeoutProcessRunner"/> the caller wires in. Every result is sorted by file, line and rule id.
+/// <see cref="TimeoutProcessRunner"/> the caller wires in and applies to each ast-grep run, so a snippet with rules in
+/// N languages can take up to N times that limit; a hook-time caller must budget for that or give the whole call one
+/// overall limit. Every result is sorted by file, line and rule id.
 /// </summary>
 public sealed class AstGrepCheckEngine : ICheckEngine
 {
@@ -162,7 +164,7 @@ public sealed class AstGrepCheckEngine : ICheckEngine
     // ast-grep parses standard input in the first rule's language only, so a snippet runs once per language
     // (DECISIONS P3-2 j): languages in ordinal order, rules in their given order within each.
     private static IEnumerable<IReadOnlyList<string>> LanguageGroups(IReadOnlyList<RuleCheck> rules, IReadOnlyList<string> ruleLines) =>
-        rules.Select((rule, index) => (rule.Language, Line: ruleLines[index]))
+        rules.Zip(ruleLines, (rule, line) => (rule.Language, Line: line))
             .GroupBy(pair => pair.Language, StringComparer.Ordinal)
             .OrderBy(group => group.Key, StringComparer.Ordinal)
             .Select(group => (IReadOnlyList<string>)[.. group.Select(pair => pair.Line)]);
