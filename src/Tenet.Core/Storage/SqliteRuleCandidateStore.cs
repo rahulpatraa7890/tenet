@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Tenet.Core.Domain;
@@ -52,6 +53,14 @@ public sealed class SqliteRuleCandidateStore : IRuleCandidateStore
 
     private static readonly Error RuleIdInUse = new(
         ErrorCode.RuleIdInUse, "Another proposed rule candidate already has this rule id. Nothing was stored.");
+
+    // DECISIONS P3-4 c: the cluster's close reason for each decision. Only decisions are keys: the lifecycle never moves
+    // a candidate to proposed, so no close reason exists for it.
+    private static readonly FrozenDictionary<RuleCandidateStatus, string> CloseReasons = new Dictionary<RuleCandidateStatus, string>
+    {
+        [RuleCandidateStatus.Approved] = "approved",
+        [RuleCandidateStatus.Rejected] = "rejected",
+    }.ToFrozenDictionary();
 
     private readonly ISqliteConnectionFactory connections;
 
@@ -139,7 +148,7 @@ public sealed class SqliteRuleCandidateStore : IRuleCandidateStore
             cancellationToken);
 
     // DECISIONS P3-4 c: deciding a learned candidate closes its cluster, through the cluster's own lifecycle, with the
-    // decision ("approved" or "rejected", the candidate's new status text) as the close reason. Other origins have no
+    // decision's close reason (CloseReasons) as the cluster's close reason. Other origins have no
     // cluster. Runs in the caller's transaction, which is not committed when this fails.
     private static async Task<Result> CloseClusterAsync(
         SqliteTransaction transaction, long candidateId, RuleCandidateStatus decision, CancellationToken cancellationToken)
@@ -163,7 +172,7 @@ public sealed class SqliteRuleCandidateStore : IRuleCandidateStore
             CloseCluster,
             [
                 ("$status", ColumnValues.ClusterStatus.ToText(closed.Value)),
-                ("$close_reason", ColumnValues.RuleCandidateStatus.ToText(decision)),
+                ("$close_reason", CloseReasons[decision]),
                 ("$cluster_id", clusterId),
             ],
             cancellationToken).ConfigureAwait(false);

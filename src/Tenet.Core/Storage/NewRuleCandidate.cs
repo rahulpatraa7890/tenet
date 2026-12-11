@@ -9,6 +9,12 @@ namespace Tenet.Core.Storage;
 /// its cluster (its examples are the cluster's corrections, SPEC.md §7.5), a words or imported one its own examples, at
 /// least one of each kind, and an imported one its pack and source rule (SPEC.md §7.20). The backtest evidence is
 /// redacted JSON (SPEC.md §7.6).
+/// <para>
+/// The factories throw <see cref="ArgumentException"/> only for caller bugs: examples without at least one invalid and
+/// one valid example, or a fix together with a fix-rejected reason. Callers that build a candidate from untrusted input
+/// (a rule from words, T3.11; an imported pack, T3.13) must check both conditions themselves first and return a
+/// <c>Result</c> failure, never let the exception escape.
+/// </para>
 /// </summary>
 public sealed class NewRuleCandidate
 {
