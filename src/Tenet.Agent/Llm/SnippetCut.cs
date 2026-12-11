@@ -29,7 +29,8 @@ public static class SnippetCut
                 break;
             }
 
-            end = line == maxLines - 1 ? newline : newline + 1;
+            // A text of exactly maxLines lines keeps its final line break; a longer one is cut before the break.
+            end = line == maxLines - 1 && newline < text.Length - 1 ? newline : newline + 1;
         }
 
         if (end > MaxCharacters)
