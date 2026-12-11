@@ -6,6 +6,18 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-11 (T3.2, ast-grep check engine): P3-2
+
+Before T3.2, the documents did not say how ast-grep gets the repository root as working directory, where Tenet's own
+ast-grep config lives, how much ast-grep output is read, what a check engine receives, or how its failures are reported
+(S-11). Measured on the pinned 0.51.3 (Windows): `files:` globs match paths relative to ast-grep's working directory; a
+rule that sets `severity: error` makes a scan with hits exit 1; an invalid rule exits 8; a missing file gives an
+`ERROR:` line on stderr and exit 0; a git-ignored file passed by name is scanned; an empty file works as `--config`.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| P3-2 | (a) `ProcessRequest` gets an optional `WorkingDirectory`; `SystemProcessRunner` sets it; git calls do not use it (they keep `-C` and `--work-tree`). ast-grep runs with the repository root as working directory. (b) Tenet's own ast-grep config is the fixed file `tools/ast-grep/sgconfig.yml` (`ruleDirs: []`), committed beside the pinned binary and never written at run time; the engine receives its path through the constructor, like the binary; T6.1 packs it beside `tenet`. (c) ast-grep standard output is limited to 16 MiB for every run; a snippet is at most 1 MiB of UTF-8. (d) A check engine receives `RuleCheck(RuleId, Language, Files, Rule)` (`Tenet.Core.Checks`; the rule object is a JSON tree with scalar types kept; T3.1's loader produces it). The ast-grep engine writes each rule as one line of JSON with only `id`, `language`, `files` and `rule`, so a rule cannot set `severity`, `utils`, `transform` or `fix`, or start another document. (e) `ICheckEngine`: `Name` (`ast-grep`); `ValidateAsync(RuleCheck)` → `Result`; `RunAsync(rules, repoRoot, repoRelativeFiles)` and `RunOnSnippetAsync(rules, snippet)` → `Result<IReadOnlyList<Hit>>`, snippet hits with `File` `""`. Exit 8 → `ErrorCode.RuleInvalid` with ast-grep's first stderr line; any other non-zero exit, a malformed output line, or an `ERROR:` line on stderr with exit 0 → `ErrorCode.CheckEngineFailed`. Lines are made 1-based and paths use forward slashes in the adapter. (f) Tests that run ast-grep import `tools/ast-grep/AstGrep.targets`, so the pinned binary is fetched and checked before they build. (g) T3.2 does not register the engine in the composition root (a deviation from S-7 step 4) and adds no `doctor` check: the first caller wires it inside a `TimeoutProcessRunner` with its own limit, and T6.1 adds the `doctor` check | SPEC §6, §7.8, §7.13 |
+
 ## Decided by the owner on 2026-12-11 (T2.4, silent correction detector): P2-29
 
 Before T2.4, SPEC §7.2 did not say which language, model and time a silent correction stores, which AI edits a
