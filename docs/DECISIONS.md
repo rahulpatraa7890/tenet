@@ -6,6 +6,14 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-11 (T2.3, noise filters): P2-28
+
+Writing T2.3 found three details of SPEC §7.2's noise filters unstated (S-11).
+
+| # | Decision | Recorded in |
+|---|---|---|
+| P2-28 | (owner, 2026-12-11) (a) `SizeFilter`: a hunk's size is the larger of its AI line count and its committed line count. (b) `AiAuthoredFilter`: "its committed lines equal lines written by" an AI edit means the hunk's committed lines appear, in order and adjacent, inside that edit's written text (LF-normalised); a hunk with no committed lines (a pure deletion) is never dropped by this filter. (c) `FormattingOnlyFilter`: the language comes from the file extension (`.ts` `.tsx` `.js` `.jsx` `.mjs` `.cjs` are TypeScript/JavaScript, `.py` is Python, any other gets no import rule); import lines are compared as a set (duplicates removed), after whitespace removal and quote unification | SPEC §7.2 |
+
 ## Decided by the owner on 2026-12-10 (T2.5 security review, branch `task/T2.5`): P2-27
 
 | # | Decision | Recorded in |
