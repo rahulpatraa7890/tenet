@@ -27,6 +27,9 @@ public interface ICheckEngine
         IReadOnlyList<string> repoRelativeFiles,
         CancellationToken cancellationToken);
 
-    /// <summary>Runs all <paramref name="rules"/> on a piece of code, ignoring their file globs; hits have an empty file.</summary>
+    /// <summary>
+    /// Runs all <paramref name="rules"/> on a piece of code, each in its own language, ignoring their file globs; hits
+    /// have an empty file.
+    /// </summary>
     Task<Result<IReadOnlyList<Hit>>> RunOnSnippetAsync(IReadOnlyList<RuleCheck> rules, string snippet, CancellationToken cancellationToken);
 }
