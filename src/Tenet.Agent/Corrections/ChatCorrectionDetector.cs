@@ -146,6 +146,8 @@ public sealed partial class ChatCorrectionDetector : ICorrectionDetector
             }
         }
 
+        // Storing and marking are two short transactions (R-PERF-5). If the mark fails after the store, the next run asks
+        // again; the result cache answers without a request, and (source, evidence_ref) keeps the correction to one row.
         var marked = await messages.MarkJudgedAsync(message.EventId, clock.UtcNow, cancellationToken).ConfigureAwait(false);
         return marked.IsSuccess ? Result<bool>.Success(stored) : Result<bool>.Failure(marked.Error);
     }

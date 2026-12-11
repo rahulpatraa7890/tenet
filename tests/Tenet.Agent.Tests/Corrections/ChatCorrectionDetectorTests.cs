@@ -228,6 +228,87 @@ public sealed class ChatCorrectionDetectorTests : IAsyncLifetime
         Assert.Single(llm.Requests);
     }
 
+    [Fact]
+    public async Task FR05_ASecondRun_AfterAYes_StoresNothingNew_AndSendsNoRequest()
+    {
+        await WriteAsync(S1, 10, File, "console.log(a);", T0);
+        await MessageAsync(S1, 20, "no, use the logger", T0.AddMinutes(1));
+        llm.Reply(Yes);
+        Assert.Equal(1, (await Detector().DetectAsync(Token)).Value);
+
+        var again = await Detector().DetectAsync(Token);
+
+        Assert.Equal(0, again.Value);
+        Assert.Single(llm.Requests);
+        Assert.Single(await ChatCorrectionsAsync());
+    }
+
+    // The window between storing a correction and marking its message judged: when the mark is lost, the next run asks
+    // again (answered from the result cache, no request) and the (source, evidence_ref) key keeps one row.
+    [Fact]
+    public async Task FR05_AMessageStoredButNotMarked_IsAskedAgainFromTheCache_AndStoresNoDuplicate()
+    {
+        await WriteAsync(S1, 10, File, "console.log(a);", T0);
+        await MessageAsync(S1, 20, "no, use the logger", T0.AddMinutes(1));
+        llm.Reply(Yes);
+        await Detector().DetectAsync(Token);
+        await database.RowsAsync("UPDATE events SET chat_scanned_at = NULL WHERE kind = 'user_msg' RETURNING 'x';");
+
+        var again = await Detector().DetectAsync(Token);
+
+        Assert.Equal(0, again.Value);
+        Assert.Single(llm.Requests);
+        Assert.Single(await ChatCorrectionsAsync());
+        Assert.Empty(await UnjudgedAsync());
+    }
+
+    [Fact]
+    public async Task FR05_AMessageWithNoEarlierAiEdit_MakesNoCall_AndIsJudged()
+    {
+        await MessageAsync(S1, 10, "no, use the logger", T0);
+        await WriteAsync(S1, 20, File, "console.log(a);", T0.AddMinutes(1));
+
+        var found = await Detector().DetectAsync(Token);
+
+        Assert.Equal(0, found.Value);
+        Assert.Empty(llm.Requests);
+        Assert.Empty(await UnjudgedAsync());
+    }
+
+    // DECISIONS P2-30 (d): a file with no ast-grep language could never become a rule.
+    [Theory]
+    [InlineData("notes.txt")]
+    [InlineData("Makefile")]
+    [InlineData("src/data.csv")]
+    public async Task FR05_AMessageWhoseEditHasNoAstGrepLanguage_MakesNoCall_AndIsJudged(string file)
+    {
+        await WriteAsync(S1, 10, file, "console.log(a);", T0);
+        await MessageAsync(S1, 20, "no, use the logger", T0.AddMinutes(1));
+
+        var found = await Detector().DetectAsync(Token);
+
+        Assert.Equal(0, found.Value);
+        Assert.Empty(llm.Requests);
+        Assert.Empty(await UnjudgedAsync());
+    }
+
+    // DECISIONS P2-30 (c): only edits of the same file can change the region; one of another file in between is skipped,
+    // even when its replaced text occurs in the region.
+    [Fact]
+    public async Task FR05_AnEditToAnotherFileInBetween_IsIgnored_WhenFindingAfter()
+    {
+        await WriteAsync(S1, 10, File, "console.log(a);", T0);
+        await MessageAsync(S1, 20, "no, use the logger", T0.AddMinutes(1));
+        await EditAsync(S1, 30, "src/other.ts", "console.log(a);", "other();", T0.AddMinutes(2));
+        await WriteAsync(S1, 40, "src/third.ts", "third();", T0.AddMinutes(3));
+        await EditAsync(S1, 50, File, "console.log(a);", "logger.info(a);", T0.AddMinutes(4));
+        llm.Reply(Yes);
+
+        await Detector().DetectAsync(Token);
+
+        Assert.Equal("logger.info(a);", Assert.Single(await ChatCorrectionsAsync()).After);
+    }
+
     // DECISIONS P2-30 (c): after is the region's text after the first later edit to it; none means NULL.
     [Fact]
     public async Task FR05_WithNoLaterEditToTheRegion_AfterIsNull()
