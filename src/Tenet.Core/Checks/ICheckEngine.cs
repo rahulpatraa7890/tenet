@@ -1,0 +1,32 @@
+using Tenet.Core.Domain;
+using Tenet.Core.Results;
+
+namespace Tenet.Core.Checks;
+
+/// <summary>
+/// A tool that runs rules on code (SPEC.md §6, §7.8; Strategy). A rule the engine rejects is
+/// <see cref="ErrorCode.RuleInvalid"/>; any other engine failure is <see cref="ErrorCode.CheckEngineFailed"/>, or the
+/// process runner's own failure (timeout, start failure, too much output), handled by SPEC.md §4.
+/// </summary>
+public interface ICheckEngine
+{
+    /// <summary>The engine's name, as rule files write it in <c>check.engine</c>.</summary>
+    string Name { get; }
+
+    /// <summary>Checks that the engine accepts the rule.</summary>
+    Task<Result> ValidateAsync(RuleCheck rule, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Runs all <paramref name="rules"/> on the files, in one run; each rule only on the files its globs match. Files
+    /// are repo-relative; hits have 1-based lines and repo-relative paths with forward slashes. No rules or no files
+    /// give no hits.
+    /// </summary>
+    Task<Result<IReadOnlyList<Hit>>> RunAsync(
+        IReadOnlyList<RuleCheck> rules,
+        string repoRoot,
+        IReadOnlyList<string> repoRelativeFiles,
+        CancellationToken cancellationToken);
+
+    /// <summary>Runs all <paramref name="rules"/> on a piece of code, ignoring their file globs; hits have an empty file.</summary>
+    Task<Result<IReadOnlyList<Hit>>> RunOnSnippetAsync(IReadOnlyList<RuleCheck> rules, string snippet, CancellationToken cancellationToken);
+}

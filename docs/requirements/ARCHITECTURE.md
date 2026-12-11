@@ -265,7 +265,7 @@ tenet/
 │   ├── Tenet.Cli.Tests/
 │   ├── Shared/                  # helpers compiled into every test project
 │   └── fixtures/                # sample transcripts + sample repos (redacted)
-├── tools/ast-grep/              # VERSION, CHECKSUMS and AstGrep.targets; the build fetches the official binary per RID into tools/ast-grep/<rid>/ (git-ignored) and fails on a checksum mismatch; the first build needs the network (offline: place the official binary there yourself, it is still checked)
+├── tools/ast-grep/              # VERSION, CHECKSUMS, AstGrep.targets and sgconfig.yml (Tenet's own ast-grep config, SPEC §7.13); the build fetches the official binary per RID into tools/ast-grep/<rid>/ (git-ignored) and fails on a checksum mismatch; the first build needs the network (offline: place the official binary there yourself, it is still checked)
 ├── spikes/                      # Phase 0 throw-away experiments (not in the solution)
 ├── .github/workflows/           # build, test, AOT publish per OS, sign and package
 └── docs/
