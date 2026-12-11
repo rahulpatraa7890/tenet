@@ -13,7 +13,7 @@ processed commit marks as matched, or where the detector is called from (S-11).
 
 | # | Decision | Recorded in |
 |---|---|---|
-| P2-29 | (owner, 2026-12-11) (a) A silent correction's `language` is the ast-grep built-in language (pinned 0.51.3) whose default extensions include the file's extension, from ast-grep's own registry table; a file with no such language gives no correction. (b) `model` is the model of the last AI edit in the region's chain; `ts` is the commit's timestamp. (c) Every AI edit of a committed file, made before the commit and not yet matched, is marked matched to that commit whatever the result. (d) T2.4 builds the detector only and proves it on fixture git repositories (FR-4); `tenet learn` (T2.8) is its first caller | SPEC §7.2 |
+| P2-29 | (owner, 2026-12-11) (a) A silent correction's `language` is the ast-grep built-in language (pinned 0.51.3) whose default extensions include the file's extension, from ast-grep's own registry table; a file with no such language gives no correction. (b) `model` is the model of the last AI edit in the region's chain; `ts` is the commit's timestamp. (c) Every AI edit of a committed file, made before the commit and not yet matched, is marked matched to that commit whatever the result. (d) T2.4 builds the detector only and proves it on fixture git repositories (FR-4); `tenet learn` (T2.8) is its first caller. (e) A `git show` of a committed file that fails with GitFailed (the commit deleted the file, or git could not read it) means the file has no committed text: its regions are gone, with a log line; a timeout, a start failure or a busy database stop the run and leave the commit unscanned | SPEC §7.2 |
 
 ## Decided by the owner on 2026-12-11 (T2.3, noise filters): P2-28
 
