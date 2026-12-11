@@ -5,4 +5,7 @@
     <ProjectReference Include="../../src/Tenet.Core/Tenet.Core.csproj" />
   </ItemGroup>
 
+  <!-- The engine tests run the pinned ast-grep: fetch and check it before this project builds (DECISIONS P3-2 f). -->
+  <Import Project="../../tools/ast-grep/AstGrep.targets" />
+
 </Project>

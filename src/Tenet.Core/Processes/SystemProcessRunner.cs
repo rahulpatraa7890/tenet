@@ -164,6 +164,7 @@ public sealed class SystemProcessRunner : IProcessRunner
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             StandardErrorEncoding = Encoding.UTF8,
+            WorkingDirectory = request.WorkingDirectory ?? string.Empty,
         };
         foreach (var argument in request.Arguments)
         {

@@ -82,6 +82,19 @@ public sealed class SystemProcessRunnerTests
         Assert.Equal(HashOfHelloLine, result.Value.StandardOutput.Trim());
     }
 
+    // ast-grep matches rule globs relative to its working directory, so a request can name one (DECISIONS P3-2).
+    [Fact]
+    public async Task WorkingDirectory_IsWhereTheChildRuns()
+    {
+        var docs = Path.Combine(RepositoryRoot.Find(), "docs");
+        var request = new ProcessRequest(Git, ["rev-parse", "--show-prefix"], Plenty, WorkingDirectory: docs);
+
+        var result = await runner.RunAsync(request, LimitedToken());
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("docs/", result.Value.StandardOutput.Trim());
+    }
+
     // Input larger than the pipe buffers, echoed back: writing stdin must not wait for the child to stop writing stdout.
     [Fact]
     public async Task LargeStandardInput_EchoedBack_IsReadFullyWithoutDeadlock()

@@ -6,5 +6,12 @@ namespace Tenet.Core.Processes;
 /// process is stopped and the run fails with <see cref="Results.ErrorCode.ProcessOutputTooLarge"/>.
 /// <paramref name="StandardInput"/> is written to the child byte for byte and then closed (git patch-id reads git's
 /// raw patch there); when it is null the child's stdin is closed at once.
+/// <paramref name="WorkingDirectory"/>, when set, is where the child runs (ast-grep matches rule globs relative to it);
+/// when null it runs where Tenet runs. git calls leave it null and name the repository with <c>-C</c> (DECISIONS P3-2).
 /// </summary>
-public sealed record ProcessRequest(string FileName, IReadOnlyList<string> Arguments, int MaxOutputBytes, byte[]? StandardInput = null);
+public sealed record ProcessRequest(
+    string FileName,
+    IReadOnlyList<string> Arguments,
+    int MaxOutputBytes,
+    byte[]? StandardInput = null,
+    string? WorkingDirectory = null);
