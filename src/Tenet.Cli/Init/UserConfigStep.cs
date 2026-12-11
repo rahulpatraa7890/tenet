@@ -19,7 +19,7 @@ internal sealed class UserConfigStep(GuardedFiles files, Result<string> userConf
           small_model: ""            # required unless provider is none
           strong_model: ""           # required unless provider is none
           base_url: ""               # required for openai-compatible and azure-openai; optional for ollama and gateways
-          api_key_env: ""            # optional: name of the environment variable that holds the key
+          api_key_env: ""            # name of the environment variable that holds the key; required for openai-compatible
           call_budget: 50            # LLM calls per `tenet learn` run
 
         """;

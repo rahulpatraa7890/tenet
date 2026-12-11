@@ -84,8 +84,32 @@ public sealed partial class CommitRecorder
             return noCommit.IsSuccess ? Result<int>.Success(0) : Result<int>.Failure(noCommit.Error);
         }
 
+        return await RecordOldestFirstAsync(found.Value, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// <c>tenet sync --history</c> (SPEC.md §7.18, owner decision P2-12 (c)): records the commits reachable from HEAD that
+    /// were committed after <paramref name="since"/>, oldest first, as post-commit would have recorded them; one already
+    /// stored is not recorded again. A repository with no commit has nothing to record. Returns how many were stored.
+    /// Fails with the git or store error.
+    /// </summary>
+    public async Task<Result<int>> RecordSinceAsync(DateTimeOffset since, CancellationToken cancellationToken)
+    {
+        var found = await git.LogAsync(Head, since, cancellationToken).ConfigureAwait(false);
+        if (!found.IsSuccess)
+        {
+            var noCommit = await NoCommitYetAsync(found.Error, cancellationToken).ConfigureAwait(false);
+            return noCommit.IsSuccess ? Result<int>.Success(0) : Result<int>.Failure(noCommit.Error);
+        }
+
+        return await RecordOldestFirstAsync(found.Value, cancellationToken).ConfigureAwait(false);
+    }
+
+    // git lists commits newest first; recording them oldest first lets an original win over a cherry-picked copy.
+    private async Task<Result<int>> RecordOldestFirstAsync(IReadOnlyList<Commit> found, CancellationToken cancellationToken)
+    {
         var recorded = 0;
-        foreach (var commit in found.Value.Reverse())
+        foreach (var commit in found.Reverse())
         {
             var added = await commits.AddAsync(Redact(commit), cancellationToken).ConfigureAwait(false);
             if (!added.IsSuccess)

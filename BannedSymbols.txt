@@ -22,7 +22,8 @@ P:System.DateTimeOffset.UtcNow;R-ARCH-4: read the time from IClock
 M:Microsoft.Data.Sqlite.SqliteConnection.#ctor;R-ARCH-4: open connections through ISqliteConnectionFactory
 M:Microsoft.Data.Sqlite.SqliteConnection.#ctor(System.String);R-ARCH-4: open connections through ISqliteConnectionFactory
 
-# R-ARCH-4, R-SEC-3: the network only behind IChatClient in Tenet.Agent; no class implements it with HttpClient yet.
+# R-ARCH-4, R-SEC-3: the network only behind IChatClient in Tenet.Agent, whose HTTP only LlmHttpClientFactory touches
+# (DECISIONS P2-26).
 T:System.Net.Http.HttpClient;R-ARCH-4: network calls go through IChatClient
 T:System.Net.Http.SocketsHttpHandler;R-ARCH-4: network calls go through IChatClient
 T:System.Net.Sockets.Socket;R-ARCH-4: network calls go through IChatClient

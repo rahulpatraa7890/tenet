@@ -73,6 +73,10 @@ public sealed class StoreReadBusyTests : IAsyncLifetime
     public async Task ClusterStore_ListForClustering_WhileLocked_ReturnsDatabaseBusy() =>
         AssertBusy(await new SqliteClusterStore(shortWait).ListForClusteringAsync(database.Redact("typescript"), Token));
 
+    [Fact]
+    public async Task LlmResultStore_Get_WhileLocked_ReturnsDatabaseBusy() =>
+        AssertBusy(await new SqliteLlmResultStore(shortWait).GetAsync(new LlmResultKey("C1", new string('a', 64), "m", new string('b', 64)), Token));
+
     private static CancellationToken Token => StoreDatabase.Token;
 
     private static void AssertBusy<T>(Result<T> result)

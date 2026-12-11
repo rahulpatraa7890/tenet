@@ -58,6 +58,10 @@ bytes the same on every OS (LF), except `crlf-line-endings.jsonl`, which is stor
 | `format-drift.jsonl` | Unknown fields on lines, messages and tool input; an unknown line type (`hologram`, byte 190); one corrupt line (byte 292); an unknown content block; an assistant line without `message.model` | 3 events (user message, `Edit` AI edit, AI message with model `unknown`); 2 warnings |
 | `half-written-last-line.jsonl` | The last line has no line ending yet | 2 events; the last line is not consumed (next offset 398) |
 | `crlf-line-endings.jsonl` | CRLF line endings | 3 events, the same as with LF |
+| `history-cwd-on-line-4.jsonl` (T2.9) | `tenet sync --history`: three bookkeeping lines with no `cwd` (as real transcripts start, DECISIONS P2-12a), then a `user` line and an `Edit` line with `cwd` `C:\work\demo` | `cwd` found on line 4; 2 events, 1 AI edit of `src/one.ts` |
+| `history-no-cwd-in-64-lines.jsonl` (T2.9) | 64 bookkeeping lines with no `cwd`; the first `cwd` is on line 65 | Skipped by the history import: no `cwd` within 64 lines |
+| `history-sibling-repo-old.jsonl` (T2.9) | Like `history-cwd-on-line-4.jsonl`, recorded in the sibling folder `C:\work\demo-old` | Skipped by the history import: its `cwd` is outside the repository |
+| `history-future-timestamp.jsonl` (T2.9) | Like `history-cwd-on-line-4.jsonl`, with timestamps in 2099 | The history session's `started_at` is clamped to the import time (P2-12b) |
 
 Also tested in code, without fixture files: a string the parser reads that holds invalid UTF-8 or a lone surrogate
 escape (`\ud800`, which a JSON writer leaves when it cuts a string inside an emoji) makes its line malformed; a

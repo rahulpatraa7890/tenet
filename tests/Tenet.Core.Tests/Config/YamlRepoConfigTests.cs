@@ -31,6 +31,7 @@ public sealed class YamlRepoConfigTests : IDisposable
         Assert.Equal(200, config.Learning.BacktestCommits);
         Assert.Equal(3, config.Learning.MaxGenerationAttempts);
         Assert.Equal(40, config.Learning.MaxCorrectionLines);
+        Assert.Equal(30, config.Learning.HistoryDays);
         Assert.Equal(RuleMode.Warn, config.Rules.InitialMode);
         Assert.Equal(30, config.Rules.HealthWindowDays);
         Assert.Equal(10, config.Rules.HealthMinSample);
@@ -69,6 +70,7 @@ public sealed class YamlRepoConfigTests : IDisposable
         Assert.Equal(150, config.Learning.BacktestCommits);
         Assert.Equal(2, config.Learning.MaxGenerationAttempts);
         Assert.Equal(30, config.Learning.MaxCorrectionLines);
+        Assert.Equal(90, config.Learning.HistoryDays);
         Assert.Equal(RuleMode.Shadow, config.Rules.InitialMode);
         Assert.Equal(14, config.Rules.HealthWindowDays);
         Assert.Equal(5, config.Rules.HealthMinSample);
@@ -257,6 +259,7 @@ public sealed class YamlRepoConfigTests : IDisposable
     [InlineData("learning", "backtest_commits", 1, 10000)]
     [InlineData("learning", "max_generation_attempts", 1, 10)]
     [InlineData("learning", "max_correction_lines", 1, 1000)]
+    [InlineData("learning", "history_days", 1, 365)]
     [InlineData("rules", "health_window_days", 1, 365)]
     [InlineData("rules", "health_min_sample", 1, 10000)]
     [InlineData("checks", "timeout_ms", 100, 2000)]

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Tenet.Capture.ClaudeCode;
 using Tenet.Capture.Commits;
+using Tenet.Capture.History;
 using Tenet.Capture.Ingest;
 using Tenet.Capture.Sync;
 using Tenet.Core.Capture;
@@ -103,16 +104,29 @@ internal sealed class RepositoryGraph : IDisposable
         var commits = new CommitRecorder(git, redactor.Value, new SqliteCommitStore(connections), loggers.CreateLogger<CommitRecorder>());
         var session = new AgentSessionCapture(
             repoRoot, sessions, ingest, new SessionModelResolver(ModelResolutionSteps.InSpecOrder()), redactor.Value, clock);
-        RepositorySync Sync(IClaudeHome claudeHome) =>
-            new(sessions, ingest, commits, redactor.Value, clock, claudeHome, loggers.CreateLogger<RepositorySync>());
+        var reader = new SessionReader(sessions, ingest, redactor.Value, clock);
+        RepositorySync Sync(IClaudeHome claudeHome) => new(
+            sessions,
+            reader,
+            commits,
+            claudeHome,
+            new HistoryImporter(
+                sessions,
+                reader,
+                new HistoryTranscripts(claudeHome, loggers.CreateLogger<HistoryTranscripts>()),
+                commits,
+                redactor.Value,
+                clock,
+                config.Value.Learning.HistoryDays),
+            loggers.CreateLogger<RepositorySync>());
 
         return Result<RepositoryGraph>.Success(new RepositoryGraph(
             config.Value, loggers, session, Sync, new PostCommitCapture(commits)));
     }
 
     /// <summary>
-    /// Plain <c>tenet sync</c> of the repository; it reopens stored transcripts only under the projects folder of
-    /// <paramref name="claudeHome"/> (SPEC.md §7.1).
+    /// <c>tenet sync</c> of the repository, with or without <c>--history</c>; it reopens stored transcripts and finds history
+    /// transcripts only under the projects folder of <paramref name="claudeHome"/> (SPEC.md §7.1, §7.18).
     /// </summary>
     public RepositorySync Sync(IClaudeHome claudeHome) => sync(claudeHome);
 

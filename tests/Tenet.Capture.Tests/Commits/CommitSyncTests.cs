@@ -145,6 +145,44 @@ public sealed class CommitSyncTests
         Assert.Empty(log.Warnings);
     }
 
+    // SPEC.md §7.18 (owner decision P2-12 (c)): the commits since the instant, recorded oldest first like post-commit
+    // would have; one already stored is not recorded again.
+    [Fact]
+    public async Task FR23_RecordSince_RecordsTheCommitsSinceTheInstant_OldestFirst()
+    {
+        git.History = History(5);
+        store.Seed(Sha(1));
+        var since = At.AddDays(-30);
+
+        var recorded = await recorder.RecordSinceAsync(since, Token);
+
+        Assert.Equal(4, recorded.Value);
+        Assert.Equal([Sha(4), Sha(3), Sha(2), Sha(0)], store.Added.Select(commit => commit.Sha));
+        Assert.Equal(("HEAD", since), Assert.Single(git.SinceRequests));
+    }
+
+    [Fact]
+    public async Task FR23_RecordSince_NoCommitYet_RecordsNothingQuietly()
+    {
+        git.Failure = new Error(ErrorCode.GitFailed, "fatal: your current branch does not have any commits yet");
+        git.HasHead = false;
+
+        var recorded = await recorder.RecordSinceAsync(At, Token);
+
+        Assert.Equal(0, recorded.Value);
+    }
+
+    [Fact]
+    public async Task FR23_RecordSince_GitFails_ReturnsItsError()
+    {
+        var error = new Error(ErrorCode.GitFailed, "git log failed.");
+        git.Failure = error;
+
+        var recorded = await recorder.RecordSinceAsync(At, Token);
+
+        Assert.Equal(error, recorded.Error);
+    }
+
     [Fact]
     public async Task DatabaseBusy_ReturnsDatabaseBusy()
     {
@@ -178,6 +216,16 @@ public sealed class CommitSyncTests
             return Task.FromResult(Failure is { } error
                 ? Result<IReadOnlyList<Commit>>.Failure(error)
                 : Result<IReadOnlyList<Commit>>.Success([.. History.Take(maxCount)]));
+        }
+
+        public List<(string Revision, DateTimeOffset Since)> SinceRequests { get; } = [];
+
+        public Task<Result<IReadOnlyList<Commit>>> LogAsync(string revision, DateTimeOffset since, CancellationToken cancellationToken)
+        {
+            SinceRequests.Add((revision, since));
+            return Task.FromResult(Failure is { } error
+                ? Result<IReadOnlyList<Commit>>.Failure(error)
+                : Result<IReadOnlyList<Commit>>.Success(History));
         }
 
         public Task<Result<string>> ShowFileAsync(string revision, string path, int maxOutputBytes, CancellationToken cancellationToken) =>

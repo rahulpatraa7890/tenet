@@ -6,6 +6,32 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-10 (T2.5 security review, branch `task/T2.5`): P2-27
+
+| # | Decision | Recorded in |
+|---|---|---|
+| P2-27 | T2.5 security review (owner, 2026-12-10). (a) RULES R-SOLID-D: abstractions whose signatures use `IChatClient` (for example a factory that returns one) live in `Tenet.Agent`, like `IChatClient` itself; the owner approved the exact text. `IOpenAiChatClientFactory` stays in `Tenet.Agent`; `IAnthropicTransport` and `IRetryDelay` move to `Tenet.Core`. (b) `openai-compatible` requires `api_key_env`; there is no fallback to `OPENAI_API_KEY`, and a user config without it is a config error (config loader and `ChatClientFactory`). SPEC lists the default endpoint of each provider as built. (c) The lower-case `https_proxy`, `no_proxy` and `ssl_cert_file` are also read, after the upper-case names; only the proxy from the environment is used, never the operating system's. (d) The LLM stores keep `call_id`, `prompt_version` and `model` as format-checked plain keys, not as redacted text. (e) P2-17's tag-like detection also covers Unicode look-alikes: U+FF1C and U+FE64 count as `<`, format characters (category Cf) as spaces, and the tag name is compared after an NFKC fold and a fold of Cyrillic and Greek look-alikes. (f) Code fixes from the review: an I/O failure while reading a response is a failed call, a non-JSON 200 from the OpenAI client is an invalid output, the `SSL_CERT_FILE` trust requires the server-authentication EKU, and a cached output that no longer passes validation is removed so a new valid output replaces it. (g) Honouring `retry-after` and `x-should-retry` is deferred: it needs header plumbing through the transport and error types; retries stay bounded by P2-19 | RULES R-SOLID-D; SPEC §5.1, §6, §9; ARCHITECTURE (security folders: `src/Tenet.Core/Llm/`) |
+
+## Decided by the owner on 2026-12-10 (T2.9 security review): P2-12b
+
+The security review of T2.9 asked how a session found by the history import is stored, and what happens when an import
+stops partway through one.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| P2-12b | (owner, 2026-12-10) (a) Accepted known behaviour, no code change: when a history import fails partway through a session it newly registered, the next sync finds the session stored and reads the rest of it as `live`. (b) Sessions the history import registers are stored with status `ended`; `started_at` is the transcript's first timestamp (the first top-level `timestamp` of the lines read for the `cwd` check, parsed as the parser parses event times), and the import time only when the transcript has none. Note (owner, 2026-12-10, T2.9 review): `ended_at` stays the import time, and a first timestamp later than the import time is replaced by the import time. The owner approved T2.9 on 2026-12-10 with this change | SPEC §7.18 |
+
+## Decided by the owner on 2026-12-10 (T2.9, history import): P2-12a
+
+Writing T2.9 showed that P2-12 (a)'s first-line `cwd` check would skip every real transcript (S-11). The agent checked
+the 10 newest Claude Code transcripts of one repository on the developer's machine, counting lines only and quoting no
+content: none had a `cwd` on line 1; the first `cwd` was on line 3, 5, 7 or 8, behind bookkeeping lines. The repo's
+own fixtures start the same way.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| P2-12a | (1) Replaces P2-12 (a)'s "first-line `cwd` check": lines are read from the start up to the first one carrying a `cwd`, at most 64 lines and 1 MiB per transcript (R-SEC-16); that `cwd` gets the same prefix, case-insensitivity and inside-the-root test; when no line within the limit has one, the transcript is skipped with a log line; only transcript files are opened. (2) AI edits of sessions the history import newly registers (read from offset 0) are stored with `source = history`; sessions already stored keep `live` | SPEC §7.18 |
+
 ## Decided by the owner on 2026-12-10 (CI cost, branch `fix/ci-cost`): CI-cost
 
 | # | Decision | Recorded in |

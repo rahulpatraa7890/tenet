@@ -6,6 +6,10 @@
     <!-- Build-time analyzer only (R-ARCH-9, PLAN.md T1.18); nothing from it ships. -->
     <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+    <!-- DECISIONS P2-10: 10.11.1 is the newest release whose Microsoft.Extensions.* dependencies are on the 10.0 line
+         (10.0.13 and older, under the pinned 10.0.15); every 11.x release needs the 11.0 line. -->
+    <PackageVersion Include="Microsoft.Extensions.AI" Version="10.11.1" />
+    <PackageVersion Include="Microsoft.Extensions.AI.OpenAI" Version="10.11.1" />
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.15" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.15" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.5.1" />

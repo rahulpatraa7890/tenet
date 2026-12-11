@@ -1,3 +1,4 @@
+using System.Globalization;
 using Tenet.Core.Domain;
 using Tenet.Core.Processes;
 using Tenet.Core.Results;
@@ -30,17 +31,30 @@ public sealed class GitClient : IGitClient
     public GitClient(IProcessRunner runner, string repositoryRoot) => git = new HardenedGit(runner, repositoryRoot);
 
     /// <inheritdoc />
-    public async Task<Result<IReadOnlyList<Commit>>> LogAsync(string revision, int maxCount, CancellationToken cancellationToken)
+    public Task<Result<IReadOnlyList<Commit>>> LogAsync(string revision, int maxCount, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(revision);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxCount, 1);
+        return LogRangeAsync([$"--max-count={maxCount}", "--end-of-options", revision, "--"], cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<Result<IReadOnlyList<Commit>>> LogAsync(string revision, DateTimeOffset since, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(revision);
+        var utc = since.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+        return LogRangeAsync([$"--since={utc}", "--end-of-options", revision, "--"], cancellationToken);
+    }
+
+    // The commits of `range` with their patch ids: one metadata log, then one log -p and one patch-id call.
+    private async Task<Result<IReadOnlyList<Commit>>> LogRangeAsync(string[] range, CancellationToken cancellationToken)
+    {
         var safety = await git.SafetyAsync(cancellationToken).ConfigureAwait(false);
         if (!safety.IsSuccess)
         {
             return Result<IReadOnlyList<Commit>>.Failure(safety.Error);
         }
 
-        string[] range = [$"--max-count={maxCount}", "--end-of-options", revision, "--"];
         var metadata = await git.RunAsync(
             GitCommandLine.History(safety.Value, "log", ["-z", "--name-only", LogFormat, .. range], GitOutputLimits.LogMetadata),
             cancellationToken).ConfigureAwait(false);

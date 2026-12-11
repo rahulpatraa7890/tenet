@@ -37,7 +37,7 @@ internal sealed class SyncHandler
         this.claudeHome = claudeHome;
     }
 
-    public async Task<int> RunAsync(CancellationToken cancellationToken)
+    public async Task<int> RunAsync(bool history, CancellationToken cancellationToken)
     {
         if (TenetFolder.FindRepositoryRoot(workingDirectory()) is not { } repoRoot)
         {
@@ -55,7 +55,7 @@ internal sealed class SyncHandler
         }
 
         using var graph = opened.Value;
-        var synced = await graph.Sync(claudeHome).RunAsync(repoRoot, cancellationToken).ConfigureAwait(false);
+        var synced = await graph.Sync(claudeHome).RunAsync(repoRoot, history, cancellationToken).ConfigureAwait(false);
         if (!synced.IsSuccess)
         {
             return await FailAsync(synced.Error).ConfigureAwait(false);
@@ -64,6 +64,13 @@ internal sealed class SyncHandler
         await output.WriteLineAsync(string.Create(
             CultureInfo.InvariantCulture,
             $"tenet: synced: {synced.Value.SessionsRead} session(s) with new transcript lines, {synced.Value.CommitsRecorded} new commit(s) recorded.")).ConfigureAwait(false);
+        if (synced.Value.History is { } imported)
+        {
+            await output.WriteLineAsync(string.Create(
+                CultureInfo.InvariantCulture,
+                $"tenet: history: {imported.SessionsImported} transcript(s) imported, {imported.CommitsRecorded} commit(s) of the last {graph.Config.Learning.HistoryDays} day(s) recorded.")).ConfigureAwait(false);
+        }
+
         return VerbExitCode.Success;
     }
 

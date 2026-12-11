@@ -154,6 +154,25 @@ public sealed class GitClientTests : IAsyncLifetime
         Assert.Equal(["c2", "c1"], result.Value.Select(c => c.Message));
     }
 
+    // SPEC.md §7.18 (owner decision P2-12 (c)): git itself filters by committer time against the absolute instant. The
+    // commits are written with fast-import, which sets their committer times without touching the environment.
+    [Fact]
+    public async Task FR23_LogSince_ReturnsOnlyTheCommitsCommittedAfterTheInstant()
+    {
+        var recent = DateTimeOffset.UtcNow.AddDays(-2).ToUnixTimeSeconds();
+        var stream =
+            "commit refs/heads/history\nmark :1\ncommitter T <t@example.invalid> 1577880000 +0000\ndata 3\nold\nM 644 inline a.txt\ndata 2\na\n\n"
+            + $"commit refs/heads/history\nmark :2\ncommitter T <t@example.invalid> {recent} +0100\ndata 3\nnew\nfrom :1\nM 644 inline a.txt\ndata 2\nb\n\n";
+        await repository.GitOutputAsync(System.Text.Encoding.UTF8.GetBytes(stream), "fast-import", "--quiet");
+
+        var result = await client.LogAsync("history", DateTimeOffset.UtcNow.AddDays(-30), Token);
+
+        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
+        var commit = Assert.Single(result.Value);
+        Assert.Equal("new", commit.Message);
+        Assert.Matches("^[0-9a-f]{40}$", commit.PatchId);
+    }
+
     [Fact]
     public async Task Log_UnknownRevision_IsGitFailed()
     {

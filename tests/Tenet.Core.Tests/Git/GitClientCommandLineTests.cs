@@ -179,6 +179,27 @@ public sealed class GitClientCommandLineTests
         Assert.Equal(patchBytes, patchId.StandardInput);
     }
 
+    // SPEC.md §7.18 (owner decision P2-12 (c)): the history bound is an absolute UTC instant, never one of git's relative
+    // dates (which read the machine clock), and both the metadata and the patch log use it, with no count cap.
+    [Fact]
+    public async Task FR23_LogSince_PassesTheAbsoluteUtcInstant_ToBothLogs()
+    {
+        var runner = Scripted(string.Empty);
+        var since = new DateTimeOffset(2026, 11, 10, 14, 30, 5, TimeSpan.FromHours(5));
+
+        await Client(runner).LogAsync("HEAD", since, Token);
+
+        var logs = runner.Requests.Where(r => Subcommand(r) == "log").ToList();
+        Assert.Equal(2, logs.Count);
+        Assert.All(logs, request =>
+        {
+            var arguments = After(request, "log");
+            Assert.Contains("--since=2026-11-10T09:30:05Z", arguments);
+            Assert.DoesNotContain(arguments, a => a.StartsWith("--max-count", StringComparison.Ordinal));
+            Assert.True(arguments.IndexOf("--since=2026-11-10T09:30:05Z") < arguments.IndexOf("--end-of-options"));
+        });
+    }
+
     // A revision is data: after --end-of-options git never reads it as an option such as --output=<file>.
     [Fact]
     public async Task Revisions_ComeAfterEndOfOptions()
