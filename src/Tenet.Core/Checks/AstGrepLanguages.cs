@@ -1,10 +1,11 @@
-namespace Tenet.Agent.Corrections;
+namespace Tenet.Core.Checks;
 
 /// <summary>
-/// The ast-grep built-in language of a file, from its extension: the default extensions of the pinned ast-grep
-/// (0.51.3, <c>crates/language/src/registry.rs</c>), compared exactly (SPEC.md §7.2 "Stored values"; DECISIONS P2-29).
+/// The built-in languages of the pinned ast-grep (0.51.3, <c>crates/language/src/registry.rs</c>): their canonical names,
+/// the only ones a rule file may use (SPEC.md §5.3; DECISIONS P3-1), and the language of a file from its extension, by the
+/// default extensions compared exactly (SPEC.md §7.2 "Stored values"; DECISIONS P2-29).
 /// </summary>
-internal static class AstGrepLanguages
+public static class AstGrepLanguages
 {
     private static readonly (string Name, string[] Extensions)[] Table =
     [
