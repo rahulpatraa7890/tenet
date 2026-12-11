@@ -12,7 +12,7 @@ namespace Tenet.Cli.Tests.Learn;
 /// </summary>
 internal sealed class ScriptedLearnLlm : ILearnLlm
 {
-    private readonly Queue<Func<ChatResponse>> steps = new();
+    private readonly Queue<Func<Task<ChatResponse>>> steps = new();
 
     public int Requests { get; private set; }
 
@@ -22,9 +22,17 @@ internal sealed class ScriptedLearnLlm : ILearnLlm
 
     public ScriptedLearnLlm Reply(string text, long inputTokens = 0, long outputTokens = 0)
     {
-        steps.Enqueue(() => new ChatResponse(new ChatMessage(ChatRole.Assistant, text))
+        steps.Enqueue(() => Task.FromResult(Response(text, inputTokens, outputTokens)));
+        return this;
+    }
+
+    /// <summary>Runs <paramref name="before"/> (for example a change to the database) while the request is open, then replies.</summary>
+    public ScriptedLearnLlm ReplyAfter(Func<Task> before, string text)
+    {
+        steps.Enqueue(async () =>
         {
-            Usage = new UsageDetails { InputTokenCount = inputTokens, OutputTokenCount = outputTokens },
+            await before();
+            return Response(text, 0, 0);
         });
         return this;
     }
@@ -48,6 +56,12 @@ internal sealed class ScriptedLearnLlm : ILearnLlm
             new LlmClients(new LlmTierClient(config.SmallModel, client), new LlmTierClient(config.StrongModel, client), SendsEffort: false)));
     }
 
+    private static ChatResponse Response(string text, long inputTokens, long outputTokens) =>
+        new(new ChatMessage(ChatRole.Assistant, text))
+        {
+            Usage = new UsageDetails { InputTokenCount = inputTokens, OutputTokenCount = outputTokens },
+        };
+
     private sealed class Client(ScriptedLearnLlm script, LlmCallBudget budget) : IChatClient
     {
         public Task<ChatResponse> GetResponseAsync(
@@ -60,7 +74,7 @@ internal sealed class ScriptedLearnLlm : ILearnLlm
 
             script.Requests++;
             Assert.True(script.steps.Count > 0, "The scripted LLM was asked more often than the test expected.");
-            return Task.FromResult(script.steps.Dequeue()());
+            return script.steps.Dequeue()();
         }
 
         public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(

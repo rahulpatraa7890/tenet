@@ -8,7 +8,9 @@ namespace Tenet.Core.Tests.Processes;
 // non-inheritable, nothing is started. Tests start git (`git init`), whose effect in the folder shows that it ran;
 // the real executable path is covered through tenet itself (Tenet.Cli.Tests, DetachedLearnProcessTests).
 [Trait("Category", "Integration")]
-[Collection(ProcessIntegrationCollection.Name)]
+// Side effect: every test here except the planted failure clears the inherit flag of the test host's own standard handles
+// for the rest of the run, so they sit in their own non-parallel collection (HandleInheritanceCollection).
+[Collection(HandleInheritanceCollection.Name)]
 public sealed class DetachedStartTests : IDisposable
 {
     private static readonly TimeSpan Generous = TimeSpan.FromSeconds(30);
@@ -68,6 +70,65 @@ public sealed class DetachedStartTests : IDisposable
     public void ClearingInheritance_OfThisProcess_Succeeds()
     {
         Assert.True(StandardHandleInheritance.Clear().IsSuccess);
+    }
+
+    // DECISIONS P2-32 (h): git's per-hook variables point git at the committing index and folders; the detached learn
+    // runs its own git calls later and must not inherit them.
+    [Fact]
+    public void TheDetachedChild_DoesNotInheritGitsHookVariables()
+    {
+        var saved = SystemProcessRunner.GitHookVariables.ToDictionary(name => name, name => Environment.GetEnvironmentVariable(name));
+        try
+        {
+            foreach (var name in SystemProcessRunner.GitHookVariables)
+            {
+                Environment.SetEnvironmentVariable(name, "planted");
+            }
+
+            Environment.SetEnvironmentVariable("TENET_TEST_KEPT", "kept");
+            var startInfo = SystemProcessRunner.CreateDetachedStartInfo("tenet", ["learn"], folder);
+
+            Assert.All(SystemProcessRunner.GitHookVariables, name => Assert.False(startInfo.Environment.ContainsKey(name), name));
+            Assert.Equal("kept", startInfo.Environment["TENET_TEST_KEPT"]);
+            Assert.Equal(["learn"], startInfo.ArgumentList);
+            Assert.Equal(folder, startInfo.WorkingDirectory);
+        }
+        finally
+        {
+            foreach (var (name, value) in saved)
+            {
+                Environment.SetEnvironmentVariable(name, value);
+            }
+
+            Environment.SetEnvironmentVariable("TENET_TEST_KEPT", null);
+        }
+    }
+
+    [Fact]
+    public void TheGitHookVariables_AreTheListOfP2_32()
+    {
+        Assert.Equal(
+            ["GIT_INDEX_FILE", "GIT_DIR", "GIT_WORK_TREE", "GIT_PREFIX", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_QUARANTINE_PATH"],
+            SystemProcessRunner.GitHookVariables);
+    }
+
+    // DECISIONS P2-32 (h): only a process that is tenet itself starts learn; under `dotnet` the name `learn` could resolve
+    // to a repository's own tools or global.json, so the start is refused and nothing runs.
+    [Fact]
+    public void StartTenet_FromAProcessThatIsNotTenet_IsRefused_AndStartsNothing()
+    {
+        var runner = new SystemProcessRunner(() => throw new InvalidOperationException("must not get this far"));
+
+        var started = runner.StartTenet(Path.Combine(folder, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"), ["learn"], folder);
+
+        Assert.Equal(ErrorCode.ProcessStartFailed, started.Error.Code);
+        Assert.Contains("not tenet", started.Error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void StartTenet_WithoutAProcessPath_IsRefused()
+    {
+        Assert.Equal(ErrorCode.ProcessStartFailed, new SystemProcessRunner().StartTenet(null, ["learn"], folder).Error.Code);
     }
 
     private static async Task WaitForAsync(Func<bool> condition)

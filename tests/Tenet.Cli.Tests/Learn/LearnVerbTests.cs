@@ -154,13 +154,60 @@ public sealed class LearnVerbTests : IDisposable
         Assert.Contains("no Tenet repository here", stderr, StringComparison.Ordinal);
     }
 
+    // DECISIONS P2-32 (h): no user config means learning is off, as with provider none: exit 0, nothing opened.
     [Fact]
-    public void Learn_WithoutAUserConfig_IsExitTwo()
+    public void Learn_WithoutAUserConfig_ReportsLearningIsOff_AndExitsZero()
     {
+        var (exitCode, stdout, stderr) = Learn();
+
+        Assert.Equal((0, LearnMessages.LearningOff + "\n", ""), (exitCode, stdout, stderr));
+        Assert.False(llm.Created);
+        Assert.False(File.Exists(repository.DatabasePath));
+    }
+
+    // A user config that exists but is invalid stays a config error (exit 2). A detached run has no output, so the failure
+    // is also logged (DECISIONS P2-32 (h)).
+    [Fact]
+    public void Learn_WithAnInvalidUserConfig_IsExitTwo_AndTheFailureIsLogged()
+    {
+        UserConfig("version: 1\nunknown_key: 1\n");
+
         var (exitCode, stdout, stderr) = Learn();
 
         Assert.Equal((2, ""), (exitCode, stdout));
         Assert.StartsWith("tenet: learn failed: ", stderr, StringComparison.Ordinal);
+        Assert.Contains("tenet learn failed: " + stderr["tenet: learn failed: ".Length..].TrimEnd(), ReadLogs(), StringComparison.Ordinal);
+    }
+
+    // DECISIONS P2-32 (h): a repository the graph cannot open (here an invalid repo config) is logged too.
+    [Fact]
+    public void Learn_WithAnInvalidRepoConfig_IsExitTwo_AndTheFailureIsLogged()
+    {
+        UserConfig(OllamaConfig);
+        File.WriteAllText(Path.Combine(repository.Root, ".tenet", "config.yml"), "version: 1\nunknown_repo_key: 1\n");
+
+        var (exitCode, _, stderr) = Learn();
+
+        Assert.Equal(2, exitCode);
+        Assert.StartsWith("tenet: learn failed: ", stderr, StringComparison.Ordinal);
+        Assert.Contains("tenet learn failed: " + stderr["tenet: learn failed: ".Length..].TrimEnd(), ReadLogs(), StringComparison.Ordinal);
+    }
+
+    // DECISIONS P2-32 (f): a run whose lease another learn took over (as stale) stops at its next renewal, exit 1, and
+    // still ends with the cost line.
+    [Fact]
+    public async Task Learn_WhenItsLeaseIsTakenOver_ExitsOne_AndPrintsTheCostLine()
+    {
+        UserConfig(OllamaConfig);
+        await CaptureFixtureSessionAsync();
+        llm.ReplyAfter(() => ExecuteAsync("UPDATE leases SET holder = 'ffffffffffffffffffffffffffffffff';"), C1Yes);
+
+        var (exitCode, stdout, stderr) = Learn();
+
+        Assert.Equal(1, exitCode);
+        Assert.StartsWith("tenet: learn failed: Another tenet learn took over", stderr, StringComparison.Ordinal);
+        Assert.Equal("tenet: LLM usage: 1 call(s) made, 0 answered from the cache; tokens: 0 input, 0 cache read, 0 cache write, 0 output.\n", stdout);
+        Assert.Equal(1, llm.Requests);
     }
 
     // A provider whose key is missing is a config error (SPEC.md §5.1): exit 2.
@@ -174,6 +221,7 @@ public sealed class LearnVerbTests : IDisposable
 
         Assert.Equal(2, exitCode);
         Assert.Equal("tenet: learn failed: No API key.\n", stderr);
+        Assert.Contains("No API key.", ReadLogs(), StringComparison.Ordinal);
     }
 
     // DECISIONS P2-32 (d): --detach checks .tenet/, starts `tenet learn` in the repository root and exits 0.

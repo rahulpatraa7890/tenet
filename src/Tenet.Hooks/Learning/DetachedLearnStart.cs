@@ -43,23 +43,43 @@ public sealed partial class DetachedLearnStart
             var result = await work(request, cancellationToken).ConfigureAwait(false);
             if (result.IsSuccess && auto)
             {
-                Start();
+                Start(cancellationToken);
             }
 
             return result;
         };
     }
 
-    private void Start()
+    // DECISIONS P2-32 (h): a hook whose time is up starts nothing; a start that fails or throws is logged, and the hook
+    // keeps its own result. The exceptions are those Process.Start documents, not a catch-all (R-CODE-6).
+    private void Start(CancellationToken cancellationToken)
     {
-        var started = starter.StartDetached(LearnArguments, repoRoot);
-        if (!started.IsSuccess)
+        if (cancellationToken.IsCancellationRequested)
         {
-            StartFailed(logger, started.Error.Message);
+            StartSkipped(logger);
+            return;
+        }
+
+        try
+        {
+            var started = starter.StartDetached(LearnArguments, repoRoot);
+            if (!started.IsSuccess)
+            {
+                StartFailed(logger, started.Error.Message);
+            }
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or PlatformNotSupportedException
+            or System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException)
+        {
+            StartFailed(logger, exception.Message);
         }
     }
 
     [LoggerMessage(EventId = 90, Level = LogLevel.Warning,
         Message = "The hook could not start tenet learn in the background ({Reason}); the hook went on. Run tenet learn yourself.")]
     private static partial void StartFailed(ILogger logger, string reason);
+
+    [LoggerMessage(EventId = 91, Level = LogLevel.Warning,
+        Message = "The hook ran out of time before it could start tenet learn in the background; run tenet learn yourself.")]
+    private static partial void StartSkipped(ILogger logger);
 }

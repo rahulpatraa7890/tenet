@@ -187,6 +187,9 @@ internal sealed class RepositoryGraph : IDisposable
     public DetachedLearnStart LearnStart(IDetachedTenetStarter starter) =>
         new(starter, parts.RepoRoot, Config.Learning.Auto, loggers.CreateLogger<DetachedLearnStart>());
 
+    /// <summary>A logger writing to this repository's redacted log (SPEC.md §5.9).</summary>
+    public ILogger<T> CreateLogger<T>() => loggers.CreateLogger<T>();
+
     public void Dispose() => loggers.Dispose();
 
     // What learn and the learn start are built from.

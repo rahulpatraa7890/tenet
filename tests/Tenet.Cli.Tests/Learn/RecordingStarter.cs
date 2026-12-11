@@ -10,9 +10,11 @@ internal sealed class RecordingStarter : IDetachedTenetStarter
 
     public Result Outcome { get; set; } = Result.Success();
 
+    public Exception? Throws { get; set; }
+
     public Result StartDetached(IReadOnlyList<string> arguments, string workingDirectory)
     {
         Calls.Add((arguments, workingDirectory));
-        return Outcome;
+        return Throws is { } exception ? throw exception : Outcome;
     }
 }

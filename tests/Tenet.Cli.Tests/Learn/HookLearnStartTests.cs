@@ -94,6 +94,21 @@ public sealed class HookLearnStartTests : IDisposable
         Assert.Contains("planted start failure", ReadLogs(), StringComparison.Ordinal);
     }
 
+    // DECISIONS P2-32 (h): a starter that throws is logged, and the hook keeps its own success.
+    [Theory]
+    [InlineData("claude-code", "stop")]
+    [InlineData("git", "post-commit")]
+    public void WhenTheStarterThrows_TheHookStillSucceeds_AndItIsLogged(string tool, string hookEvent)
+    {
+        starter.Throws = new InvalidOperationException("planted start exception");
+
+        var result = repository.Hook(tool, hookEvent, repository.Payload("Stop"), learnStarter: starter);
+
+        Assert.Equal((0, "", ""), result);
+        Assert.Single(starter.Calls);
+        Assert.Contains("planted start exception", ReadLogs(), StringComparison.Ordinal);
+    }
+
     private string ReadLogs()
     {
         var logs = Path.Combine(repository.Root, ".tenet", "logs");
