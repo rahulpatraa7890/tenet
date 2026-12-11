@@ -6,6 +6,15 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-11 (T2.4, silent correction detector): P2-29
+
+Before T2.4, SPEC §7.2 did not say which language, model and time a silent correction stores, which AI edits a
+processed commit marks as matched, or where the detector is called from (S-11).
+
+| # | Decision | Recorded in |
+|---|---|---|
+| P2-29 | (owner, 2026-12-11) (a) A silent correction's `language` is the ast-grep built-in language (pinned 0.51.3) whose default extensions include the file's extension, from ast-grep's own registry table; a file with no such language gives no correction. (b) `model` is the model of the last AI edit in the region's chain; `ts` is the commit's timestamp. (c) Every AI edit of a committed file, made before the commit and not yet matched, is marked matched to that commit whatever the result. (d) T2.4 builds the detector only and proves it on fixture git repositories (FR-4); `tenet learn` (T2.8) is its first caller. (e) A `git show` of a committed file that fails with GitFailed (the commit deleted the file, or git could not read it) means the file has no committed text: its regions are gone, with a log line; a timeout, a start failure or a busy database stop the run and leave the commit unscanned. (f) After T2.4 found edge lines recorded as deletions: the region span is widened by the region's unmatched leading and trailing lines (k region lines before the first matched line move the span start k lines earlier; likewise at the end), clamped to the file; the at-least-half rule is unchanged. (g) After T2.4 review (unbounded memory and time on huge rewrites): a region over 10,000 lines, over 10,000,000 equal line pairs in the region search, or with a diff edit distance over 2,000 lines gives no correction, with a log line; its edits are still matched, so the commit is never retried for it | SPEC §7.2 |
+
 ## Decided by the owner on 2026-12-11 (T2.3, noise filters): P2-28
 
 Writing T2.3 found three details of SPEC §7.2's noise filters unstated (S-11).

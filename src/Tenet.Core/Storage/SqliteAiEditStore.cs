@@ -4,8 +4,8 @@ using Tenet.Core.Results;
 
 namespace Tenet.Core.Storage;
 
-/// <summary>The <c>ai_edits</c> table behind <see cref="IAiEditStore"/> (R-PAT-4).</summary>
-public sealed class SqliteAiEditStore : IAiEditStore
+/// <summary>The <c>ai_edits</c> table behind <see cref="IAiEditStore"/> and <see cref="IAiEditMatchStore"/> (R-PAT-4).</summary>
+public sealed class SqliteAiEditStore : IAiEditStore, IAiEditMatchStore
 {
     // The unique key (session_id, line_offset, seq) makes a re-read line a no-op (SPEC.md §7.1 step 4). Also used by
     // SqliteCaptureBatchStore, so the ai_edits table is written by one statement.
@@ -22,6 +22,23 @@ public sealed class SqliteAiEditStore : IAiEditStore
         SELECT id, session_id, line_offset, seq, model, file, before_hash, after_text, ts, source
         FROM ai_edits WHERE session_id = $session_id ORDER BY id;
         """;
+
+    // DECISIONS P2-2a: ai_edits keeps only before_hash, so the replaced text comes from the edit event's payload, joined
+    // on the shared key. A missing replace_all (events stored before it was captured) reads as false (P2-2c). Times are
+    // stored as fixed-width UTC "O" text, so they compare in order as text.
+    private const string SelectUnmatched =
+        """
+        SELECT a.id, a.session_id, a.line_offset, a.seq, a.model, a.file, a.before_hash, a.after_text, a.ts, a.source,
+               json_extract(e.payload_json, '$.replaced'),
+               COALESCE(json_extract(e.payload_json, '$.replace_all'), 0)
+        FROM ai_edits a
+        JOIN events e ON e.session_id = a.session_id AND e.line_offset = a.line_offset AND e.seq = a.seq
+        WHERE a.file = $file AND a.ts < $before AND a.matched_commit_sha IS NULL
+          AND e.kind = 'edit' AND json_valid(e.payload_json)
+        ORDER BY a.session_id, a.line_offset, a.seq;
+        """;
+
+    private const string SelectWrittenBefore = "SELECT id, ts, after_text FROM ai_edits WHERE ts < $before ORDER BY id;";
 
     private readonly ISqliteConnectionFactory connections;
 
@@ -66,6 +83,29 @@ public sealed class SqliteAiEditStore : IAiEditStore
         return SqliteStatements.ReadAsync(
             connections, SelectBySession, [("$session_id", sessionId)], Map, cancellationToken);
     }
+
+    /// <inheritdoc />
+    public Task<Result<IReadOnlyList<UnmatchedAiEdit>>> ListUnmatchedAsync(
+        string file, DateTimeOffset before, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+
+        return SqliteStatements.ReadAsync(
+            connections,
+            SelectUnmatched,
+            [("$file", file), ("$before", StoredTime.ToText(before))],
+            reader => new UnmatchedAiEdit(Map(reader), reader.GetStringOrNull(10), reader.GetInt64(11) != 0),
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<Result<IReadOnlyList<AiWrittenText>>> ListWrittenBeforeAsync(DateTimeOffset before, CancellationToken cancellationToken) =>
+        SqliteStatements.ReadAsync(
+            connections,
+            SelectWrittenBefore,
+            [("$before", StoredTime.ToText(before))],
+            reader => new AiWrittenText(reader.GetInt64(0), StoredTime.FromText(reader.GetString(1)), reader.GetString(2)),
+            cancellationToken);
 
     private static AiEdit Map(SqliteDataReader reader) => new(
         reader.GetInt64(0),
