@@ -4,4 +4,9 @@
     <ProjectReference Include="../../src/Tenet.Core/Tenet.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The rule file parser and writer are tested directly, on text, before the store reads any file. -->
+    <InternalsVisibleTo Include="Tenet.Checks.Tests" />
+  </ItemGroup>
+
 </Project>

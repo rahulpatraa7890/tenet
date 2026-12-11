@@ -1,3 +1,4 @@
+using Tenet.Core.Repository;
 using Tenet.Core.Results;
 
 namespace Tenet.Cli.Init;
@@ -6,9 +7,10 @@ namespace Tenet.Cli.Init;
 /// Reads and writes the files <c>tenet init</c> adds to, inside a base folder it trusts (R-SEC-6). A file, or a folder
 /// between the base folder and the file, that is a symbolic link, junction or other reparse point is refused, because
 /// a repository could otherwise point Tenet's writes at another tool's data or the home folder. Text is UTF-8 and kept
-/// exactly: a file that is not valid UTF-8 is refused rather than changed.
+/// exactly: a file that is not valid UTF-8 is refused rather than changed. It is the one <see cref="IGuardedFiles"/>, also
+/// injected where another project reads or writes repository files, such as the rule file store (DECISIONS P3-1 l).
 /// </summary>
-internal sealed class GuardedFiles
+internal sealed class GuardedFiles : IGuardedFiles
 {
     /// <summary>The largest file init adds to; hook configs, ignore files and AGENTS.md are far smaller.</summary>
     public const int MaxFileBytes = 4 * 1024 * 1024;

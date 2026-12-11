@@ -1,6 +1,7 @@
 using System.CommandLine;
 using Microsoft.Extensions.Logging;
 using Tenet.Agent.Corrections.NoiseFilters;
+using Tenet.Checks.RuleFiles;
 using Tenet.Cli.Doctor;
 using Tenet.Cli.Init;
 using Tenet.Cli.Logging;
@@ -172,6 +173,7 @@ internal static class CompositionRoot
                 new CommittedFileGuard(new GitIndex(GitRunner(), repositoryRoot), new Win32ShortNames(), repositoryRoot),
                 database,
                 TenetMigrations.CreateReader().Read().Count),
+            new RuleFilesDiagnostic(new YamlRuleFileStore(repositoryRoot, files)),
         ];
     }
 
