@@ -6,6 +6,9 @@ namespace Tenet.Core.Tests.Storage;
 // IClusterStore (SPEC.md §6, §7.4; ARCHITECTURE.md §5 clusters) against a real temp-file database.
 public sealed class SqliteClusterStoreTests : IAsyncLifetime
 {
+    // learning.cluster_threshold's default (SPEC.md §5.2); the tests that use it reach at most two sessions.
+    private const int Threshold = 3;
+
     private static readonly DateTimeOffset Created = new(2026, 12, 10, 11, 0, 0, TimeSpan.Zero);
 
     private CorrectionStoreFixture fixture = null!;
@@ -40,7 +43,7 @@ public sealed class SqliteClusterStoreTests : IAsyncLifetime
 
     // SPEC.md §7.4: a silent correction gets its rule statement from C2 when it is clustered.
     [Fact]
-    public async Task Add_GivesASilentCorrectionTheClustersStatement()
+    public async Task FR06_Add_GivesASilentCorrectionTheClustersStatement()
     {
         var correction = await fixture.StoreAsync(fixture.Silent(TestKeys.Session1, TestKeys.Sha, 0));
 
@@ -51,7 +54,7 @@ public sealed class SqliteClusterStoreTests : IAsyncLifetime
 
     // SPEC.md §7.4: a chat correction keeps the statement C1 gave it.
     [Fact]
-    public async Task Add_KeepsAChatCorrectionsOwnStatement()
+    public async Task FR06_Add_KeepsAChatCorrectionsOwnStatement()
     {
         var correction = await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0, ruleStatement: "From C1."));
 
@@ -90,9 +93,9 @@ public sealed class SqliteClusterStoreTests : IAsyncLifetime
         var cluster = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)));
         var other = await fixture.StoreAsync(fixture.Chat(TestKeys.Session2, 0));
 
-        var added = await Store.AddCorrectionAsync(cluster, other, Database.Redact("r"), Token);
+        var added = await Store.AddCorrectionAsync(cluster, other, Database.Redact("r"), Threshold, Token);
 
-        Assert.True(added.Value);
+        Assert.Equal(ClusterJoin.Joined, added.Value);
         Assert.Equal(2, await SizeOf(cluster));
         Assert.Equal(cluster, await ClusterOf(other));
     }
@@ -105,8 +108,8 @@ public sealed class SqliteClusterStoreTests : IAsyncLifetime
 
         foreach (var offset in new long[] { 100, 200 })
         {
-            Assert.True((await Store.AddCorrectionAsync(
-                cluster, await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, offset)), Database.Redact("r"), Token)).Value);
+            Assert.Equal(ClusterJoin.Joined, (await Store.AddCorrectionAsync(
+                cluster, await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, offset)), Database.Redact("r"), Threshold, Token)).Value);
         }
 
         Assert.Equal(1, await SizeOf(cluster));
@@ -120,25 +123,25 @@ public sealed class SqliteClusterStoreTests : IAsyncLifetime
     {
         var cluster = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)));
 
-        await Store.AddCorrectionAsync(cluster, await fixture.StoreAsync(fixture.Silent(TestKeys.Session1, TestKeys.Sha, 0)), Database.Redact("r"), Token);
-        await Store.AddCorrectionAsync(cluster, await fixture.StoreAsync(fixture.Silent(TestKeys.Session1, TestKeys.OtherSha, 0)), Database.Redact("r"), Token);
+        await Store.AddCorrectionAsync(cluster, await fixture.StoreAsync(fixture.Silent(TestKeys.Session1, TestKeys.Sha, 0)), Database.Redact("r"), Threshold, Token);
+        await Store.AddCorrectionAsync(cluster, await fixture.StoreAsync(fixture.Silent(TestKeys.Session1, TestKeys.OtherSha, 0)), Database.Redact("r"), Threshold, Token);
 
         Assert.Equal(1, await SizeOf(cluster));
 
-        await Store.AddCorrectionAsync(cluster, await fixture.StoreAsync(fixture.Silent(TestKeys.Session2, TestKeys.OtherSha, 1)), Database.Redact("r"), Token);
+        await Store.AddCorrectionAsync(cluster, await fixture.StoreAsync(fixture.Silent(TestKeys.Session2, TestKeys.OtherSha, 1)), Database.Redact("r"), Threshold, Token);
 
         Assert.Equal(2, await SizeOf(cluster));
     }
 
     [Fact]
-    public async Task AddCorrection_GivesASilentCorrectionTheStatementAndKeepsAChatOne()
+    public async Task FR06_AddCorrection_GivesASilentCorrectionTheStatementAndKeepsAChatOne()
     {
         var cluster = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)));
         var silent = await fixture.StoreAsync(fixture.Silent(TestKeys.Session2, TestKeys.Sha, 0));
         var chat = await fixture.StoreAsync(fixture.Chat(TestKeys.Session2, 0, ruleStatement: "From C1."));
 
-        await Store.AddCorrectionAsync(cluster, silent, Database.Redact("From C2."), Token);
-        await Store.AddCorrectionAsync(cluster, chat, Database.Redact("From C2."), Token);
+        await Store.AddCorrectionAsync(cluster, silent, Database.Redact("From C2."), Threshold, Token);
+        await Store.AddCorrectionAsync(cluster, chat, Database.Redact("From C2."), Threshold, Token);
 
         Assert.Equal(("From C2.", "From C1."), (await StatementOf(silent), await StatementOf(chat)));
     }
@@ -150,38 +153,38 @@ public sealed class SqliteClusterStoreTests : IAsyncLifetime
         var cluster = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)));
         await Database.ExecuteAsync($"UPDATE clusters SET status = 'proposed' WHERE id = {cluster};");
 
-        var added = await Store.AddCorrectionAsync(cluster, await fixture.StoreAsync(fixture.Chat(TestKeys.Session2, 0)), Database.Redact("r"), Token);
+        var added = await Store.AddCorrectionAsync(cluster, await fixture.StoreAsync(fixture.Chat(TestKeys.Session2, 0)), Database.Redact("r"), Threshold, Token);
 
-        Assert.True(added.Value);
+        Assert.Equal(ClusterJoin.Joined, added.Value);
         Assert.Equal(2, await SizeOf(cluster));
         Assert.Equal(ClusterStatus.Proposed, (await Store.GetAsync(cluster, Token)).Value!.Status);
     }
 
     [Fact]
-    public async Task AddCorrection_ToAClosedCluster_ChangesNothing()
+    public async Task FR06_AddCorrection_ToAClosedCluster_ChangesNothing()
     {
         var cluster = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)));
         await Database.ExecuteAsync($"UPDATE clusters SET status = 'closed', close_reason = 'no rule' WHERE id = {cluster};");
         var other = await fixture.StoreAsync(fixture.Chat(TestKeys.Session2, 0));
 
-        var added = await Store.AddCorrectionAsync(cluster, other, Database.Redact("r"), Token);
+        var added = await Store.AddCorrectionAsync(cluster, other, Database.Redact("r"), Threshold, Token);
 
         Assert.True(added.IsSuccess);
-        Assert.False(added.Value);
+        Assert.Equal(ClusterJoin.NotJoined, added.Value);
         Assert.Null(await ClusterOf(other));
         Assert.Equal(1, await SizeOf(cluster));
     }
 
     // SPEC.md §7.4: C2 is shown only clusters of the correction's language.
     [Fact]
-    public async Task AddCorrection_OfAnotherLanguage_ChangesNothing()
+    public async Task FR06_AddCorrection_OfAnotherLanguage_ChangesNothing()
     {
         var cluster = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)));
         var python = await fixture.StoreAsync(fixture.Chat(TestKeys.Session2, 0, language: "python"));
 
-        var added = await Store.AddCorrectionAsync(cluster, python, Database.Redact("r"), Token);
+        var added = await Store.AddCorrectionAsync(cluster, python, Database.Redact("r"), Threshold, Token);
 
-        Assert.False(added.Value);
+        Assert.Equal(ClusterJoin.NotJoined, added.Value);
         Assert.Null(await ClusterOf(python));
     }
 
@@ -192,9 +195,9 @@ public sealed class SqliteClusterStoreTests : IAsyncLifetime
         var moved = await fixture.StoreAsync(fixture.Chat(TestKeys.Session2, 0));
         var second = await ClusterWith(moved);
 
-        var added = await Store.AddCorrectionAsync(first, moved, Database.Redact("r"), Token);
+        var added = await Store.AddCorrectionAsync(first, moved, Database.Redact("r"), Threshold, Token);
 
-        Assert.False(added.Value);
+        Assert.Equal(ClusterJoin.NotJoined, added.Value);
         Assert.Equal(second, await ClusterOf(moved));
         Assert.Equal((1, 1), (await SizeOf(first), await SizeOf(second)));
     }
@@ -205,9 +208,51 @@ public sealed class SqliteClusterStoreTests : IAsyncLifetime
         var cluster = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)));
         var other = await fixture.StoreAsync(fixture.Chat(TestKeys.Session2, 0));
 
-        Assert.False((await Store.AddCorrectionAsync(cluster + 1, other, Database.Redact("r"), Token)).Value);
-        Assert.False((await Store.AddCorrectionAsync(cluster, other + 1, Database.Redact("r"), Token)).Value);
+        Assert.Equal(ClusterJoin.NotJoined, (await Store.AddCorrectionAsync(cluster + 1, other, Database.Redact("r"), Threshold, Token)).Value);
+        Assert.Equal(ClusterJoin.NotJoined, (await Store.AddCorrectionAsync(cluster, other + 1, Database.Redact("r"), Threshold, Token)).Value);
         Assert.Null(await ClusterOf(other));
+    }
+
+    // SPEC.md §7.4, R-PAT-8: when the independent size reaches the threshold, the cluster becomes proposed in the same
+    // transaction that adds the correction, so a stopped run never leaves a cluster open at the threshold.
+    [Fact]
+    public async Task FR06_AddCorrection_ThatReachesTheThreshold_ProposesTheCluster()
+    {
+        var cluster = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)));
+
+        var added = await Store.AddCorrectionAsync(
+            cluster, await fixture.StoreAsync(fixture.Chat(TestKeys.Session2, 0)), Database.Redact("r"), proposalThreshold: 2, Token);
+
+        Assert.Equal(ClusterJoin.JoinedAndProposed, added.Value);
+        var stored = (await Store.GetAsync(cluster, Token)).Value!;
+        Assert.Equal((ClusterStatus.Proposed, 2), (stored.Status, stored.IndependentSize));
+    }
+
+    [Fact]
+    public async Task FR06_AddCorrection_BelowTheThreshold_LeavesTheClusterOpen()
+    {
+        var cluster = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)));
+
+        var added = await Store.AddCorrectionAsync(
+            cluster, await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 100)), Database.Redact("r"), proposalThreshold: 2, Token);
+
+        Assert.Equal(ClusterJoin.Joined, added.Value);
+        Assert.Equal(ClusterStatus.Open, (await Store.GetAsync(cluster, Token)).Value!.Status);
+    }
+
+    // DECISIONS P2-20: a correction that joins a proposed cluster raises its size but does not start a second proposal.
+    [Fact]
+    public async Task FR06_AddCorrection_ToAProposedClusterAtTheThreshold_DoesNotProposeAgain()
+    {
+        var cluster = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)));
+        await Store.AddCorrectionAsync(
+            cluster, await fixture.StoreAsync(fixture.Chat(TestKeys.Session2, 0)), Database.Redact("r"), proposalThreshold: 2, Token);
+
+        var added = await Store.AddCorrectionAsync(
+            cluster, await fixture.StoreAsync(fixture.Chat(TestKeys.Session2, 100)), Database.Redact("r"), proposalThreshold: 2, Token);
+
+        Assert.Equal(ClusterJoin.Joined, added.Value);
+        Assert.Equal(ClusterStatus.Proposed, (await Store.GetAsync(cluster, Token)).Value!.Status);
     }
 
     [Fact]
@@ -235,7 +280,7 @@ public sealed class SqliteClusterStoreTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ListForClustering_ReturnsAtMostFifty()
+    public async Task FR06_ListForClustering_ReturnsAtMostFifty()
     {
         for (var i = 0; i < IClusterStore.ClusteringLimit + 2; i++)
         {

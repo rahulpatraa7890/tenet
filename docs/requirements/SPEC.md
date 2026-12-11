@@ -473,6 +473,14 @@ Details (owner decision 2026-12-11, DECISIONS P2-30):
 
 Each new correction gets a one-line rule statement (from C1 for chat, from call C2 for silent). The small model is shown that statement and the statements of open and proposed clusters for the same language, newest first by `clusters.created_at`, at most 50, and answers with a cluster id or "new" (C2). The `ClusterId` must be one of the ids shown, or the output is invalid (R-LLM-2). A correction that joins a proposed cluster raises its size but does not start a second proposal (owner decision 2026-12-10, DECISIONS P2-20).
 
+Details (owner decision 2026-12-11, DECISIONS P2-31):
+
+- **Input.** The correction is sent as two delimited sections, `before` and `after` (`after` is left out when the correction has none), each cut to its first `learning.max_correction_lines` lines and 4,000 characters, for silent and chat corrections alike; a chat correction also sends its stored C1 statement in its own section. No file path and no language is sent.
+- **Validation.** `RuleStatement` must not be empty after trimming, must hold no line break and must be at most 200 characters, all checked on the statement as it is stored (trimmed, then redacted), so redaction never makes a stored statement longer; `ClusterId` is null or one of the ids shown.
+- **Statements.** A correction that joins a cluster keeps its own statement when it has one (C1's, for chat) and otherwise takes C2's. A new cluster takes the correction's own statement: C1's for a chat correction, C2's for a silent one.
+- **Order and failures.** Unclustered corrections are taken oldest first. The call budget used up stops clustering cleanly (`learn` exit 0, R-LLM-6). A timeout, a failed request or a busy database stops it (exit 1; corrections already clustered stay so). An output refused as invalid three times (R-LLM-2) is logged without its text; the correction stays unclustered for the next run, clustering goes on with the next correction, and the run is reported as failed at the end (exit 1).
+- **Lifecycle** (R-PAT-8). A cluster moves only open → proposed → closed. An open cluster becomes `proposed` in the same transaction that brings its independent size to `learning.cluster_threshold`. Clustering never moves a cluster past `proposed`; closing belongs to rule generation (§7.5).
+
 **Independence.** A cluster's size is the number of **independent** corrections in it: corrections count as independent only when they come from different sessions. Three edits in one sitting count as one. The session of a chat correction is the session of its message; the session of a silent correction is the session whose AI edits it corrects. So all silent corrections whose AI edits came from session S count once, together with session S's chat corrections, even when they come from different commits (owner decision 2026-12-10, DECISIONS P2-4). When the independent size reaches `learning.cluster_threshold`, the cluster's status becomes `proposed` and rule generation starts.
 
 ### 7.5 Rule generation and validation (FR-7)
@@ -731,7 +739,7 @@ Only in `Tenet.Agent` (R-LLM-1). Each call has one prompt file and one typed, va
 | Id | Call | Tier | Input (all redacted) | Output record |
 |---|---|---|---|---|
 | C1 | Is this message a correction? | small | The user message; the most recent AI edit before it, cut to its first `learning.max_correction_lines` lines and 4,000 characters (for a `Write`, only that cut, never the whole file) | `IsCorrection`, `RuleStatement?` (one line, at most 300 characters), `Confidence` (a finite number from 0 to 1; §7.3); JSON names `isCorrection`, `ruleStatement`, `confidence`; at most 256 output tokens (DECISIONS P2-30) |
-| C2 | State and cluster a correction | small | The correction diff (for a chat correction, `before` and `after` cut as for C1); the statements of open and proposed clusters (§7.4) | `RuleStatement`, `ClusterId?` (null = new; else one of the ids shown) |
+| C2 | State and cluster a correction | small | The correction's `before` and `after`, cut as for C1 (DECISIONS P2-31); for a chat correction, its C1 statement; the statements of open and proposed clusters (§7.4) | `RuleStatement`, `ClusterId?` (null = new; else one of the ids shown) |
 | C3 | Infer the rule | strong | The cluster's correction diffs, or the statement and confirmed examples of a rule from words (§7.17) | `Id`, `Summary`, `Rationale`, `Language`, `FilesGlobs`, `Message` |
 | C4 | Write the ast-grep rule | strong | C3's output; the diffs or examples; on retry, the validation failure | `RuleObject` (YAML text), `Fix?` (§7.19) |
 | C5 | Judge a borderline backtest hit | small | The rule summary; the matched snippet (±5 lines) | `LikelyReal`, `Reason` |
