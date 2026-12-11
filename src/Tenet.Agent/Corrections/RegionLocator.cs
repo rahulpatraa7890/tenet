@@ -1,0 +1,86 @@
+namespace Tenet.Agent.Corrections;
+
+/// <summary>
+/// Finds an edited region in the committed file (SPEC.md §7.2 "The same region"): the lines of a longest common
+/// subsequence of the region's lines and the file's lines, compared ordinally. The span runs from the first to the last
+/// matched file line and is accepted only when at least half the region's non-blank lines are matched; otherwise the
+/// region is gone. The subsequence is found with Hunt–Szymanski, whose cost grows with the number of equal line pairs,
+/// not with the product of the two lengths, so a small region in a large file stays cheap.
+/// </summary>
+internal static class RegionLocator
+{
+    /// <summary>The region's span in <paramref name="fileLines"/>, or null when the region is gone.</summary>
+    public static LineSpan? Find(IReadOnlyList<string> regionLines, IReadOnlyList<string> fileLines)
+    {
+        var matches = LongestCommonSubsequence(regionLines, fileLines);
+        var nonBlank = regionLines.Count(line => !string.IsNullOrWhiteSpace(line));
+        var matchedNonBlank = matches.Count(match => !string.IsNullOrWhiteSpace(regionLines[match.Region]));
+        if (matchedNonBlank == 0 || 2 * matchedNonBlank < nonBlank)
+        {
+            return null;
+        }
+
+        return new LineSpan(matches[0].File, matches[^1].File);
+    }
+
+    // The (region line, file line) pairs of one longest common subsequence, in order. For each region line, its equal
+    // file lines are visited from the last to the first, so two of them never extend the same subsequence.
+    private static List<(int Region, int File)> LongestCommonSubsequence(IReadOnlyList<string> region, IReadOnlyList<string> file)
+    {
+        var positions = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        for (var j = 0; j < file.Count; j++)
+        {
+            if (!positions.TryGetValue(file[j], out var list))
+            {
+                positions[file[j]] = list = [];
+            }
+
+            list.Add(j);
+        }
+
+        // thresholds[k]: the smallest file line that ends a common subsequence of length k + 1; tails[k]: that subsequence.
+        var thresholds = new List<int>();
+        var tails = new List<Match>();
+        for (var i = 0; i < region.Count; i++)
+        {
+            if (!positions.TryGetValue(region[i], out var fileLinesOfI))
+            {
+                continue;
+            }
+
+            for (var p = fileLinesOfI.Count - 1; p >= 0; p--)
+            {
+                var j = fileLinesOfI[p];
+                var k = thresholds.BinarySearch(j);
+                if (k >= 0)
+                {
+                    continue;
+                }
+
+                k = ~k;
+                var match = new Match(i, j, k > 0 ? tails[k - 1] : null);
+                if (k == thresholds.Count)
+                {
+                    thresholds.Add(j);
+                    tails.Add(match);
+                }
+                else
+                {
+                    thresholds[k] = j;
+                    tails[k] = match;
+                }
+            }
+        }
+
+        var pairs = new List<(int Region, int File)>();
+        for (var match = tails.Count > 0 ? tails[^1] : null; match is not null; match = match.Previous)
+        {
+            pairs.Add((match.Region, match.File));
+        }
+
+        pairs.Reverse();
+        return pairs;
+    }
+
+    private sealed record Match(int Region, int File, Match? Previous);
+}
