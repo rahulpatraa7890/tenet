@@ -6,6 +6,12 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-11 (phase-3 wave merge order): W3-a
+
+| # | Decision | Recorded in |
+|---|---|---|
+| W3-a | (owner, 2026-12-11) In the phase-3 parallel wave, a task merges into `main` as soon as it has been reviewed (and, if security-sensitive, approved by the owner) and its CI is green, not strictly in plan order. This is safe because no wave task uses another's unmerged work; the task merged later first merges `main` and renumbers its migration if needed. It refines the 2026-11-25 parallel-wave approval (AGENTS.md rule 1) for this wave | This file |
+
 ## Decided by the owner on 2026-12-11 (T3.8, rule conflict check): P3-8
 
 Before T3.8, SPEC §7.7 did not say which approved rules the conflict check runs on a candidate's valid examples, whether
