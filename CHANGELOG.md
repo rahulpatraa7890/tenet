@@ -122,6 +122,12 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   prompt file version, model and the SHA-256 of the redacted input, and `llm_usage`, one row per LLM call or cache hit
   with its token counts, latency and outcome (`valid`, `invalid`, `timeout`, `failed`). No verb makes an LLM call yet;
   `tenet learn` uses them from T2.8.
+- Rule files `.tenet/rules/<id>.yml` (from T3.1) are read as data only, per SPEC.md §5.3: only the listed fields,
+  ast-grep's canonical built-in language names, and a `check.rule` made only of ast-grep's own rule keys (`matches`
+  is refused); at most 64 KiB and 32 nesting levels per file, at most 500 files, no anchors, aliases or tags, and no
+  link at `.tenet`, `.tenet/rules` or a rule file. A rule without `approved_by` and `approved_at` is not loaded.
+  `tenet doctor` gains a `rule-files` check that fails, naming the file and line, when a rule file does not load. The
+  database gains the `rules` index (migration 005), rebuilt from the rule files that load.
 
 ### Fixed
 
