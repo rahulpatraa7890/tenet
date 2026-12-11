@@ -230,14 +230,52 @@ public sealed class LlmClustererTests : IAsyncLifetime
     [InlineData("first line\u2028second line", null, false)]
     public void FR06_C2Output_IsValidatedPerP2_31(string? statement, long? clusterId, bool valid)
     {
-        Assert.Equal(valid, C2Call.IsValid(new C2Output(statement!, clusterId), new HashSet<long> { 7 }));
+        Assert.Equal(valid, C2Call.IsValid(new C2Output(statement!, clusterId), new HashSet<long> { 7 }, database.Redactor));
     }
 
     [Fact]
     public void FR06_C2Output_StatementOfAtMost200Characters_IsValid()
     {
-        Assert.True(C2Call.IsValid(new C2Output(new string('a', 200), null), new HashSet<long>()));
-        Assert.False(C2Call.IsValid(new C2Output(new string('a', 201), null), new HashSet<long>()));
+        Assert.True(C2Call.IsValid(new C2Output(new string('a', 200), null), new HashSet<long>(), database.Redactor));
+        Assert.False(C2Call.IsValid(new C2Output(new string('a', 201), null), new HashSet<long>(), database.Redactor));
+    }
+
+    // Review of T2.7: the 200-character limit holds for the statement as stored, after redaction and trimming, even
+    // when redaction makes it longer.
+    [Fact]
+    public void FR06_C2Output_TheLimitHolds_OnTheRedactedStatement()
+    {
+        const string Secret = "password = \"ab\"";
+        var statement = new string('a', 200 - Secret.Length - 1) + " " + Secret;
+        Assert.Equal(200, statement.Length);
+        Assert.True(database.Redactor.Redact(statement).Value.Length > 200, "precondition: redaction makes the statement longer");
+
+        Assert.False(C2Call.IsValid(new C2Output(statement, null), new HashSet<long>(), database.Redactor));
+    }
+
+    // Review of T2.7: a statement with a secret is stored redacted, trimmed and within the limit.
+    [Fact]
+    public async Task FR06_AStatementWithASecret_IsStoredRedacted_WithinTheLimit()
+    {
+        const string Key = "sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfGhIjKlMnOpQrStUvWx-0123456789AB";
+        var silent = await StoreSilentAsync(S1, Sha1);
+        llm.Reply(Answer(" Never commit " + Key + " ", null));
+
+        await Clusterer().AssignUnclusteredAsync(Token);
+
+        var stored = (await corrections.GetAsync(silent, Token)).Value!.RuleStatement!;
+        Assert.DoesNotContain(Key, stored, StringComparison.Ordinal);
+        Assert.StartsWith("Never commit [REDACTED:", stored, StringComparison.Ordinal);
+        Assert.True(stored.Length <= C2Call.MaxStatementLength);
+        Assert.Equal(stored, Assert.Single(await ClustersAsync()).RuleStatement);
+    }
+
+    // Review of T2.7: a threshold below learning.cluster_threshold's minimum of 2 would leave a cluster of one open at
+    // the threshold, because a new cluster is never proposed.
+    [Fact]
+    public void FR06_AThresholdBelowTwo_IsRefused()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => Clusterer(threshold: 1));
     }
 
     // DECISIONS P2-31 (a): an output refused three times is logged without its text, the correction stays

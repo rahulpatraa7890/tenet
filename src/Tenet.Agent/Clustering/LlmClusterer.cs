@@ -18,6 +18,10 @@ namespace Tenet.Agent.Clustering;
 /// </summary>
 public sealed partial class LlmClusterer : IClusterer
 {
+    // learning.cluster_threshold's minimum (SPEC.md §5.2): a new cluster of one is never proposed, so a lower threshold
+    // would leave it open at the threshold.
+    private const int MinClusterThreshold = 2;
+
     private readonly ICorrectionStore corrections;
     private readonly IClusterStore clusters;
     private readonly LlmCallRunner runner;
@@ -47,7 +51,7 @@ public sealed partial class LlmClusterer : IClusterer
         ArgumentNullException.ThrowIfNull(redactor);
         ArgumentNullException.ThrowIfNull(clock);
         ArgumentNullException.ThrowIfNull(logger);
-        ArgumentOutOfRangeException.ThrowIfLessThan(clusterThreshold, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(clusterThreshold, MinClusterThreshold);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxCorrectionLines, 1);
 
         this.corrections = corrections;
@@ -114,14 +118,14 @@ public sealed partial class LlmClusterer : IClusterer
             return Result<ClusterJoin>.Failure(shown.Error);
         }
 
-        var call = C2Call.For(shown.Value.Select(cluster => cluster.Id).ToHashSet());
+        var call = C2Call.For(shown.Value.Select(cluster => cluster.Id).ToHashSet(), redactor);
         var answer = await runner.RunAsync(call, Input(correction, shown.Value), cancellationToken).ConfigureAwait(false);
         if (!answer.IsSuccess)
         {
             return Result<ClusterJoin>.Failure(answer.Error);
         }
 
-        var statement = redactor.Redact(answer.Value.RuleStatement.Trim());
+        var statement = C2Call.StoredStatement(answer.Value, redactor);
         if (answer.Value.ClusterId is { } clusterId)
         {
             // The store keeps a chat correction's own statement and gives a silent one C2's (ARCHITECTURE.md §5).

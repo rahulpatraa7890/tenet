@@ -1,8 +1,11 @@
+using Tenet.Agent.Corrections;
+
 namespace Tenet.Agent.Llm;
 
 /// <summary>
 /// The input cut of C1 and C2 (SPEC.md §9; DECISIONS P2-14, P2-31): the first <c>learning.max_correction_lines</c>
-/// lines of a text, then its first 4,000 characters (the snippet cap of SPEC.md §7.17). A surrogate pair is never split.
+/// lines of a text, then its first 4,000 characters (the snippet cap of SPEC.md §7.17). CRLF and a lone CR become LF
+/// first, so lines are counted and returned alike for every line ending; a surrogate pair is never split.
 /// </summary>
 public static class SnippetCut
 {
@@ -14,6 +17,7 @@ public static class SnippetCut
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxLines, 1);
+        text = LineEndings.ToLf(text);
 
         var end = 0;
         for (var line = 0; line < maxLines; line++)

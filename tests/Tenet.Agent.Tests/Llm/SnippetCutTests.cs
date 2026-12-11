@@ -11,6 +11,9 @@ public sealed class SnippetCutTests
     [InlineData("a\nb\n", 5, "a\nb\n")]
     [InlineData("a", 1, "a")]
     [InlineData("", 1, "")]
+    [InlineData("a\r\nb\r\nc", 2, "a\nb")]
+    [InlineData("a\rb\rc", 2, "a\nb")]
+    [InlineData("a\r\nb", 5, "a\nb")]
     public void Cut_KeepsTheFirstLines(string text, int maxLines, string expected)
     {
         Assert.Equal(expected, SnippetCut.Cut(text, maxLines));

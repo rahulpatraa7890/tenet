@@ -43,7 +43,7 @@ public sealed class SqliteClusterStoreTests : IAsyncLifetime
 
     // SPEC.md §7.4: a silent correction gets its rule statement from C2 when it is clustered.
     [Fact]
-    public async Task Add_GivesASilentCorrectionTheClustersStatement()
+    public async Task FR06_Add_GivesASilentCorrectionTheClustersStatement()
     {
         var correction = await fixture.StoreAsync(fixture.Silent(TestKeys.Session1, TestKeys.Sha, 0));
 
@@ -54,7 +54,7 @@ public sealed class SqliteClusterStoreTests : IAsyncLifetime
 
     // SPEC.md §7.4: a chat correction keeps the statement C1 gave it.
     [Fact]
-    public async Task Add_KeepsAChatCorrectionsOwnStatement()
+    public async Task FR06_Add_KeepsAChatCorrectionsOwnStatement()
     {
         var correction = await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0, ruleStatement: "From C1."));
 
@@ -134,7 +134,7 @@ public sealed class SqliteClusterStoreTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task AddCorrection_GivesASilentCorrectionTheStatementAndKeepsAChatOne()
+    public async Task FR06_AddCorrection_GivesASilentCorrectionTheStatementAndKeepsAChatOne()
     {
         var cluster = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)));
         var silent = await fixture.StoreAsync(fixture.Silent(TestKeys.Session2, TestKeys.Sha, 0));
@@ -161,7 +161,7 @@ public sealed class SqliteClusterStoreTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task AddCorrection_ToAClosedCluster_ChangesNothing()
+    public async Task FR06_AddCorrection_ToAClosedCluster_ChangesNothing()
     {
         var cluster = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)));
         await Database.ExecuteAsync($"UPDATE clusters SET status = 'closed', close_reason = 'no rule' WHERE id = {cluster};");
@@ -177,7 +177,7 @@ public sealed class SqliteClusterStoreTests : IAsyncLifetime
 
     // SPEC.md §7.4: C2 is shown only clusters of the correction's language.
     [Fact]
-    public async Task AddCorrection_OfAnotherLanguage_ChangesNothing()
+    public async Task FR06_AddCorrection_OfAnotherLanguage_ChangesNothing()
     {
         var cluster = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)));
         var python = await fixture.StoreAsync(fixture.Chat(TestKeys.Session2, 0, language: "python"));
@@ -280,7 +280,7 @@ public sealed class SqliteClusterStoreTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ListForClustering_ReturnsAtMostFifty()
+    public async Task FR06_ListForClustering_ReturnsAtMostFifty()
     {
         for (var i = 0; i < IClusterStore.ClusteringLimit + 2; i++)
         {
