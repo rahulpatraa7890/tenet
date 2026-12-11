@@ -2,7 +2,7 @@ using Tenet.Core.Storage;
 
 namespace Tenet.Core.Tests.Storage;
 
-// Migration 005 (T3.1; numbered in merge order, DECISIONS P3-1 k): the `rules` index of ARCHITECTURE.md §5.
+// Migration 006 (T3.1; numbered in merge order after T2.6's 005, DECISIONS P3-1 k): the `rules` index of ARCHITECTURE.md §5.
 public sealed class RulesMigrationTests : IDisposable
 {
     private readonly TempDatabaseFolder temp = new();
@@ -14,7 +14,7 @@ public sealed class RulesMigrationTests : IDisposable
     {
         var migrations = TenetMigrations.CreateReader().Read();
 
-        Assert.Equal((5, "rules"), (migrations[4].Version, migrations[4].Name));
+        Assert.Equal((6, "rules"), (migrations[5].Version, migrations[5].Name));
     }
 
     [Fact]
@@ -35,14 +35,14 @@ public sealed class RulesMigrationTests : IDisposable
         Assert.Equal(["id", "summary", "check_path", "created_from", "approved_by", "approved_at", "mode"], names);
     }
 
-    // S-5: the migration-from-previous-version test. A database at version 4 moves to 5 and keeps its rows.
+    // S-5: the migration-from-previous-version test. A database at version 5 moves to 6 and keeps its rows.
     [Fact]
-    public async Task DatabaseAtVersionFour_MovesToVersionFive_AndKeepsItsRows()
+    public async Task DatabaseAtVersionFive_MovesToVersionSix_AndKeepsItsRows()
     {
         var migrations = TenetMigrations.CreateReader().Read();
         var connections = new SqliteConnectionFactory(temp.DatabasePath);
         var clock = new FakeClock(StoreDatabase.MigratedAt);
-        Assert.True((await new MigrationRunner(connections, clock, migrations.Take(4).ToList()).MigrateAsync(Token)).IsSuccess);
+        Assert.True((await new MigrationRunner(connections, clock, migrations.Take(5).ToList()).MigrateAsync(Token)).IsSuccess);
         await using (var connection = await connections.OpenAsync(Token))
         {
             await using var insert = connection.CreateCommand();
@@ -50,13 +50,13 @@ public sealed class RulesMigrationTests : IDisposable
             await insert.ExecuteNonQueryAsync(Token);
         }
 
-        var result = await new MigrationRunner(connections, clock, migrations.Take(5).ToList()).MigrateAsync(Token);
+        var result = await new MigrationRunner(connections, clock, migrations.Take(6).ToList()).MigrateAsync(Token);
 
         Assert.True(result.IsSuccess);
         await using var check = await connections.OpenAsync(Token);
         await using var command = check.CreateCommand();
         command.CommandText = "SELECT (SELECT MAX(version) FROM schema_version) || ':' || (SELECT COUNT(*) FROM sessions) || ':' || (SELECT COUNT(*) FROM rules);";
-        Assert.Equal("5:1:0", await command.ExecuteScalarAsync(Token));
+        Assert.Equal("6:1:0", await command.ExecuteScalarAsync(Token));
     }
 
     // The closed value set of `mode` and the key are enforced by the schema too, not only by the store.

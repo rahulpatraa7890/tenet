@@ -130,7 +130,7 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   and an unquoted `null`, `true` or number; `.tenet/rules` is listed only up to 5,000 entries; a file such as `a.YML`
   is reported as not loaded; a leading byte order mark is accepted.
   `tenet doctor` gains a `rule-files` check that fails, naming the file and line, when a rule file does not load. The
-  database gains the `rules` index (migration 005), rebuilt from the rule files that load.
+  database gains the `rules` index (migration 006), rebuilt from the rule files that load.
 - The database's `events` table gains `chat_scanned_at` (migration 005), set once a user message has been judged
   for chat corrections, so `tenet learn` (from T2.8) never sends a message to the LLM twice.
 

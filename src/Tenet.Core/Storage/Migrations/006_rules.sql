@@ -1,4 +1,4 @@
--- Migration 005 (T3.1; numbered in merge order, DECISIONS P3-1 k): the `rules` index of ARCHITECTURE.md §5, rebuilt from
+-- Migration 006 (T3.1; numbered in merge order after T2.6's 005, DECISIONS P3-1 k): the `rules` index of ARCHITECTURE.md §5, rebuilt from
 -- the rule files that load (`.tenet/rules/*.yml` are the source of truth). Never edit this file once committed; add a
 -- new numbered migration instead. `approved_at` is the rule file's plain date (yyyy-MM-dd), not a timestamp.
 -- `summary` and `approved_by` are redacted (R-SEC-1).

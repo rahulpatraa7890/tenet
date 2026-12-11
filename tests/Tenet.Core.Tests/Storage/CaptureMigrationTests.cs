@@ -21,7 +21,7 @@ public sealed class CaptureMigrationTests : IDisposable
     }
 
     // S-5: the migration-from-previous-version test. Before 001 the database has only an empty schema_version; it moves
-    // through every migration to the newest version (004 since T2.5, which added the LLM tables).
+    // through every migration to the newest version (006 since T3.1, which added the rules index).
     [Fact]
     public async Task DatabaseAtVersionZero_MovesToTheNewestVersionWithTheCaptureTables()
     {
