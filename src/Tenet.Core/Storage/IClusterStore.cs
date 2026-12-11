@@ -18,12 +18,14 @@ public interface IClusterStore
     /// <summary>
     /// Puts the stored correction <paramref name="correctionId"/>, which is in no cluster yet, into the open or proposed
     /// cluster <paramref name="clusterId"/> of the same language, and recomputes the cluster's independent size (SPEC.md
-    /// §7.4) in the same transaction. A correction with no rule statement takes <paramref name="ruleStatement"/>. True
-    /// when added; false when either is not stored, the correction is already in a cluster, the cluster is closed or
-    /// its language differs (nothing changes). Fails with DatabaseBusy.
+    /// §7.4) in the same transaction. A correction with no rule statement takes <paramref name="ruleStatement"/>. When
+    /// the size reaches <paramref name="proposalThreshold"/> (<c>learning.cluster_threshold</c>), an open cluster becomes
+    /// proposed in that transaction, through <see cref="ClusterLifecycle"/> (R-PAT-8); a proposed one stays proposed.
+    /// NotJoined when either is not stored, the correction is already in a cluster, the cluster is closed or its
+    /// language differs (nothing changes). Fails with DatabaseBusy.
     /// </summary>
-    Task<Result<bool>> AddCorrectionAsync(
-        long clusterId, long correctionId, Redacted<string> ruleStatement, CancellationToken cancellationToken);
+    Task<Result<ClusterJoin>> AddCorrectionAsync(
+        long clusterId, long correctionId, Redacted<string> ruleStatement, int proposalThreshold, CancellationToken cancellationToken);
 
     /// <summary>Returns the cluster with <paramref name="id"/>, or null when none is stored; fails with DatabaseBusy.</summary>
     Task<Result<Cluster?>> GetAsync(long id, CancellationToken cancellationToken);
