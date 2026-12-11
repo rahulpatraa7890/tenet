@@ -1,4 +1,5 @@
 using Tenet.Checks.AstGrep;
+using Tenet.Core.Checks;
 using Tenet.Core.Domain;
 using Tenet.Core.Processes;
 using Tenet.Core.Results;
@@ -13,6 +14,7 @@ namespace Tenet.Checks.Tests.AstGrep;
 public sealed class AstGrepEngineIntegrationTests
 {
     private const string ConsoleLog = """{"pattern": "console.log($$$)"}""";
+    private const string PrintCall = """{"pattern": "print($A)"}""";
 
     private readonly AstGrepCheckEngine engine =
         new(new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(60)), PinnedAstGrep.Paths);
@@ -160,6 +162,41 @@ public sealed class AstGrepEngineIntegrationTests
 
         Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
         Assert.Equal(files.Order(StringComparer.Ordinal).Select(file => new Hit("r1", file, 1)), result.Value);
+    }
+
+    // DECISIONS P3-2 (j): ast-grep parses standard input in the first rule's language only, so a rule in another
+    // language listed after it would silently never hit. `print(x);` is a call in all three languages; each rule must
+    // hit whatever the order the rules come in.
+    [Theory]
+    [InlineData("python", "csharp", "javascript")]
+    [InlineData("javascript", "python", "csharp")]
+    [InlineData("csharp", "javascript", "python")]
+    public async Task FR18_SnippetRulesInDifferentLanguages_AllHit(string first, string second, string third)
+    {
+        RuleCheck[] rules = [.. new[] { first, second, third }.Select(language => PinnedAstGrep.Rule(language, PrintCall, language: language))];
+
+        var result = await engine.RunOnSnippetAsync(rules, "print(x);\n", Token);
+
+        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
+        Assert.Equal(
+            [new Hit("csharp", string.Empty, 1), new Hit("javascript", string.Empty, 1), new Hit("python", string.Empty, 1)],
+            result.Value);
+    }
+
+    // On files ast-grep picks each file's language from its extension, so rules in several languages share one run.
+    [Fact]
+    public async Task FR10_FileRulesInDifferentLanguages_EachHitItsOwnFiles()
+    {
+        using var repo = new ScratchFolder();
+        repo.Write("a.py", "print(x)\n");
+        repo.Write("b.js", "print(x);\n");
+        repo.Write("c.cs", "class C { void M() { print(x); } }\n");
+        RuleCheck[] rules = [.. new[] { "python", "csharp", "javascript" }.Select(language => PinnedAstGrep.Rule(language, PrintCall, language: language))];
+
+        var result = await engine.RunAsync(rules, repo.Root, ["a.py", "b.js", "c.cs"], Token);
+
+        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
+        Assert.Equal([new Hit("python", "a.py", 1), new Hit("javascript", "b.js", 1), new Hit("csharp", "c.cs", 1)], result.Value);
     }
 
     // The ARCHITECTURE.md §8 example rule works through the engine as written there.
