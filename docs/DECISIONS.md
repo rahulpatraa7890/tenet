@@ -6,11 +6,15 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
-## Decided by the owner on 2026-12-11 (early phase-3 wave, T3.1): P3-1
+## Decided by the owner on 2026-12-11 (early phase-3 wave, T3.1 rule files): P3-1
+
+Before T3.1, SPEC §5.3 named no size limit for rule files (R-SEC-16), did not say what "names a file, library,
+command or URL" means inside `check.rule`, and left the slug, text, glob and `learned_from` formats, the `rules`
+index and the write path for `Tenet.Checks` open (S-11).
 
 | # | Decision | Recorded in |
 |---|---|---|
-| P3-1 | (owner, 2026-12-11) (a) T3.1 and T3.2 start before Gate 2 as an early phase-3 wave beside T2.6/T2.7; the rest of phase 3 waits for Gate 2 | This log (PLAN order unchanged; AGENTS.md rule 1, parallel waves) |
+| P3-1 | (owner, 2026-12-11) (a) T3.1 and T3.2 start before Gate 2 as an early phase-3 wave beside T2.6/T2.7; the rest of phase 3 waits for Gate 2. (b) Rule files: 64 KiB each, 32 nesting levels, at most 500 per folder (more: no rule loads). (c) A linked `.tenet`, `.tenet/rules` or rule file is refused. (d) `check.rule` uses only the keys of ast-grep 0.51.3's rule object; `matches` is refused; string values are not searched for URLs or paths. (e) `check.files`: 1–50 globs of 1–256 characters, no `\`, leading `/`, drive letter, `..` segment or control character. (f) `id`: `^[a-z0-9]+(-[a-z0-9]+)*$`, ≤ 64, no Windows device name. (g) Text fields are non-empty; `summary` and `approved_by` (≤ 200) are one line; `rationale`, `message`, `check.fix` may hold line feeds and tabs only; lengths in UTF-16 code units. (h) `learned_from`: 1–100 entries; `commits` 1–100 ids of 7–64 lowercase hex; `session` in the session-id format of SPEC §6; `by` one line ≤ 200; `pack` and `source_rule` slugs; ARCHITECTURE §8's example uses a real session id. (i) `backtest` integers 0–1,000,000; `approved_at` `yyyy-MM-dd`; `check.language` only the canonical names of the pinned ast-grep; `AstGrepLanguages` moves from `Tenet.Agent` to `Tenet.Core` (shared by Agent and Checks). (j) `check.fix` is accepted now as plain text ≤ 2,000; T3.12 validates it. (k) T3.1 adds the `rules` index migration (numbered in merge order); `check_path` `.tenet/rules/<id>.yml`; `created_from` the `learned_from` kinds, comma-joined without repeats; callers rebuild the index after every successful full load; only loaded rules are indexed. (l) A Core `IGuardedFiles` (bounded link-refusing read, whole-file write) is implemented by the existing `GuardedFiles` and injected by `CompositionRoot`. (m) `tenet doctor` gets a `rule-files` check in T3.1 (DECISIONS T1.16-a). (n) Loading all rule files returns the rules plus one error per failed file; saving writes the §5.3 field order and refuses a rule that would not load. (o) With T3.2 (P3-2): the check part reaches the engine as `Tenet.Core.Checks.RuleCheck`, its rule object a `JsonElement` with YAML scalar types kept, written back to YAML with the same types. Added in T3.1: anchors, aliases and explicit tags are refused anywhere in a rule file (an alias can multiply a small file into a huge tree), and so is a number JSON cannot hold (`.inf`, `.nan`, an integer outside 64 bits) | SPEC §5.3, §6; ARCHITECTURE §5, §8 |
 
 ## Decided by the owner on 2026-12-11 (T2.4, silent correction detector): P2-29
 

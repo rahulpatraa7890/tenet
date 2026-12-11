@@ -191,7 +191,7 @@ The handoff is written by plain code, with no LLM call. Each field has a concret
 | `clusters` | id, rule_statement, language, status (open / proposed / closed), close_reason, independent_size, created_at (C2 sees clusters newest first by it) | A group of similar corrections; `independent_size` counts distinct sessions (SPEC.md §7.4) |
 | `corrections` | id, source (chat / silent_git; the migration's CHECK allows only these two; review / bugfix are v2), session_id, model, commit_sha (silent_git only), file, language, ts, before, after (NULL only for a chat correction with no later AI edit to the region, SPEC.md §7.3), rule_statement, cluster_id, evidence_ref (format in the notes below; T2.1); unique (source, evidence_ref), so a resumed `learn` never stores a correction twice | A single observed correction |
 | `rule_candidates` | id, origin (learned / words / imported), cluster_id (learned only), summary, check_kind, check_body, fix, fix_rejected_reason, examples_json (words and imported), source_pack and source_rule (imported only), backtest_json, status (proposed / approved / rejected) | Proposed rule with evidence |
-| `rules` | id (slug), summary, check_path, created_from, approved_by, approved_at, mode | Index of `.tenet/rules/*.yml`, rebuilt from the files |
+| `rules` | id (slug), summary, check_path (`.tenet/rules/<id>.yml`), created_from (the `learned_from` kinds in file order without repeats, comma-joined, e.g. `silent_git,chat`), approved_by, approved_at (plain date `yyyy-MM-dd`), mode (off / shadow / warn / block); summary and approved_by redacted (T3.1's migration; DECISIONS P3-1) | Index of `.tenet/rules/*.yml`, rebuilt from the files that load, by the caller after every successful full load |
 | `violations` | id, rule_id, mode (shadow / warn / block), model (or `unknown`), tool, source (hook / pre-commit / ci), session_id, file, line, content_hash, ts, status (open / fixed / wrong / not_wanted / suppressed / bypassed), reason | Every check failure. Unique per rule, file, line, session and content hash |
 | `rule_local_demotions` | rule_id, demoted_to, false_alarm_rate, sample, at | A demotion applied on this machine only; the rule file is not changed |
 | `rule_health` (view) | rule_id, reported, false_alarms (by kind), false_alarm_rate, window | Computed from `violations` on read |
@@ -310,7 +310,7 @@ learned_from:
   - kind: silent_git
     commits: [a1b2c3d, e4f5a6b, 9c8d7e6]
   - kind: chat
-    session: claude-code/2026-11-20T10:12
+    session: 0f3c2a9e-7b41-4d2e-9a6c-5e8b1d4f7a20
 backtest:
   past_catches: 7
   current_hits: 0
