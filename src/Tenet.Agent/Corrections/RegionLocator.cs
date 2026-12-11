@@ -3,9 +3,10 @@ namespace Tenet.Agent.Corrections;
 /// <summary>
 /// Finds an edited region in the committed file (SPEC.md §7.2 "The same region"): the lines of a longest common
 /// subsequence of the region's lines and the file's lines, compared ordinally. The span runs from the first to the last
-/// matched file line and is accepted only when at least half the region's non-blank lines are matched; otherwise the
-/// region is gone. The subsequence is found with Hunt–Szymanski, whose cost grows with the number of equal line pairs,
-/// not with the product of the two lengths, so a small region in a large file stays cheap.
+/// matched file line, widened by the region's unmatched ends and clamped to the file, and is accepted only when at least
+/// half the region's non-blank lines are matched; otherwise the region is gone. The subsequence is found with
+/// Hunt–Szymanski, whose cost grows with the number of equal line pairs, not with the product of the two lengths, so a
+/// small region in a large file stays cheap.
 /// </summary>
 internal static class RegionLocator
 {
@@ -20,7 +21,13 @@ internal static class RegionLocator
             return null;
         }
 
-        return new LineSpan(matches[0].File, matches[^1].File);
+        // DECISIONS P2-29 (f): widened by the region's unmatched ends, so a changed first or last line is compared with
+        // the committed line in its place rather than read as deleted.
+        var unmatchedBefore = matches[0].Region;
+        var unmatchedAfter = regionLines.Count - 1 - matches[^1].Region;
+        return new LineSpan(
+            Math.Max(0, matches[0].File - unmatchedBefore),
+            Math.Min(fileLines.Count - 1, matches[^1].File + unmatchedAfter));
     }
 
     // The (region line, file line) pairs of one longest common subsequence, in order. For each region line, its equal

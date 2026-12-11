@@ -32,12 +32,28 @@ public sealed class RegionLocatorTests
         Assert.Null(span);
     }
 
+    // DECISIONS P2-29 (f): the span is widened by the region's unmatched ends, so a changed first or last line is
+    // compared with the committed line in its place.
+    [Fact]
+    public void FR04_ChangedFirstAndLastLines_AreInsideTheSpan()
+    {
+        var span = RegionLocator.Find(["a", "b", "c", "d", "e"], ["k", "x", "b", "c", "d", "y", "k"]);
+
+        Assert.Equal(new LineSpan(1, 5), span);
+    }
+
+    [Fact]
+    public void TheWidenedSpan_IsClampedToTheFile()
+    {
+        Assert.Equal(new LineSpan(0, 1), RegionLocator.Find(["a", "b", "c", "d"], ["b", "c"]));
+    }
+
     [Fact]
     public void ExactlyHalfTheNonBlankLinesMatched_IsAccepted()
     {
         var span = RegionLocator.Find(["one", "two"], ["zero", "one", "x"]);
 
-        Assert.Equal(new LineSpan(1, 1), span);
+        Assert.Equal(new LineSpan(1, 2), span);
     }
 
     [Fact]
@@ -45,7 +61,7 @@ public sealed class RegionLocatorTests
     {
         var span = RegionLocator.Find(["", "one", "", "two", ""], ["one", "x"]);
 
-        Assert.Equal(new LineSpan(0, 0), span);
+        Assert.Equal(new LineSpan(0, 1), span);
     }
 
     [Fact]
