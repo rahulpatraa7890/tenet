@@ -288,6 +288,13 @@ Current progress for a new session: .tenet/HANDOFF.md
 
 The `tenet:` sentence is there because a model treats hook feedback as tool output and may decline to act on it (T0.8 finding); the project's own instructions tell it these reports are the project's rules. Only text between the markers is ever changed. It lists rules in `warn` or `block` mode. It is rewritten only when a rule is approved, edited or changes mode, and only if the new text differs.
 
+Block rules (owner decisions 2026-12-11, DECISIONS P3-10):
+
+- It lists the rules that load in `warn` or `block` mode as set in their rule files (a local demotion, §7.12, never shows), ordinal by rule id, each as `- [<id>] <summary>` with the summary redacted (§6 `IRedactor`) and otherwise verbatim. A rule file that does not load is not listed; a failure of the rules folder as a whole is reported and AGENTS.md is left untouched.
+- The markers are recognised only at the start of a line. A file in which either marker starts more than one line, or that has only one of them, or the end before the begin, is refused and left unchanged (fix it by hand); this holds for `init`, `uninstall` and the writer alike.
+- Only `tenet init` creates AGENTS.md or appends the block (after a blank line). Approve, edit and `tenet rule mode` only update an existing block: with no AGENTS.md or no block they write nothing and say to run `tenet init`.
+- AGENTS.md is read with the 4 MiB limit of §7.11 by every reader and written as §5.7 says; the text outside the block, its line breaks (CRLF when the file has one, else LF) and a byte order mark are kept exactly.
+
 ### 5.6 `.tenet/HANDOFF.md`
 
 One section per active session, newest first:
