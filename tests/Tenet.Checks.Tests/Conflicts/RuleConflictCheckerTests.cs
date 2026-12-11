@@ -58,7 +58,7 @@ public sealed class RuleConflictCheckerTests
     }
 
     [Fact]
-    public async Task EachValidExample_IsOneEngineRun_WithAllMatchingRules()
+    public async Task FR09_EachValidExample_IsOneEngineRun_WithAllMatchingRules()
     {
         var engine = new RecordingEngine((_, _) => []);
         var checker = Checker([Rule("a", RuleMode.Warn), Rule("b", RuleMode.Block)], engine);
@@ -70,7 +70,7 @@ public sealed class RuleConflictCheckerTests
     }
 
     [Fact]
-    public async Task NoValidExamples_IsNoConflict_WithoutLoadingOrRunning()
+    public async Task FR09_NoValidExamples_IsNoConflict_WithoutLoadingOrRunning()
     {
         var engine = new RecordingEngine((_, _) => throw new InvalidOperationException("must not run"));
         var store = new FixedStore(Result<RuleFileSet>.Success(new RuleFileSet([Rule("a", RuleMode.Warn)], [])));
@@ -79,11 +79,32 @@ public sealed class RuleConflictCheckerTests
 
         Assert.True(result.IsSuccess);
         Assert.Empty(result.Value);
+        Assert.Equal(0, store.Loads);
+        Assert.Empty(engine.Runs);
+    }
+
+    // P3-8: a language that is not a canonical ast-grep name would match no rule and pass silently; it is refused.
+    [Theory]
+    [InlineData("ts")]
+    [InlineData("TypeScript")]
+    [InlineData("")]
+    [InlineData("secret-token-value")]
+    public async Task FR09_AnUnknownLanguage_IsRefused_WithoutEchoingIt(string language)
+    {
+        var engine = new RecordingEngine((_, _) => []);
+        var store = new FixedStore(Result<RuleFileSet>.Success(new RuleFileSet([Rule("a", RuleMode.Warn)], [])));
+
+        var result = await new RuleConflictChecker(store, engine).FindAsync(language, Examples("x();"), Token);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCode.RuleInvalid, result.Error.Code);
+        Assert.DoesNotContain("secret-token-value", result.Error.Message, StringComparison.Ordinal);
+        Assert.Equal(0, store.Loads);
         Assert.Empty(engine.Runs);
     }
 
     [Fact]
-    public async Task NoRuleOfTheLanguage_IsNoConflict_WithoutRunningTheEngine()
+    public async Task FR09_NoRuleOfTheLanguage_IsNoConflict_WithoutRunningTheEngine()
     {
         var engine = new RecordingEngine((_, _) => throw new InvalidOperationException("must not run"));
         var checker = Checker([Rule("py", RuleMode.Block, "python"), Rule("off", RuleMode.Off)], engine);
@@ -96,7 +117,7 @@ public sealed class RuleConflictCheckerTests
     }
 
     [Fact]
-    public async Task Conflicts_AreSortedByExampleThenLineThenRuleId()
+    public async Task FR09_Conflicts_AreSortedByExampleThenLineThenRuleId()
     {
         var engine = new RecordingEngine((_, snippet) => snippet == "first"
             ? [new Hit("b", string.Empty, 2), new Hit("a", string.Empty, 2), new Hit("c", string.Empty, 1)]
@@ -111,7 +132,7 @@ public sealed class RuleConflictCheckerTests
     }
 
     [Fact]
-    public async Task RuleFilesThatDoNotLoad_AreSkipped()
+    public async Task FR09_RuleFilesThatDoNotLoad_AreSkipped()
     {
         var engine = new RecordingEngine((_, _) => []);
         var store = new FixedStore(Result<RuleFileSet>.Success(new RuleFileSet(
@@ -173,7 +194,13 @@ public sealed class RuleConflictCheckerTests
 
     private sealed class FixedStore(Result<RuleFileSet> loaded) : IRuleFileStore
     {
-        public Task<Result<RuleFileSet>> LoadAllAsync(CancellationToken cancellationToken) => Task.FromResult(loaded);
+        public int Loads { get; private set; }
+
+        public Task<Result<RuleFileSet>> LoadAllAsync(CancellationToken cancellationToken)
+        {
+            Loads++;
+            return Task.FromResult(loaded);
+        }
 
         public Task<Result> SaveAsync(RuleFile rule, CancellationToken cancellationToken) =>
             throw new NotSupportedException("the conflict check only reads");

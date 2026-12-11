@@ -12,7 +12,8 @@ public interface IRuleConflictChecker
 {
     /// <summary>
     /// The conflicts of a candidate in <paramref name="language"/> whose valid examples are <paramref name="validExamples"/>,
-    /// sorted by example, line and rule id. No valid example means no conflict.
+    /// sorted by example, line and rule id. No valid example means no conflict; a language that is not a canonical ast-grep
+    /// name is <see cref="ErrorCode.RuleInvalid"/>.
     /// </summary>
     Task<Result<IReadOnlyList<RuleConflict>>> FindAsync(
         string language,

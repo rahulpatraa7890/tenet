@@ -20,6 +20,14 @@ public sealed class RuleConflictChecker(IRuleFileStore ruleFiles, ICheckEngine e
     {
         ArgumentNullException.ThrowIfNull(language);
         ArgumentNullException.ThrowIfNull(validExamples);
+
+        // A name that is not canonical would match no rule and pass silently; the value is not echoed (R-ERR-5).
+        if (!AstGrepLanguages.Names.Contains(language, StringComparer.Ordinal))
+        {
+            return Result<IReadOnlyList<RuleConflict>>.Failure(new Error(
+                ErrorCode.RuleInvalid, "The candidate's language is not one of ast-grep's language names, so it cannot be checked for conflicts."));
+        }
+
         if (validExamples.Count == 0)
         {
             return Result<IReadOnlyList<RuleConflict>>.Success([]);
