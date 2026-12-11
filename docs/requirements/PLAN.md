@@ -94,7 +94,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [ ] **T3.5** Calls C3 and C4; `IRuleGenerator` with the validation ladder, bounded retries, effort escalation on retry (SPEC.md §9.1) and the `not_expressible` outcome per SPEC.md §7.5 (FR-7).
 - [ ] **T3.6** `IBacktester` per SPEC.md §7.6, call C5, evidence JSON (FR-8); `tenet backtest`.
 - [ ] **T3.7** `tenet learn` runs the full chain to stored candidates.
-- [ ] **T3.8** `IRuleConflictChecker` per SPEC.md §7.7.
+- [x] **T3.8** `IRuleConflictChecker` per SPEC.md §7.7.
 - [ ] **T3.9** `tenet review`: approve / edit / reject per SPEC.md §7.7; approval writes the rule in the initial mode and its test file (FR-9, FR-18).
 - [ ] **T3.10** `IAgentsBlockWriter` per SPEC.md §5.5, rewritten only on rule change.
 - [ ] **T3.11** Rule from words: call C6 and `tenet learn --rule` with example confirmation; candidates with origin `words` go through SPEC.md §7.5, §7.6 and §7.7 (FR-22).
