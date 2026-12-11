@@ -53,6 +53,14 @@ internal sealed class AgentTestDatabase : IDisposable
         return rows;
     }
 
+    public async Task ExecuteAsync(string sql)
+    {
+        await using var connection = await Connections.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
+
     public void Dispose()
     {
         Directory.Delete(folder, recursive: true);
