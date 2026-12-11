@@ -149,7 +149,7 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
 - The Claude Code Stop hook and the git post-commit hook start `tenet learn` in the background when `learning.auto` is
   on (the default) and the hook's own work succeeded. The background run never holds the hook's output open, so the
   AI tool and git do not wait for it; a start that fails is logged and the hook goes on as before.
-- The database gains the `leases` table (migration 006), which keeps one `tenet learn` running at a time.
+- The database gains the `leases` table (migration 007), which keeps one `tenet learn` running at a time.
 
 ### Fixed
 
