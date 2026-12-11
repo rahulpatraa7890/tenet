@@ -82,6 +82,66 @@ public sealed class RuleFileWriterTests
         Assert.Equal("2026", again.ApprovedBy);
     }
 
+    // Review of T3.1: block scalars with leading spaces and trailing blank lines, and text that needs quoting, must load
+    // back exactly (DECISIONS P3-1 p).
+    [Theory]
+    [InlineData("  indented first line\nsecond line\n")]
+    [InlineData("line\n\n\n")]
+    [InlineData("no final line feed\nsecond")]
+    [InlineData("\nstarts with a line feed")]
+    [InlineData("tab\tinside\n\tand leading\n")]
+    [InlineData("trailing spaces   \nnext   ")]
+    [InlineData("- looks like a list\n# and a comment")]
+    [InlineData("key: value\n  nested: x")]
+    [InlineData("'single' and \"double\" quotes\n")]
+    [InlineData("  ")]
+    public void FR19_TrickyLongText_RoundTripsExactly(string text)
+    {
+        var rule = RuleFileParser.Parse(RuleYaml.Valid, RuleYaml.Id).Value with { Rationale = text, Message = text, Fix = text };
+
+        var again = RuleFileParser.Parse(RuleFileWriter.Write(rule), RuleYaml.Id);
+
+        Assert.True(again.IsSuccess, again.IsSuccess ? null : again.Error.Message);
+        Assert.True(RuleFileComparison.Same(rule, again.Value), RuleFileWriter.Write(rule));
+    }
+
+    [Theory]
+    [InlineData("true")]
+    [InlineData("null")]
+    [InlineData("~")]
+    [InlineData("0x1F")]
+    [InlineData("1e3")]
+    [InlineData(".inf")]
+    [InlineData("- dash")]
+    [InlineData("#hash")]
+    [InlineData("a: b")]
+    [InlineData("@at")]
+    [InlineData("`tick`")]
+    [InlineData("&anchor")]
+    [InlineData("*alias")]
+    [InlineData("!tag")]
+    [InlineData("%percent")]
+    [InlineData("{brace}")]
+    [InlineData("[bracket]")]
+    [InlineData(" leading space")]
+    [InlineData("trailing space ")]
+    [InlineData("it's")]
+    public void FR19_OneLineTextThatNeedsQuoting_RoundTripsExactly(string text)
+    {
+        var rule = RuleFileParser.Parse(RuleYaml.Valid, RuleYaml.Id).Value with
+        {
+            Summary = text,
+            ApprovedBy = text,
+            LearnedFrom = [new WordsOrigin(text)],
+            Check = RuleFileParser.Parse(RuleYaml.Valid, RuleYaml.Id).Value.Check with { Files = ["src/" + text.Trim()] },
+        };
+
+        var again = RuleFileParser.Parse(RuleFileWriter.Write(rule), RuleYaml.Id);
+
+        Assert.True(again.IsSuccess, again.IsSuccess ? null : again.Error.Message);
+        Assert.True(RuleFileComparison.Same(rule, again.Value), RuleFileWriter.Write(rule));
+    }
+
     [Fact]
     public void MultiLineTextAndEveryOriginKind_RoundTrip()
     {

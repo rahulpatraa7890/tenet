@@ -95,6 +95,21 @@ internal sealed class RuleFieldReader(RuleFileLabel label)
         return text;
     }
 
+    /// <summary>
+    /// A text field written for people (summary, rationale, message, fix, a name), checked by <paramref name="check"/>.
+    /// It must be a YAML string: a plain <c>null</c>, <c>true</c> or number is refused rather than read as its text
+    /// (DECISIONS P3-1 p).
+    /// </summary>
+    public string Prose(YamlNode? node, string name, Func<string, string?> check)
+    {
+        if (Error is null && node is YamlScalarNode scalar && YamlScalars.KindOf(scalar) != YamlScalarKind.String)
+        {
+            Fail(node.Start, $"'{name}' must be text; quote a value that reads as a number, true, false or null.");
+        }
+
+        return Text(node, name, check);
+    }
+
     /// <summary>A plain integer from <paramref name="min"/> to <paramref name="max"/>.</summary>
     public int Integer(YamlNode? node, string name, int min, int max)
     {

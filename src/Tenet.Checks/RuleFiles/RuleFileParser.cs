@@ -33,7 +33,9 @@ internal static class RuleFileParser
     public static Result<RuleFile> Parse(string text, string id)
     {
         var label = new RuleFileLabel(id);
-        var document = RuleYamlDocument.Load(text, label);
+
+        // Some Windows editors start UTF-8 files with a byte order mark; one at the very start is dropped (P3-1 p).
+        var document = RuleYamlDocument.Load(text.StartsWith('﻿') ? text[1..] : text, label);
         if (!document.IsSuccess)
         {
             return Result<RuleFile>.Failure(document.Error);
@@ -53,15 +55,15 @@ internal static class RuleFileParser
             reader.Fail(top["id"].Start, "'id' must equal the file name without '.yml'.");
         }
 
-        var summary = reader.Text(reader.Required(top, root, "summary"), "summary", RuleTextRules.OneLine(RuleFileLimits.MaxSummary));
-        var rationale = reader.Text(reader.Required(top, root, "rationale"), "rationale", RuleTextRules.LongText(RuleFileLimits.MaxRationale));
+        var summary = reader.Prose(reader.Required(top, root, "summary"), "summary", RuleTextRules.OneLine(RuleFileLimits.MaxSummary));
+        var rationale = reader.Prose(reader.Required(top, root, "rationale"), "rationale", RuleTextRules.LongText(RuleFileLimits.MaxRationale));
         var mode = reader.Text(reader.Required(top, root, "mode"), "mode", text => RuleModes.Parse(text) is null ? "must be off, shadow, warn or block." : null);
         var origins = RuleOriginReader.Read(reader, reader.Required(top, root, "learned_from"));
         var backtest = ReadBacktest(reader, reader.Required(top, root, "backtest"));
-        var approvedBy = reader.Text(reader.Required(top, root, "approved_by"), "approved_by", RuleTextRules.OneLine(RuleFileLimits.MaxName));
+        var approvedBy = reader.Prose(reader.Required(top, root, "approved_by"), "approved_by", RuleTextRules.OneLine(RuleFileLimits.MaxName));
         var approvedAt = reader.Text(reader.Required(top, root, "approved_at"), "approved_at", text => ParseDate(text) is null ? "must be a date written yyyy-MM-dd." : null);
         var (check, fix) = ReadCheck(reader, reader.Required(top, root, "check"), id);
-        var message = reader.Text(reader.Required(top, root, "message"), "message", RuleTextRules.LongText(RuleFileLimits.MaxMessage));
+        var message = reader.Prose(reader.Required(top, root, "message"), "message", RuleTextRules.LongText(RuleFileLimits.MaxMessage));
 
         return reader.Error is { } error
             ? Result<RuleFile>.Failure(error)
@@ -89,7 +91,7 @@ internal static class RuleFileParser
             .Select(glob => reader.Text(glob, "files", RuleGlobs.Check))
             .ToList();
         var fix = fields.TryGetValue("fix", out var fixNode)
-            ? reader.Text(fixNode, "fix", RuleTextRules.LongText(RuleFileLimits.MaxFix))
+            ? reader.Prose(fixNode, "fix", RuleTextRules.LongText(RuleFileLimits.MaxFix))
             : null;
         var ruleNode = reader.Required(fields, node, "rule");
         if (reader.Error is not null || ruleNode is null)

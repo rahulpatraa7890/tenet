@@ -9,6 +9,9 @@ internal static class RuleFileLimits
     /// <summary>Most rule files in <c>.tenet/rules</c>; with more, no rule loads.</summary>
     public const int MaxRuleFiles = 500;
 
+    /// <summary>Most entries of any kind listed in <c>.tenet/rules</c>; with more, no rule loads (DECISIONS P3-1 p).</summary>
+    public const int MaxFolderEntries = 5_000;
+
     /// <summary>Deepest mapping or sequence nesting, the root mapping being level 1.</summary>
     public const int MaxNestingDepth = 32;
 

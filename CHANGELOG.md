@@ -126,6 +126,9 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   ast-grep's canonical built-in language names, and a `check.rule` made only of ast-grep's own rule keys (`matches`
   is refused); at most 64 KiB and 32 nesting levels per file, at most 500 files, no anchors, aliases or tags, and no
   link at `.tenet`, `.tenet/rules` or a rule file. A rule without `approved_by` and `approved_at` is not loaded.
+  Text fields refuse bidi overrides, zero-width and other format characters, lone surrogates, private-use characters
+  and an unquoted `null`, `true` or number; `.tenet/rules` is listed only up to 5,000 entries; a file such as `a.YML`
+  is reported as not loaded; a leading byte order mark is accepted.
   `tenet doctor` gains a `rule-files` check that fails, naming the file and line, when a rule file does not load. The
   database gains the `rules` index (migration 005), rebuilt from the rule files that load.
 

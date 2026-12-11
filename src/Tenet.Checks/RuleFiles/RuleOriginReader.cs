@@ -23,7 +23,7 @@ internal static partial class RuleOriginReader
             [ChatOrigin.KindText] = (Keys("session"), (reader, fields, entry) => new ChatOrigin(
                 reader.Text(reader.Required(fields, entry, "session"), "session", CheckSession))),
             [WordsOrigin.KindText] = (Keys("by"), (reader, fields, entry) => new WordsOrigin(
-                reader.Text(reader.Required(fields, entry, "by"), "by", RuleTextRules.OneLine(RuleFileLimits.MaxName)))),
+                reader.Prose(reader.Required(fields, entry, "by"), "by", RuleTextRules.OneLine(RuleFileLimits.MaxName)))),
             [ImportedOrigin.KindText] = (Keys("pack", "source_rule"), (reader, fields, entry) => new ImportedOrigin(
                 reader.Text(reader.Required(fields, entry, "pack"), "pack", CheckSlug),
                 reader.Text(reader.Required(fields, entry, "source_rule"), "source_rule", CheckSlug))),

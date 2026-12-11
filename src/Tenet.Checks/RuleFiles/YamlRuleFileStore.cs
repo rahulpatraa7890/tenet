@@ -7,9 +7,10 @@ namespace Tenet.Checks.RuleFiles;
 
 /// <summary>
 /// The rule files <c>.tenet/rules/&lt;id&gt;.yml</c> of one repository (SPEC.md §5.3, §6; Repository, R-PAT-4). The folder
-/// is untrusted (FR-19): a linked <c>.tenet</c> or <c>.tenet/rules</c>, or more than 500 rule files, loads no rule; each
-/// file is read through <see cref="IGuardedFiles"/> with the 64 KiB limit and parsed as data only. Saving writes a whole
-/// file through <see cref="IGuardedFiles"/> (§5.7) and only a rule that loads again.
+/// is untrusted (FR-19): a linked <c>.tenet</c> or <c>.tenet/rules</c>, more than 500 rule files or more than 5,000
+/// entries loads no rule; each file is read through <see cref="IGuardedFiles"/> with the 64 KiB limit and parsed as data
+/// only. Saving writes a whole file through <see cref="IGuardedFiles"/> (§5.7) and only a rule that loads again as
+/// exactly the rule given (DECISIONS P3-1 n, p).
 /// </summary>
 public sealed class YamlRuleFileStore : IRuleFileStore
 {
@@ -58,12 +59,20 @@ public sealed class YamlRuleFileStore : IRuleFileStore
                 return Result<RuleFileSet>.Success(new RuleFileSet([], []));
             }
 
-            // Stops one entry past the limit, so a folder with a huge number of files is never listed in full.
-            var entries = new DirectoryInfo(RulesFolder)
+            // Stops one entry past the limit, so a folder with a huge number of entries is never listed in full.
+            var all = new DirectoryInfo(RulesFolder)
                 .EnumerateFileSystemInfos("*", new EnumerationOptions { MatchType = MatchType.Simple, AttributesToSkip = 0, IgnoreInaccessible = false })
-                .Where(entry => entry.Name.EndsWith(Extension, StringComparison.Ordinal))
-                .Take(RuleFileLimits.MaxRuleFiles + 1)
+                .Take(RuleFileLimits.MaxFolderEntries + 1)
                 .ToList();
+            if (all.Count > RuleFileLimits.MaxFolderEntries)
+            {
+                return Result<RuleFileSet>.Failure(new Error(
+                    ErrorCode.ConfigInvalid,
+                    $"{FolderLabel} holds more than {RuleFileLimits.MaxFolderEntries} entries, so no rule is loaded."));
+            }
+
+            // A name ending in .yml in another letter case is kept, so it is reported rather than silently dropped.
+            var entries = all.Where(entry => entry.Name.EndsWith(Extension, StringComparison.OrdinalIgnoreCase)).ToList();
             if (entries.Count > RuleFileLimits.MaxRuleFiles)
             {
                 return Result<RuleFileSet>.Failure(new Error(
@@ -103,6 +112,13 @@ public sealed class YamlRuleFileStore : IRuleFileStore
     // One rule file; null when it vanished since the folder was listed.
     private Result<RuleFile>? Load(FileSystemInfo entry)
     {
+        if (!entry.Name.EndsWith(Extension, StringComparison.Ordinal))
+        {
+            return Result<RuleFile>.Failure(new Error(
+                ErrorCode.ConfigInvalid,
+                $"a file in {FolderLabel} ends in '.yml' in another letter case; rule files end in lowercase '.yml', so it is not loaded."));
+        }
+
         var id = entry.Name[..^Extension.Length];
         if (!RuleId.IsValid(id))
         {
@@ -157,11 +173,26 @@ public sealed class YamlRuleFileStore : IRuleFileStore
             return Result.Failure(label.Invalid($"the rule file would be larger than {RuleFileLimits.MaxFileBytes} bytes; it was not saved."));
         }
 
-        // A rule is written only if it loads again exactly as every reader will load it.
+        // A rule is written only if it loads again, exactly as every reader will load it, as the rule given.
         var again = RuleFileParser.Parse(text, rule.Id);
-        return again.IsSuccess
-            ? files.WriteText(repositoryRoot, Path.Combine(RulesFolder, rule.Id + Extension), text, executable: false)
-            : Result.Failure(again.Error);
+        if (!again.IsSuccess)
+        {
+            return Result.Failure(again.Error);
+        }
+
+        if (!RuleFileComparison.Same(rule, again.Value))
+        {
+            return Result.Failure(label.Invalid("the rule would load back differently from the rule given; it was not saved."));
+        }
+
+        var written = files.WriteText(repositoryRoot, Path.Combine(RulesFolder, rule.Id + Extension), text, executable: false);
+
+        // The writer's message names a local path and a system message; the user sees the rule file and a reason (R-ERR-5).
+        return written.IsSuccess
+            ? written
+            : Result.Failure(written.Error.Code == ErrorCode.PathIsLink
+                ? new Error(ErrorCode.PathIsLink, $"{label.Path}: the file or a folder above it is a link, which Tenet does not write through; it was not saved.")
+                : new Error(written.Error.Code, $"{label.Path}: the file could not be written; it was not saved."));
     }
 
     // LinkTarget also catches a dangling link; a path that does not exist reports every attribute bit, so the attribute

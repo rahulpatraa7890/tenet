@@ -268,6 +268,109 @@ public sealed class YamlRuleFileStoreTests : IDisposable
 
         Assert.Equal(ErrorCode.PathIsLink, saved.Error.Code);
         Assert.Empty(Directory.EnumerateFiles(outside));
+        Assert.DoesNotContain(root, saved.Error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // R-ERR-5 (review of T3.1): a failed write names the rule file and a reason, not a local path or a system message.
+    [Fact]
+    public async Task FR19_AFailedSave_NamesTheRuleFile_NotALocalPath()
+    {
+        File.WriteAllText(RulesFolder, "a file where the rules folder should be");
+
+        var saved = await Store.SaveAsync(Sample("saved-rule"), Token);
+
+        Assert.False(saved.IsSuccess);
+        Assert.Contains(".tenet/rules/saved-rule.yml", saved.Error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(root, saved.Error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(Path.GetTempPath().TrimEnd('\\', '/'), saved.Error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // DECISIONS P3-1 (p): text that is hard to round-trip is saved only when it loads back exactly.
+    [Fact]
+    public async Task FR19_SavingTrickyText_LoadsBackExactly()
+    {
+        var rule = Sample("saved-rule") with
+        {
+            Summary = "true",
+            Rationale = "  indented\nline\n\n\n",
+            ApprovedBy = "- dash",
+            Fix = "a: b\n  c",
+            Message = "#not a comment\n",
+        };
+
+        var saved = await Store.SaveAsync(rule, Token);
+        var again = Assert.Single((await Store.LoadAllAsync(Token)).Value.Rules);
+
+        Assert.True(saved.IsSuccess, saved.IsSuccess ? null : saved.Error.Message);
+        Assert.True(RuleFileComparison.Same(rule, again));
+    }
+
+    // DECISIONS P3-1 (p): the folder is listed only up to 5,000 entries of any kind.
+    [Fact]
+    public async Task FR19_MoreThan5000EntriesInTheRulesFolder_LoadsNoRule()
+    {
+        WriteRule("a-rule", RuleText("a-rule"));
+        for (var i = 0; i < 4_999; i++)
+        {
+            File.WriteAllBytes(Path.Combine(RulesFolder, $"n{i}.txt"), []);
+        }
+
+        Assert.Single((await Store.LoadAllAsync(Token)).Value.Rules);
+
+        File.WriteAllBytes(Path.Combine(RulesFolder, "n4999.txt"), []);
+        var loaded = await Store.LoadAllAsync(Token);
+
+        Assert.False(loaded.IsSuccess);
+        Assert.Equal(ErrorCode.ConfigInvalid, loaded.Error.Code);
+        Assert.Contains("5000", loaded.Error.Message.Replace(",", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+    }
+
+    // DECISIONS P3-1 (p): `a.YML` is reported, not silently ignored, so a rule is never dropped without a word.
+    [Theory]
+    [InlineData("a-rule.YML")]
+    [InlineData("a-rule.Yml")]
+    public async Task FR19_AYmlFileInAnotherLetterCase_IsReported(string name)
+    {
+        Directory.CreateDirectory(RulesFolder);
+        File.WriteAllText(Path.Combine(RulesFolder, name), RuleText("a-rule"));
+
+        var loaded = (await Store.LoadAllAsync(Token)).Value;
+
+        Assert.Empty(loaded.Rules);
+        Assert.Contains("letter case", Assert.Single(loaded.Failures).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task FR19_ADeviceNameRuleFile_IsReported_AndNotOpened()
+    {
+        Directory.CreateDirectory(RulesFolder);
+        try
+        {
+            File.WriteAllText(@"\\?\" + Path.Combine(RulesFolder, "nul.yml"), RuleText("nul"));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Assert.Skip("This file system does not allow a file named nul.yml: " + exception.Message);
+        }
+
+        var loaded = (await Store.LoadAllAsync(Token)).Value;
+
+        Assert.Empty(loaded.Rules);
+        Assert.Single(loaded.Failures);
+    }
+
+    [Fact]
+    public async Task ARuleFileWithAByteOrderMarkAndCrlfLineEnds_Loads()
+    {
+        Directory.CreateDirectory(RulesFolder);
+        File.WriteAllBytes(
+            Path.Combine(RulesFolder, "a-rule.yml"),
+            [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(RuleText("a-rule").Replace("\n", "\r\n", StringComparison.Ordinal))]);
+
+        var loaded = (await Store.LoadAllAsync(Token)).Value;
+
+        Assert.Empty(loaded.Failures);
+        Assert.Equal("Database access belongs in src/repositories/.", Assert.Single(loaded.Rules).Message);
     }
 
     internal static string RuleText(string id) =>

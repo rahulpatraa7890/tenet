@@ -363,6 +363,90 @@ public sealed class RuleFileParserTests
     [Fact]
     public void FR19_ADuplicateKey_IsNotLoaded() => AssertRefused(RuleYaml.Valid + "mode: block\n");
 
+    // DECISIONS P3-1 (p): format characters (bidi overrides, zero-width), lone surrogates and private-use characters
+    // could hide text from a reviewer or the model; they are refused in every text field.
+    [Theory]
+    [InlineData("summary", "\"a\\u202Eb\"")]
+    [InlineData("summary", "\"a\\u200Bb\"")]
+    [InlineData("summary", "\"a\\u2066b\\u2069\"")]
+    [InlineData("approved_by", "\"you\\uFEFF\"")]
+    [InlineData("rationale", "\"a\\u202Db\"")]
+    [InlineData("rationale", "\"a\\uE000b\"")]
+    [InlineData("message", "\"lone \\uD800 surrogate\"")]
+    [InlineData("message", "\"a\\u2067b\"")]
+    public void FR19_AFormatSurrogateOrPrivateUseCharacter_IsNotLoaded(string field, string value) =>
+        AssertRefused(WithText(field, value));
+
+    [Theory]
+    [InlineData("  fix: \"a\\u200Db\"\n")]
+    [InlineData("  fix: \"\\uDC00\"\n")]
+    public void FR19_AFixWithAFormatOrSurrogateCharacter_IsNotLoaded(string fix) =>
+        AssertRefused(RuleYaml.With("  rule:\n", fix + "  rule:\n"));
+
+    [Fact]
+    public void FR19_AWordsAuthorWithABidiOverride_IsNotLoaded() =>
+        AssertRefused(RuleYaml.With(
+            "  - kind: chat\n    session: 0f3c2a9e-7b41-4d2e-9a6c-5e8b1d4f7a20\n",
+            "  - kind: words\n    by: \"you\\u202E\"\n"));
+
+    // DECISIONS P3-1 (p): a text field must be a string; a plain null, boolean or number is refused.
+    [Theory]
+    [InlineData("summary", "null")]
+    [InlineData("summary", "~")]
+    [InlineData("summary", "true")]
+    [InlineData("approved_by", "2026")]
+    [InlineData("rationale", "1.5")]
+    [InlineData("message", "12")]
+    public void FR19_APlainNonStringScalarInATextField_IsNotLoaded(string field, string value) =>
+        AssertRefused(WithText(field, value));
+
+    [Theory]
+    [InlineData("summary", "\"null\"", "null")]
+    [InlineData("approved_by", "'2026'", "2026")]
+    [InlineData("message", "\"true\"", "true")]
+    public void AQuotedTextThatReadsLikeAnotherType_Loads(string field, string value, string expected)
+    {
+        var rule = Parse(WithText(field, value)).Value;
+
+        Assert.Equal(expected, field switch { "summary" => rule.Summary, "approved_by" => rule.ApprovedBy, _ => rule.Message });
+    }
+
+    [Theory]
+    [InlineData("<<: {mode: block}\n")]
+    [InlineData("<<: [{mode: block}]\n")]
+    public void FR19_AMergeKeyAtTheTop_IsNotLoaded(string line) => AssertRefused(RuleYaml.Valid + line);
+
+    [Fact]
+    public void FR19_AMergeKeyInTheRuleObject_IsNotLoaded() =>
+        AssertRefused(RuleYaml.WithRule("kind: x\n<<: {regex: a}\n"));
+
+    [Fact]
+    public void FR19_AnExplicitSecondDocument_IsNotLoaded() =>
+        AssertRefused("---\n" + RuleYaml.Valid + "...\n---\nid: other\n");
+
+    [Fact]
+    public void CrlfLineEndings_LoadTheSameRule()
+    {
+        var lf = Parse(RuleYaml.Valid).Value;
+
+        var crlf = Parse(RuleYaml.Valid.Replace("\n", "\r\n", StringComparison.Ordinal)).Value;
+
+        Assert.True(RuleFileComparison.Same(lf, crlf));
+    }
+
+    // DECISIONS P3-1 (p): a leading byte order mark (some Windows editors add one) is dropped.
+    [Fact]
+    public void ALeadingByteOrderMark_IsDropped()
+    {
+        var rule = Parse("\uFEFF" + RuleYaml.Valid).Value;
+
+        Assert.Equal(RuleYaml.Id, rule.Id);
+    }
+
+    [Fact]
+    public void FR19_AByteOrderMarkInsideTheText_IsNotLoaded() =>
+        AssertRefused(RuleYaml.With("approved_by: you", "approved_by: \"y\\uFEFFou\""));
+
     // R-ERR-5: a refused value is never echoed, wherever it is.
     [Theory]
     [InlineData("approved_by: you", "approved_by: " + Secret + "\napi_key: " + Secret)]
