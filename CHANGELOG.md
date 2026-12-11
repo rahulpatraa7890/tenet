@@ -122,6 +122,8 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   prompt file version, model and the SHA-256 of the redacted input, and `llm_usage`, one row per LLM call or cache hit
   with its token counts, latency and outcome (`valid`, `invalid`, `timeout`, `failed`). No verb makes an LLM call yet;
   `tenet learn` uses them from T2.8.
+- The database's `events` table gains `chat_scanned_at` (migration 005), set once a user message has been judged
+  for chat corrections, so `tenet learn` (from T2.8) never sends a message to the LLM twice.
 
 ### Fixed
 
