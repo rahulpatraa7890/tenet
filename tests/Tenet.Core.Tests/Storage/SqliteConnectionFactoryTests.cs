@@ -97,7 +97,8 @@ public sealed class SqliteConnectionFactoryTests : IDisposable
     }
 
     // The wait for another process's write lock is bounded by the busy timeout. Microsoft.Data.Sqlite would
-    // otherwise keep retrying SQLITE_BUSY for its own command timeout (30 s by default).
+    // otherwise keep retrying SQLITE_BUSY for its own command timeout (30 s by default). The 20 s ceiling leaves slow CI
+    // runners room (a macOS runner took 10.8 s) while still catching that 30 s wait (owner, 2026-12-11).
     [Fact]
     public async Task Write_WhileAnotherConnectionHoldsTheWriteLock_FailsWithinTheBusyTimeout()
     {
@@ -110,7 +111,7 @@ public sealed class SqliteConnectionFactoryTests : IDisposable
         await Assert.ThrowsAsync<SqliteException>(() => Scalar(writer, "INSERT INTO t (id) VALUES (1);"));
         watch.Stop();
 
-        Assert.InRange(watch.Elapsed, TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(10));
+        Assert.InRange(watch.Elapsed, TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(20));
     }
 
     [Fact]
