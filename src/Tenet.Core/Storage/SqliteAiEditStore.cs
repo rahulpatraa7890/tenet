@@ -38,7 +38,7 @@ public sealed class SqliteAiEditStore : IAiEditStore, IAiEditMatchStore
         ORDER BY a.session_id, a.line_offset, a.seq;
         """;
 
-    private const string SelectWrittenBefore = "SELECT id, after_text FROM ai_edits WHERE ts < $before ORDER BY id;";
+    private const string SelectWrittenBefore = "SELECT id, ts, after_text FROM ai_edits WHERE ts < $before ORDER BY id;";
 
     private readonly ISqliteConnectionFactory connections;
 
@@ -104,7 +104,7 @@ public sealed class SqliteAiEditStore : IAiEditStore, IAiEditMatchStore
             connections,
             SelectWrittenBefore,
             [("$before", StoredTime.ToText(before))],
-            reader => new AiWrittenText(reader.GetInt64(0), reader.GetString(1)),
+            reader => new AiWrittenText(reader.GetInt64(0), StoredTime.FromText(reader.GetString(1)), reader.GetString(2)),
             cancellationToken);
 
     private static AiEdit Map(SqliteDataReader reader) => new(

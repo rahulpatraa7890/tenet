@@ -20,6 +20,15 @@ public sealed partial class SilentGitCorrectionDetector : ICorrectionDetector
     /// <summary>The most of a committed file's text that is read (SPEC.md §7.2, §7.13; DECISIONS P2-6).</summary>
     internal const int MaxCommittedFileBytes = 4 * 1024 * 1024;
 
+    /// <summary>The longest region compared (DECISIONS P2-29 (g)).</summary>
+    internal const int MaxRegionLines = 10_000;
+
+    /// <summary>The most equal (region line, committed line) pairs a region search visits (DECISIONS P2-29 (g)).</summary>
+    internal const long MaxEqualLinePairs = 10_000_000;
+
+    /// <summary>The most lines a region's diff removes and adds together (DECISIONS P2-29 (g)).</summary>
+    internal const int MaxEditDistance = 2_000;
+
     private readonly ICommitScanStore commits;
     private readonly IAiEditMatchStore aiEdits;
     private readonly ICorrectionStore corrections;
@@ -68,10 +77,11 @@ public sealed partial class SilentGitCorrectionDetector : ICorrectionDetector
             return Result<int>.Failure(pending.Error);
         }
 
+        var written = new WrittenTexts(aiEdits, pending.Value);
         var found = 0;
         foreach (var commit in pending.Value)
         {
-            var scanned = await ScanAsync(commit, cancellationToken).ConfigureAwait(false);
+            var scanned = await ScanAsync(commit, written, cancellationToken).ConfigureAwait(false);
             if (!scanned.IsSuccess)
             {
                 return scanned;
@@ -85,7 +95,7 @@ public sealed partial class SilentGitCorrectionDetector : ICorrectionDetector
 
     // One commit: nothing is marked until every file is done, so a run that stops part-way retries the whole commit
     // later; corrections found again then are not stored twice.
-    private async Task<Result<int>> ScanAsync(Commit commit, CancellationToken cancellationToken)
+    private async Task<Result<int>> ScanAsync(Commit commit, WrittenTexts written, CancellationToken cancellationToken)
     {
         var patchScanned = false;
         if (commit.PatchId is { } patchId)
@@ -99,7 +109,7 @@ public sealed partial class SilentGitCorrectionDetector : ICorrectionDetector
             patchScanned = duplicate.Value;
         }
 
-        var context = new CommitContext(commit, patchScanned);
+        var context = new CommitContext(commit, patchScanned, written);
         var matched = new List<long>();
         var found = 0;
         foreach (var file in commit.Files.Distinct(StringComparer.Ordinal))
@@ -115,6 +125,8 @@ public sealed partial class SilentGitCorrectionDetector : ICorrectionDetector
                 continue;
             }
 
+            // Every edit compared is matched, whatever came of it: a file with no language, no committed text, or a region
+            // that is gone or too large gives no correction now and none later (DECISIONS P2-29 (c), (e), (g)).
             matched.AddRange(edits.Value.Select(edit => edit.AiEdit.Id));
             var stored = await ScanFileAsync(context, file, edits.Value, cancellationToken).ConfigureAwait(false);
             if (!stored.IsSuccess)
@@ -144,7 +156,7 @@ public sealed partial class SilentGitCorrectionDetector : ICorrectionDetector
             return committed.IsSuccess ? Result<int>.Success(0) : Result<int>.Failure(committed.Error);
         }
 
-        var written = await context.WrittenAsync(aiEdits, cancellationToken).ConfigureAwait(false);
+        var written = await context.WrittenAsync(cancellationToken).ConfigureAwait(false);
         if (!written.IsSuccess)
         {
             return Result<int>.Failure(written.Error);
@@ -182,13 +194,13 @@ public sealed partial class SilentGitCorrectionDetector : ICorrectionDetector
 
         if (shown.Error.Code == ErrorCode.ProcessOutputTooLarge)
         {
-            CommittedFileTooLarge(logger, file, sha);
+            CommittedFileTooLarge(logger, redactor.Redact(file).Value, sha);
             return Result<string[]?>.Success(null);
         }
 
         if (shown.Error.Code == ErrorCode.GitFailed)
         {
-            CommittedFileUnreadable(logger, file, sha);
+            CommittedFileUnreadable(logger, redactor.Redact(file).Value, sha);
             return Result<string[]?>.Success(null);
         }
 
@@ -204,14 +216,24 @@ public sealed partial class SilentGitCorrectionDetector : ICorrectionDetector
         CancellationToken cancellationToken)
     {
         var regionLines = Lines(region.FinalText);
-        if (RegionLocator.Find(regionLines, committed) is not { } span)
+        if (regionLines.Length > MaxRegionLines)
         {
-            return Result<int>.Success(0);
+            return TooLarge(context, region);
+        }
+
+        if (RegionLocator.Find(regionLines, committed, MaxEqualLinePairs, out var tooLarge) is not { } span)
+        {
+            return tooLarge ? TooLarge(context, region) : Result<int>.Success(0);
+        }
+
+        var segment = new ArraySegment<string>(committed, span.First, span.Count);
+        if (MyersLineDiff.Hunks(regionLines, segment, MaxEditDistance) is not { } hunks)
+        {
+            return TooLarge(context, region);
         }
 
         var chain = region.Chain.Select(edit => edit.Id).ToHashSet();
         string[] others = [.. written.Where(text => !chain.Contains(text.AiEditId)).Select(text => text.Text)];
-        var hunks = MyersLineDiff.Hunks(regionLines, new ArraySegment<string>(committed, span.First, span.Count));
         var found = 0;
         for (var index = 0; index < hunks.Count; index++)
         {
@@ -249,6 +271,13 @@ public sealed partial class SilentGitCorrectionDetector : ICorrectionDetector
             null);
     }
 
+    // DECISIONS P2-29 (g): a region past a size limit is a rewrite, not a correction to learn from.
+    private Result<int> TooLarge(CommitContext context, EditedRegion region)
+    {
+        RegionTooLarge(logger, redactor.Redact(region.File).Value, context.Commit.Sha);
+        return Result<int>.Success(0);
+    }
+
     // An LF text's lines; a final line break ends the last line rather than starting an empty one.
     private static string[] Lines(string text)
     {
@@ -269,19 +298,47 @@ public sealed partial class SilentGitCorrectionDetector : ICorrectionDetector
         Message = "Silent corrections found no {File} in commit {Sha} (deleted, or git could not read it); its regions are gone.")]
     private static partial void CommittedFileUnreadable(ILogger logger, string file, string sha);
 
-    // What every file of one commit shares: the commit, its duplicate-patch answer, and the AI-written texts, read once
-    // per commit and only when a file needs them.
-    private sealed class CommitContext(Commit commit, bool patchScanned)
+    [LoggerMessage(EventId = 42, Level = LogLevel.Information,
+        Message = "Silent corrections skipped a region of {File} in commit {Sha}: it is too large to compare.")]
+    private static partial void RegionTooLarge(ILogger logger, string file, string sha);
+
+    // The AI-written texts of one run: read once, up to the run's last commit, and only when a file needs them.
+    private sealed class WrittenTexts(IAiEditMatchStore store, IReadOnlyList<Commit> commits)
     {
-        private Result<IReadOnlyList<AiWrittenText>>? written;
+        private Result<IReadOnlyList<AiWrittenText>>? all;
+
+        public async Task<Result<IReadOnlyList<AiWrittenText>>> AllAsync(CancellationToken cancellationToken) =>
+            all is { IsSuccess: true } known
+                ? known
+                : all = await store.ListWrittenBeforeAsync(commits.Max(commit => commit.Timestamp), cancellationToken)
+                    .ConfigureAwait(false);
+    }
+
+    // What every file of one commit shares: the commit, its duplicate-patch answer, and the AI-written texts made before
+    // it, chosen once per commit from the run's texts.
+    private sealed class CommitContext(Commit commit, bool patchScanned, WrittenTexts runTexts)
+    {
+        private IReadOnlyList<AiWrittenText>? written;
 
         public Commit Commit { get; } = commit;
 
         public bool PatchScanned { get; } = patchScanned;
 
-        public async Task<Result<IReadOnlyList<AiWrittenText>>> WrittenAsync(IAiEditMatchStore store, CancellationToken cancellationToken) =>
-            written is { IsSuccess: true } known
-                ? known
-                : written = await store.ListWrittenBeforeAsync(Commit.Timestamp, cancellationToken).ConfigureAwait(false);
+        public async Task<Result<IReadOnlyList<AiWrittenText>>> WrittenAsync(CancellationToken cancellationToken)
+        {
+            if (written is not null)
+            {
+                return Result<IReadOnlyList<AiWrittenText>>.Success(written);
+            }
+
+            var all = await runTexts.AllAsync(cancellationToken).ConfigureAwait(false);
+            if (!all.IsSuccess)
+            {
+                return all;
+            }
+
+            written = [.. all.Value.Where(text => text.Timestamp < Commit.Timestamp)];
+            return Result<IReadOnlyList<AiWrittenText>>.Success(written);
+        }
     }
 }

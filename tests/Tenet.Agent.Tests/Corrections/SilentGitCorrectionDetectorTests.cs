@@ -292,6 +292,71 @@ public sealed class SilentGitCorrectionDetectorTests
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    // The AI-written texts are read once per run, up to the last commit, and each commit sees only those before it.
+    [Fact]
+    public async Task TheAiWrittenTexts_AreReadOncePerRun_AndEachCommitSeesOnlyTextsBeforeIt()
+    {
+        aiEdits.Add(1, S1, 10, 0, File, null, "a();\nk();\n", T0);
+        aiEdits.Add(2, S1, 20, 0, "src/b.ts", null, "b();\nk();\n", T0.AddMinutes(6));
+        aiEdits.Add(9, S2, 5, 0, "src/other.ts", null, "late();", T0.AddMinutes(7));
+        commits.Add(Sha1, null, T0.AddMinutes(5), File);
+        commits.Add(Sha2, null, T0.AddMinutes(10), "src/b.ts");
+        git.Files[(Sha1, File)] = Ok("x();\nk();\n");
+        git.Files[(Sha2, "src/b.ts")] = Ok("y();\nk();\n");
+
+        await Detector().DetectAsync(Token);
+
+        Assert.Equal([T0.AddMinutes(10)], aiEdits.WrittenAskedBefore);
+        Assert.Equal(2, filter.Seen.Count);
+        Assert.Empty(filter.Seen[0].OtherAiWrittenTexts);
+        Assert.Equal(["a();\nk();\n", "late();"], filter.Seen[1].OtherAiWrittenTexts);
+    }
+
+    // DECISIONS P2-29 (g): a region past a size limit gives no correction, and its edits are still matched.
+    [Fact]
+    public async Task ARegionOverTheLineLimit_GivesNoCorrection_ButItsEditsAreMatched()
+    {
+        var lines = Enumerable.Range(0, SilentGitCorrectionDetector.MaxRegionLines + 1).Select(i => $"v{i}();").ToArray();
+        var write = aiEdits.Add(1, S1, 10, 0, File, null, string.Join('\n', lines) + "\n", T0);
+        commits.Add(Sha1, null, T0.AddMinutes(5), File);
+        lines[5] = "human();";
+        git.Files[(Sha1, File)] = Ok(string.Join('\n', lines) + "\n");
+
+        Assert.Equal(0, (await Detector().DetectAsync(Token)).Value);
+
+        Assert.Empty(filter.Seen);
+        Assert.Equal([(Sha1, Now, (IReadOnlyList<long>)[write.AiEdit.Id])], commits.Scanned, ScanComparer.Instance);
+    }
+
+    [Fact]
+    public async Task ARegionWithTooManyEqualLinePairs_GivesNoCorrection_ButItsEditsAreMatched()
+    {
+        var braces = string.Concat(Enumerable.Repeat("}\n", 3500));
+        var write = aiEdits.Add(1, S1, 10, 0, File, null, braces + "a();\n", T0);
+        commits.Add(Sha1, null, T0.AddMinutes(5), File);
+        git.Files[(Sha1, File)] = Ok(braces + "human();\n");
+
+        Assert.Equal(0, (await Detector().DetectAsync(Token)).Value);
+
+        Assert.Empty(filter.Seen);
+        Assert.Equal([(Sha1, Now, (IReadOnlyList<long>)[write.AiEdit.Id])], commits.Scanned, ScanComparer.Instance);
+    }
+
+    [Fact]
+    public async Task ARegionWhoseDiffIsOverTheEditDistanceLimit_GivesNoCorrection_ButItsEditsAreMatched()
+    {
+        var lines = Enumerable.Range(0, 3000).Select(i => $"v{i}();").ToArray();
+        var write = aiEdits.Add(1, S1, 10, 0, File, null, string.Join('\n', lines) + "\n", T0);
+        commits.Add(Sha1, null, T0.AddMinutes(5), File);
+        var committed = lines.Select((line, i) => i % 2 == 0 ? line : $"human{i}();");
+        git.Files[(Sha1, File)] = Ok(string.Join('\n', committed) + "\n");
+
+        Assert.Equal(0, (await Detector().DetectAsync(Token)).Value);
+
+        Assert.Empty(filter.Seen);
+        Assert.Equal([(Sha1, Now, (IReadOnlyList<long>)[write.AiEdit.Id])], commits.Scanned, ScanComparer.Instance);
+    }
+
     private static Result<string> Ok(string text) => Result<string>.Success(text);
 
     private static Redactor Redactor() => Tenet.Core.Redaction.Redactor.Create([]).Value;
@@ -374,7 +439,7 @@ public sealed class SilentGitCorrectionDetectorTests
             WrittenAskedBefore.Add(before);
             return Task.FromResult(Result<IReadOnlyList<AiWrittenText>>.Success(
                 [.. edits.Where(e => e.AiEdit.Timestamp < before).OrderBy(e => e.AiEdit.Id)
-                    .Select(e => new AiWrittenText(e.AiEdit.Id, e.AiEdit.AfterText))]));
+                    .Select(e => new AiWrittenText(e.AiEdit.Id, e.AiEdit.Timestamp, e.AiEdit.AfterText))]));
         }
     }
 

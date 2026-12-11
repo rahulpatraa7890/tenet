@@ -144,7 +144,7 @@ public sealed class SilentCorrectionQueryTests : IAsyncLifetime
 
         var written = (await aiEdits.ListWrittenBeforeAsync(T0.AddMinutes(5), Token)).Value;
 
-        Assert.Equal([(first, "one"), (second, "two")], written.Select(w => (w.AiEditId, w.Text)));
+        Assert.Equal([(first, T0, "one"), (second, T0.AddMinutes(1), "two")], written.Select(w => (w.AiEditId, w.Timestamp, w.Text)));
     }
 
     private static CancellationToken Token => StoreDatabase.Token;

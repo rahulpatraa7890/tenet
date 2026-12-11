@@ -11,7 +11,7 @@ public sealed class RegionLocatorTests
     [Fact]
     public void FR04_ARegionCommittedUnchanged_IsFoundAtItsLines()
     {
-        var span = RegionLocator.Find(["b", "c"], ["a", "b", "c", "d"]);
+        var span = Locate(["b", "c"], ["a", "b", "c", "d"]);
 
         Assert.Equal(new LineSpan(1, 2), span);
     }
@@ -19,7 +19,7 @@ public sealed class RegionLocatorTests
     [Fact]
     public void FR04_ARegionWithAChangedMiddleLine_SpansFromFirstToLastMatchedLine()
     {
-        var span = RegionLocator.Find(["b", "c", "d"], ["a", "b", "X", "d", "e"]);
+        var span = Locate(["b", "c", "d"], ["a", "b", "X", "d", "e"]);
 
         Assert.Equal(new LineSpan(1, 3), span);
     }
@@ -27,7 +27,7 @@ public sealed class RegionLocatorTests
     [Fact]
     public void FR04_ARegionMostlyRewritten_IsGone()
     {
-        var span = RegionLocator.Find(["one", "two", "three"], ["one", "x", "y", "z"]);
+        var span = Locate(["one", "two", "three"], ["one", "x", "y", "z"]);
 
         Assert.Null(span);
     }
@@ -37,7 +37,7 @@ public sealed class RegionLocatorTests
     [Fact]
     public void FR04_ChangedFirstAndLastLines_AreInsideTheSpan()
     {
-        var span = RegionLocator.Find(["a", "b", "c", "d", "e"], ["k", "x", "b", "c", "d", "y", "k"]);
+        var span = Locate(["a", "b", "c", "d", "e"], ["k", "x", "b", "c", "d", "y", "k"]);
 
         Assert.Equal(new LineSpan(1, 5), span);
     }
@@ -45,13 +45,13 @@ public sealed class RegionLocatorTests
     [Fact]
     public void TheWidenedSpan_IsClampedToTheFile()
     {
-        Assert.Equal(new LineSpan(0, 1), RegionLocator.Find(["a", "b", "c", "d"], ["b", "c"]));
+        Assert.Equal(new LineSpan(0, 1), Locate(["a", "b", "c", "d"], ["b", "c"]));
     }
 
     [Fact]
     public void ExactlyHalfTheNonBlankLinesMatched_IsAccepted()
     {
-        var span = RegionLocator.Find(["one", "two"], ["zero", "one", "x"]);
+        var span = Locate(["one", "two"], ["zero", "one", "x"]);
 
         Assert.Equal(new LineSpan(1, 2), span);
     }
@@ -59,7 +59,7 @@ public sealed class RegionLocatorTests
     [Fact]
     public void BlankLines_DoNotCountTowardsTheHalf()
     {
-        var span = RegionLocator.Find(["", "one", "", "two", ""], ["one", "x"]);
+        var span = Locate(["", "one", "", "two", ""], ["one", "x"]);
 
         Assert.Equal(new LineSpan(0, 1), span);
     }
@@ -67,7 +67,7 @@ public sealed class RegionLocatorTests
     [Fact]
     public void MatchedBlankLinesAlone_DoNotKeepARegion()
     {
-        var span = RegionLocator.Find(["one", "", "two"], ["x", "", "y"]);
+        var span = Locate(["one", "", "two"], ["x", "", "y"]);
 
         Assert.Null(span);
     }
@@ -75,25 +75,25 @@ public sealed class RegionLocatorTests
     [Fact]
     public void ARegionNotInTheFile_IsGone()
     {
-        Assert.Null(RegionLocator.Find(["a", "b"], ["x", "y"]));
+        Assert.Null(Locate(["a", "b"], ["x", "y"]));
     }
 
     [Fact]
     public void AnEmptyFile_HasNoRegion()
     {
-        Assert.Null(RegionLocator.Find(["a"], []));
+        Assert.Null(Locate(["a"], []));
     }
 
     [Fact]
     public void AnEmptyRegion_IsGone()
     {
-        Assert.Null(RegionLocator.Find([], ["a"]));
+        Assert.Null(Locate([], ["a"]));
     }
 
     [Fact]
     public void LinesAreMatchedInOrder()
     {
-        var span = RegionLocator.Find(["a", "b", "c"], ["c", "x", "a", "b"]);
+        var span = Locate(["a", "b", "c"], ["c", "x", "a", "b"]);
 
         Assert.Equal(new LineSpan(2, 3), span);
     }
@@ -103,8 +103,8 @@ public sealed class RegionLocatorTests
     {
         string[] file = ["a", "b", "x", "a", "b"];
 
-        Assert.Equal(RegionLocator.Find(["a", "b"], file), RegionLocator.Find(["a", "b"], file));
-        Assert.NotNull(RegionLocator.Find(["a", "b"], file));
+        Assert.Equal(Locate(["a", "b"], file), Locate(["a", "b"], file));
+        Assert.NotNull(Locate(["a", "b"], file));
     }
 
     [Fact]
@@ -113,8 +113,30 @@ public sealed class RegionLocatorTests
         var file = Enumerable.Range(0, 100_000).Select(i => i % 10 == 0 ? "}" : $"line {i};").ToArray();
         string[] region = ["line 50001;", "line 50002;", "changed;", "line 50004;"];
 
-        var span = RegionLocator.Find(region, file);
+        var span = Locate(region, file);
 
         Assert.Equal(new LineSpan(50_001, 50_004), span);
     }
+
+    // DECISIONS P2-29 (g): a region search over the equal line pair limit is not run.
+    [Fact]
+    public void MoreEqualLinePairsThanTheLimit_IsTooLarge()
+    {
+        var span = RegionLocator.Find(["}", "}", "a"], ["}", "}", "a"], maxEqualLinePairs: 4, out var tooLarge);
+
+        Assert.Null(span);
+        Assert.True(tooLarge);
+    }
+
+    [Fact]
+    public void EqualLinePairsAtTheLimit_AreSearched()
+    {
+        var span = RegionLocator.Find(["}", "}", "a"], ["}", "}", "a"], maxEqualLinePairs: 5, out var tooLarge);
+
+        Assert.Equal(new LineSpan(0, 2), span);
+        Assert.False(tooLarge);
+    }
+
+    private static LineSpan? Locate(IReadOnlyList<string> regionLines, IReadOnlyList<string> fileLines) =>
+        RegionLocator.Find(regionLines, fileLines, long.MaxValue, out _);
 }
