@@ -52,7 +52,7 @@ public sealed class LlmMigrationTests : IDisposable
             await insert.ExecuteNonQueryAsync(Token);
         }
 
-        var result = await new MigrationRunner(connections, clock, migrations).MigrateAsync(Token);
+        var result = await new MigrationRunner(connections, clock, migrations.Take(4).ToList()).MigrateAsync(Token);
 
         Assert.True(result.IsSuccess);
         await using var check = await connections.OpenAsync(Token);

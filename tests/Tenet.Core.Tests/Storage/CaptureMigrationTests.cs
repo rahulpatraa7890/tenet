@@ -30,9 +30,9 @@ public sealed class CaptureMigrationTests : IDisposable
         var result = await Runner().MigrateAsync(Token);
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(4L, await Scalar("SELECT MAX(version) FROM schema_version;"));
+        Assert.Equal((long)TenetMigrations.CreateReader().Read().Count, await Scalar("SELECT MAX(version) FROM schema_version;"));
         Assert.Equal(
-            ["ai_edits", "clusters", "commits", "corrections", "events", "llm_results", "llm_usage", "schema_version", "sessions"],
+            ["ai_edits", "clusters", "commits", "corrections", "events", "llm_results", "llm_usage", "rules", "schema_version", "sessions"],
             await Strings("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name;"));
     }
 
