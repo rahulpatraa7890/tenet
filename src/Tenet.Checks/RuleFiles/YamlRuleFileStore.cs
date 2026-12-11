@@ -102,7 +102,7 @@ public sealed class YamlRuleFileStore : IRuleFileStore
             }
 
             var rules = new List<RuleFile>();
-            var failures = new List<Error>();
+            var failures = new List<RuleFileFailure>();
             foreach (var entry in entries.OrderBy(entry => entry.Name, StringComparer.Ordinal))
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -118,7 +118,7 @@ public sealed class YamlRuleFileStore : IRuleFileStore
                 }
                 else
                 {
-                    failures.Add(loaded.Error);
+                    failures.Add(new RuleFileFailure(RuleIdOf(entry.Name), loaded.Error));
                 }
             }
 
@@ -207,4 +207,8 @@ public sealed class YamlRuleFileStore : IRuleFileStore
     }
 
     private static bool IsLink(FileSystemInfo entry) => RuleFolder.IsLink(entry);
+
+    // The rule id a file name stands for: `<id>.yml` with a slug id, else null (the name is then not shown).
+    private static string? RuleIdOf(string name) =>
+        name.EndsWith(Extension, StringComparison.Ordinal) && RuleId.IsValid(name[..^Extension.Length]) ? name[..^Extension.Length] : null;
 }

@@ -89,7 +89,7 @@ public sealed class RuleTestSuiteTests
         var store = new FakeStore
         {
             Rules = [Rule("a-rule")],
-            RuleFailures = [Invalid(".tenet/rules/bad-rule.yml: line 2, column 1: unknown key.")],
+            RuleFailures = [RuleFailure("bad-rule", ".tenet/rules/bad-rule.yml: line 2, column 1: unknown key.")],
             Tests = [Tests("a-rule")],
         };
 
@@ -106,7 +106,7 @@ public sealed class RuleTestSuiteTests
     {
         var store = new FakeStore
         {
-            RuleFailures = [Invalid(".tenet/rules/a-rule.yml: line 2, column 1: unknown key.")],
+            RuleFailures = [RuleFailure("a-rule", ".tenet/rules/a-rule.yml: line 2, column 1: unknown key.")],
             Tests = [Tests("a-rule")],
         };
 
@@ -185,7 +185,7 @@ public sealed class RuleTestSuiteTests
         var store = new FakeStore
         {
             Rules = [Rule("a-rule")],
-            RuleFailures = [Invalid(".tenet/rules/x-rule.yml: line 2, column 1: unknown key."), Invalid(".tenet/rules/other.yml: line 1, column 1: bad.")],
+            RuleFailures = [RuleFailure("x-rule", ".tenet/rules/x-rule.yml: line 2, column 1: unknown key."), RuleFailure("other", ".tenet/rules/other.yml: line 1, column 1: bad.")],
         };
 
         var report = (await new RuleTestSuite(store, new FakeTester()).RunAsync("x-rule", Token)).Value;
@@ -195,6 +195,28 @@ public sealed class RuleTestSuiteTests
         Assert.Equal(["rule 'x-rule': no rule file .tenet/rules/x-rule.yml loads, so it was not tested."], report.TestProblems);
         Assert.Equal([".tenet/rules/x-rule.yml: line 2, column 1: unknown key."], report.RuleFileProblems);
     }
+
+    // T3.3 review: one rule's view picks its own rule file failure by rule id, not by message text: `foo` does not show
+    // the problem of `foo-bar`, and a problem that belongs to no rule file (a bad name, the folder) is kept.
+    [Fact]
+    public async Task FR18_OneRulesView_ShowsItsOwnFailureById_AndProblemsOfNoRuleFile()
+    {
+        var store = new FakeStore
+        {
+            RuleFailures =
+            [
+                RuleFailure("foo-bar", ".tenet/rules/foo-bar.yml: line 1, column 1: bad."),
+                RuleFailure("foo", "foo's own problem."),
+                new RuleFileFailure(null, Invalid("a file in .tenet/rules is not named '<id>.yml'.")),
+            ],
+        };
+
+        var report = (await new RuleTestSuite(store, new FakeTester()).RunAsync("foo", Token)).Value;
+
+        Assert.Equal(["foo's own problem.", "a file in .tenet/rules is not named '<id>.yml'."], report.RuleFileProblems);
+    }
+
+    private static RuleFileFailure RuleFailure(string ruleId, string message) => new(ruleId, Invalid(message));
 
     private static Error Invalid(string message) => new(ErrorCode.ConfigInvalid, message);
 
@@ -230,7 +252,7 @@ public sealed class RuleTestSuiteTests
     {
         public IReadOnlyList<RuleFile> Rules { get; init; } = [];
 
-        public IReadOnlyList<Error> RuleFailures { get; init; } = [];
+        public IReadOnlyList<RuleFileFailure> RuleFailures { get; init; } = [];
 
         public IReadOnlyList<RuleTestFile> Tests { get; init; } = [];
 

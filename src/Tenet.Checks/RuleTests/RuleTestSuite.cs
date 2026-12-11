@@ -28,10 +28,10 @@ public sealed class RuleTestSuite
     {
         var loaded = await store.LoadAllAsync(cancellationToken).ConfigureAwait(false);
         var rules = loaded.IsSuccess ? loaded.Value.Rules.OrderBy(rule => rule.Id, StringComparer.Ordinal).ToList() : [];
-        var ruleFileProblems = loaded.IsSuccess ? loaded.Value.Failures.Select(failure => failure.Message).ToList() : [loaded.Error.Message];
+        IReadOnlyList<RuleFileFailure> ruleFileFailures = loaded.IsSuccess ? loaded.Value.Failures : [new RuleFileFailure(null, loaded.Error)];
         return ruleId is null
-            ? await RunAllAsync(rules, ruleFileProblems, cancellationToken).ConfigureAwait(false)
-            : await RunOneAsync(ruleId, rules, ruleFileProblems, cancellationToken).ConfigureAwait(false);
+            ? await RunAllAsync(rules, [.. ruleFileFailures.Select(failure => failure.Error.Message)], cancellationToken).ConfigureAwait(false)
+            : await RunOneAsync(ruleId, rules, ruleFileFailures, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<Result<RuleTestReport>> RunAllAsync(
@@ -70,14 +70,15 @@ public sealed class RuleTestSuite
     }
 
     private async Task<Result<RuleTestReport>> RunOneAsync(
-        string ruleId, IReadOnlyList<RuleFile> rules, IReadOnlyList<string> ruleFileProblems, CancellationToken cancellationToken)
+        string ruleId, IReadOnlyList<RuleFile> rules, IReadOnlyList<RuleFileFailure> ruleFileFailures, CancellationToken cancellationToken)
     {
         if (rules.FirstOrDefault(rule => rule.Id == ruleId) is not { } found)
         {
-            // Only this rule's own problem is shown: a rule file's errors start with its path (RuleFileLabel).
-            var own = ruleFileProblems
-                .Where(problem => problem.StartsWith(RuleFilePath(ruleId) + ":", StringComparison.Ordinal)
-                    || !problem.StartsWith(".tenet/rules/", StringComparison.Ordinal))
+            // This rule's own failure, picked by its rule id, and the problems that belong to no rule file (a name that is
+            // not a slug, the folder itself); another rule's failure is not shown.
+            var own = ruleFileFailures
+                .Where(failure => failure.RuleId is null || failure.RuleId == ruleId)
+                .Select(failure => failure.Error.Message)
                 .ToList();
             return Report([], own, [$"rule '{ruleId}': no rule file {RuleFilePath(ruleId)} loads, so it was not tested."]);
         }

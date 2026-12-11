@@ -32,7 +32,7 @@ public sealed class RuleFilesDiagnosticTests
     {
         var failure = new Error(ErrorCode.ConfigInvalid, ".tenet/rules/bad.yml: line 3, column 1: unknown key.");
 
-        var result = await Run(Result<RuleFileSet>.Success(new RuleFileSet([Sample()], [failure])));
+        var result = await Run(Result<RuleFileSet>.Success(new RuleFileSet([Sample()], [new RuleFileFailure("bad", failure)])));
 
         Assert.Equal(DiagnosticStatus.Fail, result.Status);
         Assert.Contains(".tenet/rules/bad.yml: line 3, column 1: unknown key.", result.Message, StringComparison.Ordinal);
