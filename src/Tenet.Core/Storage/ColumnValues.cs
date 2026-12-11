@@ -31,4 +31,23 @@ internal static class ColumnValues
         (Domain.ClusterStatus.Open, "open"),
         (Domain.ClusterStatus.Proposed, "proposed"),
         (Domain.ClusterStatus.Closed, "closed"));
+
+    public static readonly EnumColumn<RuleCandidateOrigin> RuleCandidateOrigin = new(
+        (Domain.RuleCandidateOrigin.Learned, "learned"),
+        (Domain.RuleCandidateOrigin.Words, "words"),
+        (Domain.RuleCandidateOrigin.Imported, "imported"));
+
+    public static readonly EnumColumn<RuleCandidateStatus> RuleCandidateStatus = new(
+        (Domain.RuleCandidateStatus.Proposed, "proposed"),
+        (Domain.RuleCandidateStatus.Approved, "approved"),
+        (Domain.RuleCandidateStatus.Rejected, "rejected"));
+
+    public static readonly EnumColumn<CandidateExampleKind> CandidateExampleKind = new(
+        (Domain.CandidateExampleKind.Invalid, "invalid"),
+        (Domain.CandidateExampleKind.Valid, "valid"));
+
+    public static readonly EnumColumn<CandidateExampleSource> CandidateExampleSource = new(
+        (Domain.CandidateExampleSource.Developer, "developer"),
+        (Domain.CandidateExampleSource.Llm, "llm"),
+        (Domain.CandidateExampleSource.Pack, "pack"));
 }
