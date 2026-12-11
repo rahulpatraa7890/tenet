@@ -27,7 +27,7 @@ public sealed class HostileRepositoryTests : IAsyncLifetime
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    public static TheoryData<string> Operations => ["log", "show", "diff", "staged diff", "hooks location", "index entries"];
+    public static TheoryData<string> Operations => ["log", "show", "diff", "staged diff", "hooks location", "index entries", "history", "commit changes"];
 
     // Plain git commands and the markers each one leaves in the hostile repository. Whether git stops at the failing
     // process filter or goes on to diff the files depends on its version and on timing, so the working-tree diff turns
@@ -107,6 +107,8 @@ public sealed class HostileRepositoryTests : IAsyncLifetime
             "staged diff" => (await client.StagedDiffAsync(1 << 24, Token)).IsSuccess,
             "hooks location" => (await client.HooksLocationAsync(Token)).IsSuccess,
             "index entries" => (await repository.Index().EntriesAsync(["a.txt"], Token)) is { IsSuccess: true, Value: [{ Path: "a.txt", IsGitlink: false }] },
+            "history" => (await client.FirstParentHistoryAsync(0, 10, 1 << 24, Token)) is { IsSuccess: true, Value.Commits.Count: 3 },
+            "commit changes" => await CommitChangesOfEveryCommitAsync(),
             _ => throw new ArgumentOutOfRangeException(nameof(operation)),
         };
 
@@ -126,6 +128,21 @@ public sealed class HostileRepositoryTests : IAsyncLifetime
         Assert.Equal([new DiffHunk("a.txt", 3, 1)], staged.Value);
         Assert.Equal("one\ntwo\n", show.Value);
         Assert.Empty(scripts.Written());
+    }
+
+    // The backtest's per-commit diff of the textconv'd file, for every commit of the history (DECISIONS P3-6 (f)).
+    private async Task<bool> CommitChangesOfEveryCommitAsync()
+    {
+        var history = await client.FirstParentHistoryAsync(0, 10, 1 << 24, Token);
+        foreach (var commit in history.Value.Commits)
+        {
+            if (!(await client.CommitChangesAsync(commit.Sha, commit.FirstParent, ["a.txt", "b.dat", "c.dat"], 1 << 24, Token)).IsSuccess)
+            {
+                return false;
+            }
+        }
+
+        return history.IsSuccess;
     }
 
     // A commit on top of HEAD with the same tree and a gpgsig header: enough for git to call gpg.program to verify it.

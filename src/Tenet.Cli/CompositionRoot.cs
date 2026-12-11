@@ -1,7 +1,10 @@
 using System.CommandLine;
 using Microsoft.Extensions.Logging;
+using Tenet.Agent.Backtests;
 using Tenet.Agent.Corrections.NoiseFilters;
+using Tenet.Checks.AstGrep;
 using Tenet.Checks.RuleFiles;
+using Tenet.Cli.Backtest;
 using Tenet.Cli.Doctor;
 using Tenet.Cli.Init;
 using Tenet.Cli.Learn;
@@ -16,6 +19,7 @@ using Tenet.Core.Logging;
 using Tenet.Core.Processes;
 using Tenet.Core.Redaction;
 using Tenet.Core.Repository;
+using Tenet.Core.Results;
 using Tenet.Core.Storage;
 using Tenet.Core.Time;
 
@@ -33,6 +37,9 @@ internal static class CompositionRoot
     private const int InternalFailureExitCode = 3;
 
     private static readonly TimeSpan GitTimeout = TimeSpan.FromSeconds(30);
+
+    // DECISIONS P3-6 (m): each git call and each ast-grep run of a backtest may take up to 60 s.
+    private static readonly TimeSpan BacktestProcessTimeout = TimeSpan.FromSeconds(60);
 
     /// <summary>Parses <paramref name="args"/>, runs the verb and returns the exit code; a failure inside Tenet is exit 3.</summary>
     public static int Run(IReadOnlyList<string> args, CliEnvironment environment)
@@ -87,6 +94,7 @@ internal static class CompositionRoot
         root.Subcommands.Add(InitCommand.Create((noHooks, cancellationToken) => RunInitAsync(environment, noHooks, cancellationToken)));
         root.Subcommands.Add(UninstallCommand.Create((purge, cancellationToken) => RunUninstallAsync(environment, purge, cancellationToken)));
         root.Subcommands.Add(DoctorCommand.Create((format, cancellationToken) => RunDoctorAsync(environment, format, cancellationToken)));
+        root.Subcommands.Add(BacktestCommand.Create(new BacktestHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, OpenBacktest)));
         return root;
     }
 
@@ -189,6 +197,49 @@ internal static class CompositionRoot
             new RuleFilesDiagnostic(new YamlRuleFileStore(repositoryRoot, files)),
         ];
     }
+
+    /// <summary>
+    /// The objects of <c>tenet backtest</c> for the repository at <paramref name="repositoryRoot"/> (SPEC.md §7.6; DECISIONS
+    /// P3-6): its repo config and log, the rule files, hardened git and the bundled ast-grep, each process with a 60 s limit
+    /// (P3-6 (m)). No database and no LLM.
+    /// </summary>
+    internal static Result<BacktestGraph> OpenBacktest(string repositoryRoot)
+    {
+        var config = new YamlRepoConfig(repositoryRoot).Load();
+        if (!config.IsSuccess)
+        {
+            return Result<BacktestGraph>.Failure(config.Error);
+        }
+
+        var redactor = Redactor.Create(config.Value.Redaction.ExtraPatterns);
+        if (!redactor.IsSuccess)
+        {
+            return Result<BacktestGraph>.Failure(redactor.Error);
+        }
+
+        var loggers = CreateLoggerFactory(repositoryRoot, redactor.Value, new SystemClock());
+        var gitRunner = new TimeoutProcessRunner(new SystemProcessRunner(), BacktestProcessTimeout);
+        var git = new GitClient(gitRunner, repositoryRoot);
+        var backtester = new Backtester(
+            git,
+            git,
+            new GitIndex(gitRunner, repositoryRoot),
+            new AstGrepCheckEngine(new TimeoutProcessRunner(new SystemProcessRunner(), BacktestProcessTimeout), BundledAstGrep()),
+            repositoryRoot,
+            config.Value.Learning.BacktestCommits,
+            loggers.CreateLogger<Backtester>(),
+            BacktestLimits.Default);
+        var service = new RuleBacktestService(new YamlRuleFileStore(repositoryRoot, new GuardedFiles()), backtester);
+        return Result<BacktestGraph>.Success(new BacktestGraph(service, loggers));
+    }
+
+    /// <summary>
+    /// The pinned ast-grep and Tenet's own config, beside the running executable: the build copies them there and the
+    /// release packs them there (DECISIONS P3-2 (b), P3-6 (p)). Never a path from a repository.
+    /// </summary>
+    internal static AstGrepPaths BundledAstGrep() => new(
+        Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "ast-grep.exe" : "ast-grep"),
+        Path.Combine(AppContext.BaseDirectory, "sgconfig.yml"));
 
     private static GitClient CreateGitClient(string repositoryRoot) => new(GitRunner(), repositoryRoot);
 

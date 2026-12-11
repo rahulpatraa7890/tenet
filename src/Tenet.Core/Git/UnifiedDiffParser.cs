@@ -3,20 +3,33 @@ using System.Globalization;
 namespace Tenet.Core.Git;
 
 /// <summary>
-/// Reads the new-side changed ranges from <c>git diff</c> output with fixed <c>a/</c> and <c>b/</c> prefixes
-/// (R-PAT-2). Lines inside a hunk are counted off by the hunk header, so content such as "+++ x" is never taken
-/// for a file header.
+/// Reads changed ranges from <c>git diff</c> output with fixed <c>a/</c> and <c>b/</c> prefixes (R-PAT-2). Lines inside a
+/// hunk are counted off by the hunk header, so content such as "+++ x" is never taken for a file header.
 /// </summary>
 internal static class UnifiedDiffParser
 {
+    private const string OldFileHeader = "--- ";
     private const string NewFileHeader = "+++ ";
+    private const string OldSidePrefix = "a/";
     private const string NewSidePrefix = "b/";
     private const string NoFile = "/dev/null";
 
-    public static IReadOnlyList<DiffHunk> Parse(string diff)
+    /// <summary>The new-side changed ranges, per file.</summary>
+    public static IReadOnlyList<DiffHunk> Parse(string diff) =>
+        [.. ParseLineChanges(diff)
+            .Where(file => !file.Deleted)
+            .SelectMany(file => file.Changes.Select(change => new DiffHunk(file.Path, change.NewStart, change.NewCount)))];
+
+    /// <summary>
+    /// Both sides of every hunk, per file in diff order (SPEC.md §7.6). A deleted file is named by its old path; a file
+    /// with no hunk (binary, or a mode change) is left out.
+    /// </summary>
+    public static IReadOnlyList<FileLineChanges> ParseLineChanges(string diff)
     {
-        var hunks = new List<DiffHunk>();
-        string? file = null;
+        var files = new List<FileLineChanges>();
+        string? oldPath = null;
+        string? newPath = null;
+        List<LineChange>? changes = null;
         int oldLeft = 0, newLeft = 0;
         foreach (var line in diff.Split('\n'))
         {
@@ -26,23 +39,30 @@ internal static class UnifiedDiffParser
             }
             else if (line.StartsWith("diff ", StringComparison.Ordinal))
             {
-                file = null;
+                (oldPath, newPath, changes) = (null, null, null);
+            }
+            else if (line.StartsWith(OldFileHeader, StringComparison.Ordinal))
+            {
+                oldPath = SidePath(line[OldFileHeader.Length..], OldSidePrefix);
             }
             else if (line.StartsWith(NewFileHeader, StringComparison.Ordinal))
             {
-                file = NewSidePath(line[NewFileHeader.Length..]);
+                newPath = SidePath(line[NewFileHeader.Length..], NewSidePrefix);
             }
             else if (line.StartsWith("@@ ", StringComparison.Ordinal) && TryReadHunkHeader(line, out var hunk))
             {
                 (oldLeft, newLeft) = (hunk.OldCount, hunk.NewCount);
-                if (file is not null)
+                if (changes is null && (newPath ?? oldPath) is { } path)
                 {
-                    hunks.Add(new DiffHunk(file, hunk.NewStart, hunk.NewCount));
+                    changes = [];
+                    files.Add(new FileLineChanges(path, newPath is null, changes));
                 }
+
+                changes?.Add(hunk);
             }
         }
 
-        return hunks;
+        return files;
     }
 
     private static void CountContentLine(string line, ref int oldLeft, ref int newLeft)
@@ -62,26 +82,26 @@ internal static class UnifiedDiffParser
         }
     }
 
-    private static string? NewSidePath(string text)
+    private static string? SidePath(string text, string prefix)
     {
         var path = text.StartsWith('"') ? GitPathUnquoter.Unquote(text) : text.TrimEnd('\t');
-        return path is not null && path.StartsWith(NewSidePrefix, StringComparison.Ordinal) && path != NoFile
-            ? path[NewSidePrefix.Length..]
+        return path is not null && path.StartsWith(prefix, StringComparison.Ordinal) && path != NoFile
+            ? path[prefix.Length..]
             : null;
     }
 
     // "@@ -<old start>[,<old count>] +<new start>[,<new count>] @@ ..."; a missing count means 1.
-    private static bool TryReadHunkHeader(string line, out (int OldCount, int NewStart, int NewCount) hunk)
+    private static bool TryReadHunkHeader(string line, out LineChange hunk)
     {
-        hunk = default;
+        hunk = new LineChange(0, 0, 0, 0);
         var parts = line.Split(' ', 4);
-        if (parts.Length < 3 || !TryReadRange(parts[1], '-', out _, out var oldCount)
+        if (parts.Length < 3 || !TryReadRange(parts[1], '-', out var oldStart, out var oldCount)
             || !TryReadRange(parts[2], '+', out var newStart, out var newCount))
         {
             return false;
         }
 
-        hunk = (oldCount, newStart, newCount);
+        hunk = new LineChange(oldStart, oldCount, newStart, newCount);
         return true;
     }
 

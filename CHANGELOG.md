@@ -155,6 +155,15 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   AI tool and git do not wait for it; a start that fails, or a hook already out of time, is logged and the hook goes
   on as before.
 - The database gains the `leases` table (migration 007), which keeps one `tenet learn` running at a time.
+- `tenet backtest <rule-id>` re-runs the backtest of the approved rule `.tenet/rules/<rule-id>.yml` and prints its
+  past catches and current hits; it writes nothing and makes no LLM call. It reads the last `learning.backtest_commits`
+  commits on the first-parent history from HEAD that change a file the rule checks. A past catch is a hit on a line a
+  commit added that a later commit changed or removed with no hit left in its place; a current hit is a hit in the
+  tracked files as they are now. Commits are shown by their first 12 characters, never as a URL. A commit or file
+  version too large to read is skipped and counted. Exit 0 when done (also in a repository with no commit), 1 for a
+  git or ast-grep failure or a timeout (60 s per git call and per ast-grep run), 2 for no argument, an unknown rule
+  id, a rule file that does not load, no `.tenet/`, an invalid config, or a candidate id (an argument of only digits;
+  `tenet: backtest: candidate ids are not supported yet.`). The pinned ast-grep and its config now sit beside `tenet`.
 
 ### Fixed
 

@@ -11,10 +11,16 @@ namespace Tenet.Core.Git;
 /// runs its commands with every flag of SPEC.md §7.13. The runner it is given carries the time limit (R-PERF-4); the
 /// repository root comes from Tenet, never from repository content. Questions about the index are <see cref="GitIndex"/>.
 /// </summary>
-public sealed class GitClient : IGitClient
+public sealed class GitClient : IGitClient, IGitHistory
 {
     // %x00 before each record: an empty field marks where the next commit starts, since a file name is never empty.
     private const string LogFormat = "--format=%x00%H%x00%cI%x00%an%x00%B";
+
+    // The backtest's listing: each commit's sha and parents, then its file names (DECISIONS P3-6 (c)).
+    private const string HistoryFormat = "--format=%x00%H%x00%P";
+
+    // A path given to git is never read as a pattern (pathspec magic).
+    private const string LiteralPathspec = ":(literal)";
 
     // git config exits with 1 when no key matches.
     private const int ConfigNoMatchExitCode = 1;
@@ -144,6 +150,104 @@ public sealed class GitClient : IGitClient
             GitCommandLine.History(safety.Value, "show", ["--end-of-options", $"{revision}:{path}", "--"], maxOutputBytes),
             cancellationToken).ConfigureAwait(false);
         return show.IsSuccess ? Result<string>.Success(show.Value.StandardOutput) : Result<string>.Failure(show.Error);
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<HistoryPage>> FirstParentHistoryAsync(
+        int skip, int maxCount, int maxOutputBytes, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(skip);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxCount, 1);
+        var safety = await git.SafetyAsync(cancellationToken).ConfigureAwait(false);
+        if (!safety.IsSuccess)
+        {
+            return Result<HistoryPage>.Failure(safety.Error);
+        }
+
+        // --diff-merges and --root are explicit, so log.showRoot or a diff setting in the repository's config cannot change
+        // which files a merge or a root commit lists.
+        var log = await git.RunAsync(
+            GitCommandLine.History(
+                safety.Value,
+                "log",
+                [
+                    "-z", "--name-only", "--first-parent", "--diff-merges=first-parent", "--root", HistoryFormat,
+                    $"--skip={skip}", $"--max-count={maxCount}", "--end-of-options", "HEAD", "--",
+                ],
+                maxOutputBytes),
+            cancellationToken).ConfigureAwait(false);
+        if (!log.IsSuccess)
+        {
+            return Result<HistoryPage>.Failure(log.Error);
+        }
+
+        var commits = GitHistoryParser.Parse(log.Value.StandardOutput);
+        return commits.IsSuccess
+            ? Result<HistoryPage>.Success(new HistoryPage(commits.Value, log.Value.StandardOutputBytes.Length))
+            : Result<HistoryPage>.Failure(commits.Error);
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<IReadOnlyList<FileLineChanges>>> CommitChangesAsync(
+        string commit, string? firstParent, IReadOnlyList<string> paths, int maxOutputBytes, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(commit);
+        ArgumentNullException.ThrowIfNull(paths);
+        if (paths.Count == 0)
+        {
+            return Result<IReadOnlyList<FileLineChanges>>.Success([]);
+        }
+
+        var safety = await git.SafetyAsync(cancellationToken).ConfigureAwait(false);
+        if (!safety.IsSuccess)
+        {
+            return Result<IReadOnlyList<FileLineChanges>>.Failure(safety.Error);
+        }
+
+        var changes = new List<FileLineChanges>();
+        var used = 0;
+        foreach (var batch in PathBatches(paths))
+        {
+            // `literal`: a path from git's own listing is never read as a pattern.
+            var diff = await git.RunAsync(
+                GitCommandLine.Diff(
+                    safety.Value,
+                    ["--unified=0", "--end-of-options", firstParent ?? safety.Value.EmptyTree, commit, "--", .. batch.Select(path => LiteralPathspec + path)],
+                    maxOutputBytes - used),
+                cancellationToken).ConfigureAwait(false);
+            if (!diff.IsSuccess)
+            {
+                return Result<IReadOnlyList<FileLineChanges>>.Failure(diff.Error);
+            }
+
+            used += diff.Value.StandardOutputBytes.Length;
+            changes.AddRange(UnifiedDiffParser.ParseLineChanges(diff.Value.StandardOutput));
+        }
+
+        return Result<IReadOnlyList<FileLineChanges>>.Success(changes);
+    }
+
+    // Windows limits a command line to 32,767 characters: the paths go in batches of at most this many characters each,
+    // counted as Windows quotes them; the rest of the command line stays far below the remainder.
+    private static IEnumerable<IReadOnlyList<string>> PathBatches(IReadOnlyList<string> paths)
+    {
+        const int Budget = 16_000;
+        var batch = new List<string>();
+        var length = 0;
+        foreach (var path in paths)
+        {
+            var cost = path.Length + LiteralPathspec.Length + 3 + path.Count(character => character is '"' or '\\');
+            if (batch.Count > 0 && length + cost > Budget)
+            {
+                yield return batch;
+                (batch, length) = ([], 0);
+            }
+
+            batch.Add(path);
+            length += cost;
+        }
+
+        yield return batch;
     }
 
     /// <inheritdoc />

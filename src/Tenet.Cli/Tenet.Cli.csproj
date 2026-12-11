@@ -32,4 +32,15 @@
 
   <Import Project="../../tools/ast-grep/AstGrep.targets" />
 
+  <!--
+    DECISIONS P3-6 (p): the pinned ast-grep (checked by VerifyAstGrep) and Tenet's own sgconfig.yml sit beside tenet in
+    the build output and the publish folder; the CLI finds them only there (AppContext.BaseDirectory), never in a repo.
+  -->
+  <Target Name="BundleAstGrep" BeforeTargets="AssignTargetPaths" DependsOnTargets="VerifyAstGrep">
+    <ItemGroup>
+      <None Include="$(AstGrepBinaryPath)" Link="$(_AstGrepBinaryName)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+      <None Include="$(_AstGrepToolsDir)sgconfig.yml" Link="sgconfig.yml" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+
 </Project>
