@@ -79,6 +79,22 @@ public sealed class BacktestVerbTests : IDisposable
         Assert.StartsWith("tenet: backtest no-console: 0 past catch(es) in the last 0 commit(s)", stdout, StringComparison.Ordinal);
     }
 
+    // R-SEC-9: a file name with an escape sequence is printed escaped. Windows refuses control characters in names.
+    [Fact]
+    public void FR08_AFileNameWithAnEscapeSequence_IsPrintedEscaped()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows refuses a control character in a file name.");
+        WriteRule("no-console", NoConsole);
+        Directory.CreateDirectory(Path.Combine(repository.Root, "src"));
+        repository.Commit("src/\u001b[31m.ts", "console.log(1);\n", "a log in an odd name");
+
+        var (exitCode, stdout, _) = Backtest("no-console");
+
+        Assert.Equal(0, exitCode);
+        Assert.DoesNotContain('\u001b', stdout);
+        Assert.Contains("current hit  src/\\x1B[31m.ts:1", stdout, StringComparison.Ordinal);
+    }
+
     // DECISIONS P3-6 (b): candidate ids come with PLAN T3.6b.
     [Fact]
     public void FR08_ACandidateId_ExitsTwo_UntilT36b()

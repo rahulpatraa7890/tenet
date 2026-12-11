@@ -52,6 +52,14 @@ public sealed class RuleFileMatcherContractTests
     [InlineData("{a,{b,x}}.ts")]
     [InlineData("{*.ts,foo}")]
     [InlineData("{}")]
+    [InlineData("a{b,}.ts")]
+    [InlineData("{src/,}*/c.ts")]
+    [InlineData("{,ab/}c.ts")]
+    [InlineData("a{}.ts")]
+    [InlineData("{**/a,b}.ts")]
+    [InlineData("{x,**/c}.ts")]
+    [InlineData("src/{**/c,b}.ts")]
+    [InlineData("{src/,}**/c.ts")]
     [InlineData("SRC/*.ts")]
     [InlineData("A.ts")]
     [InlineData("**/.e.ts")]
@@ -79,6 +87,6 @@ public sealed class RuleFileMatcherContractTests
         var astGrep = run.Value.Select(hit => hit.File).Order(StringComparer.Ordinal).ToArray();
         var matcher = RuleFileMatcher.For(rule);
         var ours = files.Where(matcher.Matches).Order(StringComparer.Ordinal).ToArray();
-        Assert.Equal(astGrep, ours);
+        Assert.Equal(string.Join(" ", astGrep), string.Join(" ", ours));
     }
 }

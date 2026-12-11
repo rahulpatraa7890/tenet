@@ -201,6 +201,59 @@ public sealed class BacktesterTests : IAsyncLifetime
         Assert.InRange(evidence.CommitsScanned, 1, 5);
     }
 
+    // DECISIONS P3-6 (t): a listing over one page's limit is read again folder by folder, so every current hit is found.
+    [Fact]
+    public async Task RSec16_AnIndexListingOverOnePage_IsReadInPages_AndFindsEveryHit()
+    {
+        string[] files = ["src/a.ts", "src/x/b.ts", "src/x/y/c.ts", "src/z/d.ts", "lib/e.ts", "top.ts"];
+        foreach (var file in files)
+        {
+            repository.Write(file, "console.log(1);\n");
+        }
+
+        await repository.CommitAllAsync("add");
+
+        // One index record is about 60 bytes: a page of 250 bytes holds a few, never the whole listing.
+        var evidence = await RunAsync(limits: BacktestLimits.Default with { IndexPageBytes = 250 });
+
+        Assert.False(evidence.CurrentHitsIncomplete);
+        Assert.Equal(
+            ["src/a.ts", "src/x/b.ts", "src/x/y/c.ts", "src/z/d.ts"],
+            evidence.CurrentHits.Select(hit => hit.File));
+    }
+
+    // DECISIONS P3-6 (t): past the overall file limit the listing stops; the hits found so far are kept, and the
+    // evidence says the current hits are incomplete. Not a failure.
+    [Fact]
+    public async Task RSec16_PastTheTrackedFileLimit_CurrentHitsAreIncomplete_AndNotAFailure()
+    {
+        foreach (var file in new[] { "src/a.ts", "src/b.ts", "src/c.ts" })
+        {
+            repository.Write(file, "console.log(1);\n");
+        }
+
+        await repository.CommitAllAsync("add");
+
+        var evidence = await RunAsync(limits: BacktestLimits.Default with { MaxTrackedFiles = 2 });
+
+        Assert.True(evidence.CurrentHitsIncomplete);
+        Assert.Equal(2, evidence.CurrentHitCount);
+    }
+
+    // DECISIONS P3-6 (t): a page still over its limit (here every page) is recorded as incomplete, not a failure.
+    [Fact]
+    public async Task RSec16_APageStillOverItsLimit_MakesCurrentHitsIncomplete_AndIsNotAFailure()
+    {
+        repository.Write("src/a.ts", "console.log(1);\n");
+        await repository.CommitAllAsync("add");
+
+        var evidence = await RunAsync(limits: BacktestLimits.Default with { IndexPageBytes = 10 });
+
+        Assert.True(evidence.CurrentHitsIncomplete);
+        Assert.Empty(evidence.CurrentHits);
+        Assert.Equal(1, evidence.CommitsScanned);
+    }
+
     [Fact]
     public async Task FR08_ARuleTheEngineRejects_FailsTheBacktest()
     {

@@ -35,38 +35,41 @@ public sealed class RuleFileMatcher
             && globs.Any(glob => glob.IsMatch(path));
     }
 
-    // ast-grep 0.51.3 (globset with literal separators off, measured in DECISIONS P3-6): `*` and `?` also match `/`;
-    // `**/` at the start, and `/**/` inside, match zero or more folders; `[...]` is a class (`!` or `^` negates, a
-    // leading `]` is literal); `{a,b}` is an alternation that may nest. Everything else is literal and case-sensitive.
+    // ast-grep 0.51.3 (globset with literal separators off, measured in DECISIONS P3-6 (d)): `*` and `?` also match `/`;
+    // `**/` at the start of the glob or of an alternative, and `/**/` inside, match zero or more folders; `[...]` is a
+    // class (`!` or `^` negates, a leading `]` is literal); `{a,b}` is an alternation that may nest, whose empty
+    // alternatives are dropped (`{}` adds nothing). Everything else, a backslash included, is literal and case-sensitive.
     private static Regex? Compile(string glob)
     {
-        var pattern = new StringBuilder(@"\A(?:");
-        var depth = 0;
+        // One list of alternatives per open `{`; the bottom one is the whole glob, with a single alternative.
+        var open = new Stack<List<StringBuilder>>();
+        open.Push([new StringBuilder()]);
         for (var i = 0; i < glob.Length;)
         {
-            if (i == 0 && glob.StartsWith("**/", StringComparison.Ordinal))
+            var current = open.Peek()[^1];
+            if (current.Length == 0 && (i == 0 || open.Count > 1) && string.CompareOrdinal(glob, i, "**/", 0, 3) == 0)
             {
-                pattern.Append("(?:.*/)?");
+                current.Append("(?:.*/)?");
                 i += 3;
             }
             else if (string.CompareOrdinal(glob, i, "/**/", 0, 4) == 0)
             {
-                pattern.Append("/(?:.*/)?");
+                current.Append("/(?:.*/)?");
                 i += 4;
             }
             else if (glob[i] == '*')
             {
-                pattern.Append(".*");
+                current.Append(".*");
                 i++;
             }
             else if (glob[i] == '?')
             {
-                pattern.Append('.');
+                current.Append('.');
                 i++;
             }
             else if (glob[i] == '[')
             {
-                if (ReadClass(glob, i, pattern) is not { } next)
+                if (ReadClass(glob, i, current) is not { } next)
                 {
                     return null;
                 }
@@ -75,37 +78,40 @@ public sealed class RuleFileMatcher
             }
             else if (glob[i] == '{')
             {
-                pattern.Append("(?:");
-                depth++;
+                open.Push([new StringBuilder()]);
                 i++;
             }
-            else if (glob[i] == ',' && depth > 0)
+            else if (glob[i] == ',' && open.Count > 1)
             {
-                pattern.Append('|');
+                open.Peek().Add(new StringBuilder());
                 i++;
             }
-            else if (glob[i] == '}' && depth > 0)
+            else if (glob[i] == '}' && open.Count > 1)
             {
-                pattern.Append(')');
-                depth--;
+                var alternatives = open.Pop().Where(alternative => alternative.Length > 0).ToArray();
+                if (alternatives.Length > 0)
+                {
+                    open.Peek()[^1].Append("(?:").AppendJoin('|', alternatives).Append(')');
+                }
+
                 i++;
             }
             else
             {
-                pattern.Append(Regex.Escape(glob[i].ToString()));
+                current.Append(Regex.Escape(glob[i].ToString()));
                 i++;
             }
         }
 
-        if (depth != 0)
+        if (open.Count != 1)
         {
             return null;
         }
 
-        pattern.Append(@")\z");
         try
         {
-            return new Regex(pattern.ToString(), RegexOptions.CultureInvariant | RegexOptions.Singleline | RegexOptions.NonBacktracking);
+            return new Regex(
+                $@"\A(?:{open.Pop()[0]})\z", RegexOptions.CultureInvariant | RegexOptions.Singleline | RegexOptions.NonBacktracking);
         }
         catch (ArgumentException)
         {

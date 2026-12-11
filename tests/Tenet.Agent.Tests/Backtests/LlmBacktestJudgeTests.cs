@@ -97,6 +97,19 @@ public sealed class LlmBacktestJudgeTests : IAsyncLifetime
         Assert.InRange(llm.Requests[0].Messages[^1].Text.Length, 1, 4500);
     }
 
+    // R-SEC-1: the snippet is redacted before it is cut, so a secret across the 4,000-character cut leaves no fragment.
+    [Fact]
+    public async Task FR08_ASecretAcrossTheCut_IsRedactedWhole()
+    {
+        const string Secret = "ghp_0123456789abcdefghijklmnopqrstuvwxyz";
+        files.Add("src/long.ts", new string('x', 3990) + " " + Secret + "\n");
+        llm.Reply(Real);
+
+        await LabelAsync(Evidence(("src/long.ts", 1)));
+
+        Assert.DoesNotContain("ghp_", llm.Requests[0].Messages[^1].Text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task FR08_AnOutputInvalidThreeTimes_LeavesThatHitUnlabelled_AndLabellingGoesOn()
     {

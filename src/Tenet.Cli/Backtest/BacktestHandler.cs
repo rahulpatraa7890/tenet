@@ -73,7 +73,7 @@ internal sealed class BacktestHandler
 
     private async Task<int> FailAsync(Error failure)
     {
-        await error.WriteLineAsync($"tenet: backtest failed: {failure.Message.ReplaceLineEndings(" ")}").ConfigureAwait(false);
+        await error.WriteLineAsync($"tenet: backtest failed: {TerminalText.Escape(failure.Message)}").ConfigureAwait(false);
         return SetupErrors.Contains(failure.Code) ? VerbExitCode.UsageOrConfigError : VerbExitCode.NotDone;
     }
 }

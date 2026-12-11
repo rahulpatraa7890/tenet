@@ -184,6 +184,39 @@ public sealed class GitHistoryTests : IAsyncLifetime
         Assert.Equal(["[ab].ts"], changes.Value.Select(file => file.Path));
     }
 
+    // A repository's diff.interHunkContext must not merge -U0 hunks: a merged hunk would mark unchanged lines as changed.
+    [Fact]
+    public async Task FR08_CommitChanges_KeepHunksApart_WhateverTheRepositorysInterHunkContext()
+    {
+        await repository.GitAsync("config", "diff.interHunkContext", "5");
+        repository.Write("a.ts", "1\n2\n3\n4\n5\n");
+        var parent = await repository.CommitAllAsync("root");
+        repository.Write("a.ts", "ONE\n2\n3\n4\nFIVE\n");
+        var commit = await repository.CommitAllAsync("change");
+
+        var changes = await client.CommitChangesAsync(commit, parent, ["a.ts"], Limit, Token);
+
+        Assert.Equal([new LineChange(1, 1, 1, 1), new LineChange(5, 1, 5, 1)], Assert.Single(changes.Value).Changes);
+    }
+
+    // A file name that starts with `-` is a path, never an option, in the history listing and the diff.
+    [Fact]
+    public async Task FR19_AFileNameStartingWithADash_IsReadAsAPath()
+    {
+        repository.Write("-a.ts", "1\n");
+        var parent = await repository.CommitAllAsync("root");
+        repository.Write("-a.ts", "2\n");
+        var commit = await repository.CommitAllAsync("change");
+
+        var history = await client.FirstParentHistoryAsync(0, 10, Limit, Token);
+        var changes = await client.CommitChangesAsync(commit, parent, ["-a.ts"], Limit, Token);
+
+        Assert.Equal(["-a.ts"], history.Value.Commits[0].Files);
+        var file = Assert.Single(changes.Value);
+        Assert.Equal("-a.ts", file.Path);
+        Assert.Equal([new LineChange(1, 1, 1, 1)], file.Changes);
+    }
+
     [Fact]
     public async Task RSec16_CommitChangesOverTheLimit_IsProcessOutputTooLarge()
     {

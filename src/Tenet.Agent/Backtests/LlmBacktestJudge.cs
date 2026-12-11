@@ -57,7 +57,9 @@ public sealed class LlmBacktestJudge : IBacktestJudge
                 continue;
             }
 
-            var input = new LlmInput([summarySection], [new PromptSection("snippet", redactor.Redact(snippet))]);
+            // Redacted before the cut, so a secret across the cut is replaced whole (R-SEC-1); the cut text is wrapped again.
+            var cut = SnippetCut.Cut(redactor.Redact(snippet).Value, (2 * ContextLines) + 1);
+            var input = new LlmInput([summarySection], [new PromptSection("snippet", redactor.Redact(cut))]);
             var judged = await runner.RunAsync(C5Call.Call, input, cancellationToken).ConfigureAwait(false);
             if (judged.IsSuccess)
             {
@@ -77,7 +79,7 @@ public sealed class LlmBacktestJudge : IBacktestJudge
         return Result<BacktestEvidence>.Success(evidence with { CurrentHits = hits });
     }
 
-    // The hit's line with up to five lines before and after it, cut to 4,000 characters; null when the file cannot be read.
+    // The hit's line with up to five lines before and after it; null when the file cannot be read.
     private string? Snippet(CurrentHit hit)
     {
         var text = files.ReadText(repoRoot, hit.File, MaxFileBytes);
@@ -89,6 +91,6 @@ public sealed class LlmBacktestJudge : IBacktestJudge
         var lines = LineEndings.ToLf(text.Value).Split('\n');
         var first = Math.Max(hit.Line - ContextLines, 1);
         var last = Math.Min(hit.Line + ContextLines, lines.Length);
-        return first > last ? null : SnippetCut.Cut(string.Join('\n', lines[(first - 1)..last]), (2 * ContextLines) + 1);
+        return first > last ? null : string.Join('\n', lines[(first - 1)..last]);
     }
 }

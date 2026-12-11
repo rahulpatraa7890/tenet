@@ -160,7 +160,7 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   commits on the first-parent history from HEAD that change a file the rule checks. A past catch is a hit on a line a
   commit added that a later commit changed or removed with no hit left in its place; a current hit is a hit in the
   tracked files as they are now. Commits are shown by their first 12 characters, never as a URL. A commit or file
-  version too large to read is skipped and counted. Exit 0 when done (also in a repository with no commit), 1 for a
+  version too large to read is skipped and counted. A repository with more than 200,000 tracked files, or a folder whose index listing is over 1 MiB, gives incomplete current hits, and the output says so. File names and messages are escaped for the terminal. Exit 0 when done (also in a repository with no commit), 1 for a
   git or ast-grep failure or a timeout (60 s per git call and per ast-grep run), 2 for no argument, an unknown rule
   id, a rule file that does not load, no `.tenet/`, an invalid config, or a candidate id (an argument of only digits;
   `tenet: backtest: candidate ids are not supported yet.`). The pinned ast-grep and its config now sit beside `tenet`.

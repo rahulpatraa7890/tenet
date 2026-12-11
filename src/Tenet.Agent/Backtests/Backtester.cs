@@ -25,7 +25,7 @@ public sealed class Backtester : IBacktester
     public Backtester(
         IGitClient git,
         IGitHistory gitHistory,
-        IGitIndex index,
+        IGitIndexListing index,
         ICheckEngine engine,
         string repoRoot,
         int windowLimit,
@@ -42,7 +42,7 @@ public sealed class Backtester : IBacktester
         ArgumentNullException.ThrowIfNull(limits);
         history = new BacktestHistory(git, gitHistory, windowLimit, limits);
         pastCatches = new PastCatchFinder(git, gitHistory, engine, limits, logger);
-        currentHits = new CurrentHitFinder(index, engine, repoRoot);
+        currentHits = new CurrentHitFinder(index, engine, repoRoot, limits);
         this.windowLimit = windowLimit;
     }
 
@@ -71,6 +71,7 @@ public sealed class Backtester : IBacktester
 
         var scanned = new BacktestWindow(
             window.Value.Commits.Count, windowLimit, window.Value.HistoryLimitReached, caught.Value.SkippedCommits, caught.Value.SkippedFiles);
-        return Result<BacktestEvidence>.Success(BacktestEvidence.Create(scanned, caught.Value.Catches, hits.Value));
+        var evidence = BacktestEvidence.Create(scanned, caught.Value.Catches, hits.Value.Hits) with { CurrentHitsIncomplete = !hits.Value.Complete };
+        return Result<BacktestEvidence>.Success(evidence);
     }
 }

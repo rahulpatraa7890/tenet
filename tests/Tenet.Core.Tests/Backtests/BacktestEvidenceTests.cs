@@ -29,7 +29,7 @@ public sealed class BacktestEvidenceTests
             + "\"skipped_files\":1,\"past_catch_count\":1,\"past_catches\":[{\"commit\":\"" + ShaA + "\",\"fixed_by\":\"" + ShaB
             + "\",\"file\":\"src/a.ts\",\"line\":4}],\"past_catches_truncated\":false,\"current_hit_count\":2,\"current_hits\":["
             + "{\"file\":\"src/b.ts\",\"line\":9,\"label\":{\"likely_real\":true,\"reason\":\"a real call\"}},"
-            + "{\"file\":\"src/c.ts\",\"line\":2,\"label\":null}],\"current_hits_truncated\":false}",
+            + "{\"file\":\"src/c.ts\",\"line\":2,\"label\":null}],\"current_hits_truncated\":false,\"current_hits_incomplete\":false}",
             json);
     }
 
@@ -111,4 +111,28 @@ public sealed class BacktestEvidenceTests
     }
 
     private static BacktestWindow Window() => new(1, 200, false, 0, 0);
+
+    // R-SEC-16: dropping entries always ends. A redactor that makes even the JSON of empty lists too large stops the
+    // cutting once both lists are empty, instead of halving empty lists forever.
+    [Fact]
+    public void RSec16_WhenNothingIsLeftToDrop_TheCuttingStops()
+    {
+        var evidence = BacktestEvidence.Create(
+            Window(), [new PastCatch(ShaA, ShaB, "a.ts", 1)], [new CurrentHit("a.ts", 1, null)]);
+
+        var json = BacktestEvidenceJson.Serialize(evidence, new GrowingRedactor()).Value;
+
+        using var document = JsonDocument.Parse(json[..json.IndexOf('\n', StringComparison.Ordinal)]);
+        Assert.Equal(0, document.RootElement.GetProperty("current_hits").GetArrayLength());
+        Assert.Equal(0, document.RootElement.GetProperty("past_catches").GetArrayLength());
+        Assert.Equal(1, document.RootElement.GetProperty("past_catch_count").GetInt32());
+    }
+
+    // Refuses each string, so the whole JSON is redacted as one text, which it makes larger than the limit.
+    private sealed class GrowingRedactor : IRedactor
+    {
+        public Redacted<string> Redact(string text) => text.StartsWith('{')
+            ? new Redacted<string>(text + "\n" + new string('x', BacktestEvidenceJson.MaxBytes))
+            : throw new ArgumentException("one string at a time is refused");
+    }
 }

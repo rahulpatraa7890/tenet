@@ -15,24 +15,28 @@ public static class BacktestEvidenceJson
     /// <summary>The most UTF-8 bytes of the stored JSON.</summary>
     public const int MaxBytes = 256 * 1024;
 
-    /// <summary>The redacted JSON of <paramref name="evidence"/>, cut to fit <see cref="MaxBytes"/>.</summary>
+    /// <summary>
+    /// The redacted JSON of <paramref name="evidence"/>, cut to fit <see cref="MaxBytes"/>. The cutting stops when both lists
+    /// are empty, so it always ends; the JSON of empty lists holds no repository text and is far below the limit.
+    /// </summary>
     public static Redacted<string> Serialize(BacktestEvidence evidence, IRedactor redactor)
     {
         ArgumentNullException.ThrowIfNull(evidence);
         ArgumentNullException.ThrowIfNull(redactor);
-        while (true)
+        var json = Redact(evidence, redactor);
+        while (Encoding.UTF8.GetByteCount(json.Value) > MaxBytes && (evidence.CurrentHits.Count > 0 || evidence.PastCatches.Count > 0))
         {
-            var json = RedactedJson.RedactEachString(redactor, JsonSerializer.Serialize(evidence, BacktestEvidenceJsonContext.Default.BacktestEvidence));
-            if (Encoding.UTF8.GetByteCount(json.Value) <= MaxBytes)
-            {
-                return json;
-            }
-
             evidence = evidence.CurrentHits.Count > 0
                 ? evidence with { CurrentHits = [.. evidence.CurrentHits.Take(evidence.CurrentHits.Count / 2)], CurrentHitsTruncated = true }
                 : evidence with { PastCatches = [.. evidence.PastCatches.Take(evidence.PastCatches.Count / 2)], PastCatchesTruncated = true };
+            json = Redact(evidence, redactor);
         }
+
+        return json;
     }
+
+    private static Redacted<string> Redact(BacktestEvidence evidence, IRedactor redactor) =>
+        RedactedJson.RedactEachString(redactor, JsonSerializer.Serialize(evidence, BacktestEvidenceJsonContext.Default.BacktestEvidence));
 }
 
 /// <summary>The source-generated JSON contract of <see cref="BacktestEvidence"/> (R-AOT-3).</summary>

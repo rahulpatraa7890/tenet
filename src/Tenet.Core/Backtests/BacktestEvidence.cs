@@ -34,6 +34,12 @@ public sealed record BacktestEvidence(
     [JsonPropertyOrder(-1)]
     public int Version => 1;
 
+    /// <summary>
+    /// True when not every tracked file could be listed (over 200,000, or a page still over its limit), so current hits may
+    /// be missing (DECISIONS P3-6 (t)); the hits found are kept.
+    /// </summary>
+    public bool CurrentHitsIncomplete { get; init; }
+
     /// <summary>The evidence of <paramref name="window"/> with all its past catches and current hits, in order.</summary>
     public static BacktestEvidence Create(BacktestWindow window, IReadOnlyList<PastCatch> pastCatches, IReadOnlyList<CurrentHit> currentHits)
     {

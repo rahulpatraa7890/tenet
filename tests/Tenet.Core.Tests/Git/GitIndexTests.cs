@@ -1,5 +1,6 @@
 using Tenet.Core.Git;
 using Tenet.Core.Processes;
+using Tenet.Core.Results;
 
 namespace Tenet.Core.Tests.Git;
 
@@ -108,6 +109,22 @@ public sealed class GitIndexTests : IAsyncLifetime
         Assert.Equal(
             [new GitIndexEntry(".tenet/a\tb", false), new GitIndexEntry(".tenet/c\nd", false)],
             entries.OrderBy(entry => entry.Path, StringComparer.Ordinal));
+    }
+
+    // DECISIONS P3-6 (t): the backtest reads the index in pages, each with its own output limit.
+    [Fact]
+    public async Task IndexListing_HasTheGivenOutputLimit()
+    {
+        repository.Write("a.ts", "1\n");
+        repository.Write("b.ts", "1\n");
+        await repository.GitAsync("add", "--all");
+        IGitIndexListing listing = index;
+
+        var whole = await listing.ListAsync(["."], 1024, Token);
+        var over = await listing.ListAsync(["."], 60, Token);
+
+        Assert.Equal([new GitIndexEntry("a.ts", false), new GitIndexEntry("b.ts", false)], whole.Value);
+        Assert.Equal(ErrorCode.ProcessOutputTooLarge, over.Error.Code);
     }
 
     private async Task<IReadOnlyList<GitIndexEntry>> EntriesAsync(params string[] paths)

@@ -32,6 +32,11 @@ internal static class BacktestText
             lines.Add("tenet: backtest: the history listing reached its 16 MiB limit; older commits were not read.");
         }
 
+        if (evidence.CurrentHitsIncomplete)
+        {
+            lines.Add("tenet: backtest: not every tracked file could be listed (over 200,000 files, or a folder whose listing is over 1 MiB); current hits may be missing.");
+        }
+
         var morePastCatches = evidence.PastCatchCount - evidence.PastCatches.Count;
         var moreCurrentHits = evidence.CurrentHitCount - evidence.CurrentHits.Count;
         if (morePastCatches + moreCurrentHits > 0)
@@ -42,5 +47,6 @@ internal static class BacktestText
         return lines;
     }
 
-    private static string Text(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
+    // R-SEC-9: file names and messages come from the repository, so every line is escaped before it is printed.
+    private static string Text(FormattableString text) => TerminalText.Escape(text.ToString(CultureInfo.InvariantCulture));
 }
