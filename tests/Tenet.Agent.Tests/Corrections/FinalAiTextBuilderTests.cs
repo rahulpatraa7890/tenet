@@ -201,6 +201,18 @@ public sealed class FinalAiTextBuilderTests
         Assert.Equal("aa b aa", region.FinalText);
     }
 
+    // Like Claude Code, overlapping occurrences are replaced left to right without overlap.
+    [Fact]
+    public void ReplaceAllEdit_WithOverlappingOccurrences_ReplacesLeftToRightWithoutOverlap()
+    {
+        var first = Edit(1, FileA, "x", "aaa");
+        var all = Edit(2, FileA, "aa", "b", replaceAll: true);
+
+        var region = Assert.Single(builder.Build([first, all]));
+
+        Assert.Equal("ba", region.FinalText);
+    }
+
     [Fact]
     public void ReplaceAllEdit_WhoseReplacedTextIsInNoRegion_StartsANewRegion()
     {
