@@ -37,6 +37,11 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest, ubuntu-22.04]
+        # The RID of the runner, for the AOT build the HookProcess tests run.
+        include:
+          - { os: windows-latest, rid: win-x64 }
+          - { os: macos-latest, rid: osx-arm64 }
+          - { os: ubuntu-22.04, rid: linux-x64 }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,9 +52,16 @@ jobs:
           cache-dependency-path: '**/packages.lock.json'
       - run: dotnet build -c Release
       # The HookProcess tests run the real `tenet hook` program against its 2 s budget, so they run in their own step,
-      # with nothing else in parallel (owner decision 2026-12-10, G1-b in docs/DECISIONS.md).
+      # with nothing else in parallel (owner decision 2026-12-10, G1-b in docs/DECISIONS.md). They run the native AOT
+      # build, published here for this runner, which starts fast like a real install (owner decision 2026-12-11, G1-e).
+      # TENET_HOOK_TEST_EXE names it; set to a missing file, the tests fail rather than skip.
       - run: dotnet test -c Release --no-build --filter "Category!=HookProcess"
+      - if: ${{ startsWith(matrix.os, 'ubuntu') }}
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+      - run: dotnet publish src/Tenet.Cli -c Release -r ${{ matrix.rid }} -warnaserror -o artifacts/publish/${{ matrix.rid }}
       - run: dotnet test -c Release --no-build --filter "Category=HookProcess"
+        env:
+          TENET_HOOK_TEST_EXE: ${{ github.workspace }}/artifacts/publish/${{ matrix.rid }}/tenet${{ runner.os == 'Windows' && '.exe' || '' }}
 
   # Native AOT does not cross-compile between operating systems, so each RID builds on a matching runner.
   # glibc builds use the oldest supported Ubuntu image; musl builds run in an Alpine SDK container whose SDK version
