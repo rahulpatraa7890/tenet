@@ -1,5 +1,7 @@
 using System.Text;
+using Tenet.Checks.RuleTests;
 using Tenet.Core.Checks;
+using Tenet.Core.Redaction;
 using Tenet.Core.Repository;
 using Tenet.Core.Results;
 
@@ -10,7 +12,8 @@ namespace Tenet.Checks.RuleFiles;
 /// is untrusted (FR-19): a linked <c>.tenet</c> or <c>.tenet/rules</c>, more than 500 rule files or more than 5,000
 /// entries loads no rule; each file is read through <see cref="IGuardedFiles"/> with the 64 KiB limit and parsed as data
 /// only. Saving writes a whole file through <see cref="IGuardedFiles"/> (§5.7) and only a rule that loads again as
-/// exactly the rule given (DECISIONS P3-1 n, p).
+/// exactly the rule given (DECISIONS P3-1 n, p). The rule test files <c>.tenet/rules/tests/&lt;id&gt;.test.yml</c> are kept
+/// by <see cref="RuleTestFiles"/> with the limits of SPEC.md §5.4 (DECISIONS P3-3 a, f).
 /// </summary>
 public sealed class YamlRuleFileStore : IRuleFileStore
 {
@@ -19,6 +22,7 @@ public sealed class YamlRuleFileStore : IRuleFileStore
 
     private readonly string repositoryRoot;
     private readonly IGuardedFiles files;
+    private readonly RuleTestFiles tests;
 
     /// <summary>Creates the store of the repository at <paramref name="repositoryRoot"/>.</summary>
     public YamlRuleFileStore(string repositoryRoot, IGuardedFiles files)
@@ -27,6 +31,7 @@ public sealed class YamlRuleFileStore : IRuleFileStore
         ArgumentNullException.ThrowIfNull(files);
         this.repositoryRoot = Path.GetFullPath(repositoryRoot);
         this.files = files;
+        tests = new RuleTestFiles(this.repositoryRoot, files);
     }
 
     private string TenetFolder => Path.Combine(repositoryRoot, Core.Repository.TenetFolder.Name);
@@ -41,6 +46,26 @@ public sealed class YamlRuleFileStore : IRuleFileStore
     {
         ArgumentNullException.ThrowIfNull(rule);
         return Task.FromResult(Save(rule));
+    }
+
+    /// <inheritdoc />
+    public Task<Result<RuleTestFile?>> LoadTestsAsync(string ruleId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ruleId);
+        return Task.FromResult(tests.Load(ruleId));
+    }
+
+    /// <inheritdoc />
+    public Task<Result<RuleTestFileSet>> LoadAllTestsAsync(CancellationToken cancellationToken) => Task.FromResult(tests.LoadAll(cancellationToken));
+
+    /// <inheritdoc />
+    public Task<Result> SaveTestsAsync(
+        string ruleId, IReadOnlyList<Redacted<string>> valid, IReadOnlyList<Redacted<string>> invalid, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ruleId);
+        ArgumentNullException.ThrowIfNull(valid);
+        ArgumentNullException.ThrowIfNull(invalid);
+        return Task.FromResult(tests.Save(ruleId, [.. valid.Select(item => item.Value)], [.. invalid.Select(item => item.Value)]));
     }
 
     private Result<RuleFileSet> LoadAll(CancellationToken cancellationToken)
@@ -59,11 +84,7 @@ public sealed class YamlRuleFileStore : IRuleFileStore
                 return Result<RuleFileSet>.Success(new RuleFileSet([], []));
             }
 
-            // Stops one entry past the limit, so a folder with a huge number of entries is never listed in full.
-            var all = new DirectoryInfo(RulesFolder)
-                .EnumerateFileSystemInfos("*", new EnumerationOptions { MatchType = MatchType.Simple, AttributesToSkip = 0, IgnoreInaccessible = false })
-                .Take(RuleFileLimits.MaxFolderEntries + 1)
-                .ToList();
+            var all = RuleFolder.ListUpTo(RulesFolder, RuleFileLimits.MaxFolderEntries);
             if (all.Count > RuleFileLimits.MaxFolderEntries)
             {
                 return Result<RuleFileSet>.Failure(new Error(
@@ -142,12 +163,7 @@ public sealed class YamlRuleFileStore : IRuleFileStore
         var text = files.ReadText(repositoryRoot, entry.FullName, RuleFileLimits.MaxFileBytes);
         if (!text.IsSuccess)
         {
-            return Result<RuleFile>.Failure(text.Error.Code switch
-            {
-                ErrorCode.PathIsLink => new Error(ErrorCode.PathIsLink, $"{label.Path}: the file or a folder above it is a link, which Tenet does not read (FR-19)."),
-                ErrorCode.FileNotEditable => label.Invalid($"the file is larger than {RuleFileLimits.MaxFileBytes} bytes or is not UTF-8 text."),
-                _ => label.Invalid("the file cannot be read."),
-            });
+            return Result<RuleFile>.Failure(label.ReadFailure(text.Error, RuleFileLimits.MaxFileBytes));
         }
 
         return text.Value is { } content ? RuleFileParser.Parse(content, id) : null;
@@ -187,16 +203,8 @@ public sealed class YamlRuleFileStore : IRuleFileStore
 
         var written = files.WriteText(repositoryRoot, Path.Combine(RulesFolder, rule.Id + Extension), text, executable: false);
 
-        // The writer's message names a local path and a system message; the user sees the rule file and a reason (R-ERR-5).
-        return written.IsSuccess
-            ? written
-            : Result.Failure(written.Error.Code == ErrorCode.PathIsLink
-                ? new Error(ErrorCode.PathIsLink, $"{label.Path}: the file or a folder above it is a link, which Tenet does not write through; it was not saved.")
-                : new Error(written.Error.Code, $"{label.Path}: the file could not be written; it was not saved."));
+        return written.IsSuccess ? written : Result.Failure(label.WriteFailure(written.Error));
     }
 
-    // LinkTarget also catches a dangling link; a path that does not exist reports every attribute bit, so the attribute
-    // is read only for one that exists.
-    private static bool IsLink(FileSystemInfo entry) =>
-        entry.LinkTarget is not null || (entry.Exists && entry.Attributes.HasFlag(FileAttributes.ReparsePoint));
+    private static bool IsLink(FileSystemInfo entry) => RuleFolder.IsLink(entry);
 }

@@ -1,11 +1,14 @@
 using System.CommandLine;
 using Microsoft.Extensions.Logging;
 using Tenet.Agent.Corrections.NoiseFilters;
+using Tenet.Checks.AstGrep;
 using Tenet.Checks.RuleFiles;
+using Tenet.Checks.RuleTests;
 using Tenet.Cli.Doctor;
 using Tenet.Cli.Init;
 using Tenet.Cli.Learn;
 using Tenet.Cli.Logging;
+using Tenet.Cli.RuleTest;
 using Tenet.Cli.Sync;
 using Tenet.Cli.Uninstall;
 using Tenet.Core.Config;
@@ -33,6 +36,9 @@ internal static class CompositionRoot
     private const int InternalFailureExitCode = 3;
 
     private static readonly TimeSpan GitTimeout = TimeSpan.FromSeconds(30);
+
+    // DECISIONS P3-3 (d): each ast-grep run of a CLI verb (R-PERF-4).
+    private static readonly TimeSpan AstGrepTimeout = TimeSpan.FromSeconds(30);
 
     /// <summary>Parses <paramref name="args"/>, runs the verb and returns the exit code; a failure inside Tenet is exit 3.</summary>
     public static int Run(IReadOnlyList<string> args, CliEnvironment environment)
@@ -87,8 +93,20 @@ internal static class CompositionRoot
         root.Subcommands.Add(InitCommand.Create((noHooks, cancellationToken) => RunInitAsync(environment, noHooks, cancellationToken)));
         root.Subcommands.Add(UninstallCommand.Create((purge, cancellationToken) => RunUninstallAsync(environment, purge, cancellationToken)));
         root.Subcommands.Add(DoctorCommand.Create((format, cancellationToken) => RunDoctorAsync(environment, format, cancellationToken)));
+        var rule = new Command("rule", "Work with the approved rules in .tenet/rules.");
+        rule.Subcommands.Add(RuleTestCommand.Create((ruleId, cancellationToken) => RunRuleTestAsync(environment, ruleId, cancellationToken)));
+        root.Subcommands.Add(rule);
         return root;
     }
+
+    /// <summary>
+    /// The rule tests of the repository at <paramref name="repositoryRoot"/> (SPEC.md §5.4), run with the ast-grep at
+    /// <paramref name="astGrep"/>, each run limited to 30 s. Reads files only.
+    /// </summary>
+    internal static RuleTestSuite CreateRuleTestSuite(string repositoryRoot, AstGrepPaths astGrep) =>
+        new(
+            new YamlRuleFileStore(repositoryRoot, new GuardedFiles()),
+            new RuleTester(new AstGrepCheckEngine(new TimeoutProcessRunner(new SystemProcessRunner(), AstGrepTimeout), astGrep)));
 
     /// <summary>
     /// The noise filters of silent corrections, in SPEC.md §7.2's order (R-PAT-6); <paramref name="maxCorrectionLines"/>
@@ -152,10 +170,12 @@ internal static class CompositionRoot
 
     /// <summary>
     /// The checks of <c>tenet doctor</c> run in <paramref name="workingDirectory"/> (SPEC.md §7.14), in the order they are
-    /// printed. Outside a repository only the checks that need none run.
+    /// printed. Outside a repository only the checks that need none run. The rule tests run the ast-grep at
+    /// <paramref name="astGrep"/>, by default the one beside the running executable.
     /// </summary>
-    internal static IReadOnlyList<IDiagnostic> CreateDiagnostics(string workingDirectory, ConfigFolders configFolders)
+    internal static IReadOnlyList<IDiagnostic> CreateDiagnostics(string workingDirectory, ConfigFolders configFolders, AstGrepPaths? astGrep = null)
     {
+        astGrep ??= BundledAstGrep.Beside(AppContext.BaseDirectory);
         var repositoryRoot = RepositoryRootFinder.Find(workingDirectory);
 
         // `git --version` needs no repository; outside one, git runs in the working folder.
@@ -187,6 +207,7 @@ internal static class CompositionRoot
                 database,
                 TenetMigrations.CreateReader().Read().Count),
             new RuleFilesDiagnostic(new YamlRuleFileStore(repositoryRoot, files)),
+            new RuleTestsDiagnostic(CreateRuleTestSuite(repositoryRoot, astGrep), astGrep),
         ];
     }
 
@@ -210,8 +231,13 @@ internal static class CompositionRoot
     }
 
     private static Task<int> RunDoctorAsync(CliEnvironment environment, DoctorFormat format, CancellationToken cancellationToken) =>
-        new DoctorHandler(new DoctorService(CreateDiagnostics(environment.WorkingDirectory, environment.ConfigFolders)), environment.Output)
+        new DoctorHandler(new DoctorService(CreateDiagnostics(environment.WorkingDirectory, environment.ConfigFolders, environment.AstGrep)), environment.Output)
             .RunAsync(format, cancellationToken);
+
+    private static Task<int> RunRuleTestAsync(CliEnvironment environment, string? ruleId, CancellationToken cancellationToken) =>
+        RunInRepositoryAsync(environment, "rule test", repositoryRoot =>
+            new RuleTestHandler(CreateRuleTestSuite(repositoryRoot, environment.AstGrep), environment.AstGrep, environment.Output, environment.Error)
+                .RunAsync(ruleId, cancellationToken));
 
     private static Task<int> RunInitAsync(CliEnvironment environment, bool noHooks, CancellationToken cancellationToken) =>
         RunInRepositoryAsync(environment, "init", repositoryRoot =>

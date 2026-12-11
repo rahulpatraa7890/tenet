@@ -42,7 +42,10 @@
       <_AstGrepBinaryHash>$(_AstGrepBinaryLineText.Split(' ')[3].ToLowerInvariant())</_AstGrepBinaryHash>
       <_AstGrepRidDir>$(_AstGrepToolsDir)$(AstGrepRid)</_AstGrepRidDir>
       <AstGrepBinaryPath>$(_AstGrepRidDir)/$(_AstGrepBinaryName)</AstGrepBinaryPath>
-      <_AstGrepDownloadDir>$(_AstGrepToolsDir).download</_AstGrepDownloadDir>
+      <!-- One download and unpack folder per project: projects that import this file build in parallel, and two
+           downloads of the same archive path collided (MSB3923, "being used by another process"). -->
+      <_AstGrepDownloadDir>$(_AstGrepToolsDir).download/$(MSBuildProjectName)</_AstGrepDownloadDir>
+      <_AstGrepUnpackDir>$(_AstGrepDownloadDir)/$(AstGrepRid)</_AstGrepUnpackDir>
       <_AstGrepArchivePath>$(_AstGrepDownloadDir)/$(_AstGrepArchiveName)</_AstGrepArchivePath>
     </PropertyGroup>
 
@@ -52,18 +55,22 @@
     <PropertyGroup>
       <_AstGrepFetched Condition="!Exists('$(AstGrepBinaryPath)')">true</_AstGrepFetched>
     </PropertyGroup>
-    <DownloadFile Condition="!Exists('$(AstGrepBinaryPath)')"
+    <DownloadFile Condition="'$(_AstGrepFetched)' == 'true'"
                   SourceUrl="$(_AstGrepReleaseBase)/$(_AstGrepVersion)/$(_AstGrepArchiveName)"
                   DestinationFolder="$(_AstGrepDownloadDir)" Retries="2" />
-    <GetFileHash Condition="!Exists('$(AstGrepBinaryPath)')" Files="$(_AstGrepArchivePath)" Algorithm="SHA256">
+    <GetFileHash Condition="'$(_AstGrepFetched)' == 'true'" Files="$(_AstGrepArchivePath)" Algorithm="SHA256">
       <Output TaskParameter="Hash" PropertyName="_AstGrepActualArchiveHash" />
     </GetFileHash>
-    <Delete Condition="!Exists('$(AstGrepBinaryPath)') and '$(_AstGrepActualArchiveHash.ToLowerInvariant())' != '$(_AstGrepArchiveHash)'"
+    <Delete Condition="'$(_AstGrepFetched)' == 'true' and '$(_AstGrepActualArchiveHash.ToLowerInvariant())' != '$(_AstGrepArchiveHash)'"
             Files="$(_AstGrepArchivePath)" />
-    <Error Code="TENETAG02" Condition="!Exists('$(AstGrepBinaryPath)') and '$(_AstGrepActualArchiveHash.ToLowerInvariant())' != '$(_AstGrepArchiveHash)'"
+    <Error Code="TENETAG02" Condition="'$(_AstGrepFetched)' == 'true' and '$(_AstGrepActualArchiveHash.ToLowerInvariant())' != '$(_AstGrepArchiveHash)'"
            Text="ast-grep archive $(_AstGrepArchiveName) has SHA-256 $(_AstGrepActualArchiveHash), expected $(_AstGrepArchiveHash) (tools/ast-grep/CHECKSUMS). It was deleted; nothing was unpacked." />
-    <Unzip Condition="!Exists('$(AstGrepBinaryPath)')" SourceFiles="$(_AstGrepArchivePath)"
-           DestinationFolder="$(_AstGrepRidDir)" Include="$(_AstGrepBinaryName)" />
+    <!-- Unpacked into this project's own folder, then copied into place; another project may be copying the same
+         bytes at the same moment, so a locked file is retried. -->
+    <Unzip Condition="'$(_AstGrepFetched)' == 'true'" SourceFiles="$(_AstGrepArchivePath)"
+           DestinationFolder="$(_AstGrepUnpackDir)" Include="$(_AstGrepBinaryName)" />
+    <Copy Condition="'$(_AstGrepFetched)' == 'true'" SourceFiles="$(_AstGrepUnpackDir)/$(_AstGrepBinaryName)"
+          DestinationFolder="$(_AstGrepRidDir)" Retries="10" RetryDelayMilliseconds="500" />
     <!-- Unzip does not keep the Unix execute bit. Runs only right after unpacking; single quotes stop the shell from
          expanding anything in the clone path. -->
     <Exec Condition="'$(OS)' != 'Windows_NT' and '$(_AstGrepFetched)' == 'true'" Command="chmod +x '$(AstGrepBinaryPath)'" />

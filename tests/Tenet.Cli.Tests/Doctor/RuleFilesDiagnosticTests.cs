@@ -67,5 +67,18 @@ public sealed class RuleFilesDiagnosticTests
         public Task<Result<RuleFileSet>> LoadAllAsync(CancellationToken cancellationToken) => Task.FromResult(loaded);
 
         public Task<Result> SaveAsync(RuleFile rule, CancellationToken cancellationToken) => throw new NotSupportedException("doctor only reads");
+
+        public Task<Result<RuleTestFile?>> LoadTestsAsync(string ruleId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException("rule-files reads only rule files");
+
+        public Task<Result<RuleTestFileSet>> LoadAllTestsAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException("rule-files reads only rule files");
+
+        public Task<Result> SaveTestsAsync(
+            string ruleId,
+            IReadOnlyList<Tenet.Core.Redaction.Redacted<string>> valid,
+            IReadOnlyList<Tenet.Core.Redaction.Redacted<string>> invalid,
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException("doctor only reads");
     }
 }

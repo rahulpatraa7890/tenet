@@ -1,3 +1,4 @@
+using Tenet.Checks.AstGrep;
 using Tenet.Core.Capture;
 using Tenet.Core.Config;
 
@@ -15,6 +16,12 @@ namespace Tenet.Cli;
 /// <param name="ClaudeHome">The Claude Code data folder, under whose projects folder <c>tenet sync</c> reopens transcripts.</param>
 internal sealed record CliEnvironment(TextWriter Output, TextWriter Error, string WorkingDirectory, ConfigFolders ConfigFolders, IClaudeHome ClaudeHome)
 {
+    /// <summary>
+    /// The ast-grep binary and config the verbs run: those beside the running executable (DECISIONS P3-3 d); tests set the
+    /// pinned copies.
+    /// </summary>
+    public AstGrepPaths AstGrep { get; init; } = BundledAstGrep.Beside(AppContext.BaseDirectory);
+
     /// <summary>The environment of this process.</summary>
     public static CliEnvironment FromProcess() =>
         new(
