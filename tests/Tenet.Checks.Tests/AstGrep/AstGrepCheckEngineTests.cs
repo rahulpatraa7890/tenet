@@ -253,6 +253,37 @@ public sealed class AstGrepCheckEngineTests
         Assert.Equal(rules.Select(rule => new Hit(rule.RuleId, string.Empty, 1)), result.Value);
     }
 
+    // DECISIONS P3-2 (j): ast-grep reads standard input in the first rule's language only, so a snippet runs once per
+    // language, languages in ordinal order, rules in their given order within each; the hits are merged and sorted.
+    [Fact]
+    public async Task SnippetRules_RunOncePerLanguage_InOrdinalLanguageOrder()
+    {
+        RuleCheck[] rules = [Rule("a"), RuleIn("python", "b"), Rule("c"), RuleIn("csharp", "d")];
+        var runner = new ScriptedRunner(request => Output(0, string.Concat(RuleIds(request).Select(id => HitLine(id, "STDIN", 0) + "\n"))));
+
+        var result = await new AstGrepCheckEngine(runner, Paths).RunOnSnippetAsync(rules, "print(x);\n", Token);
+
+        Assert.Equal([["d"], ["b"], ["a", "c"]], runner.Requests.Select(RuleIds));
+        Assert.Equal([["csharp"], ["python"], ["typescript", "typescript"]], runner.Requests.Select(Languages));
+        Assert.All(runner.Requests, request => Assert.Equal("print(x);\n"u8.ToArray(), request.StandardInput));
+        Assert.True(result.IsSuccess);
+        Assert.Equal(["a", "b", "c", "d"], result.Value.Select(hit => hit.RuleId));
+    }
+
+    // A failing language group fails the whole snippet run, even when an earlier group had hits.
+    [Fact]
+    public async Task AFailingLanguageGroup_FailsTheSnippetRun()
+    {
+        var runner = new ScriptedRunner(request => Languages(request)[0] == "typescript"
+            ? Output(2, string.Empty, "boom")
+            : Output(0, HitLine(RuleIds(request)[0], "STDIN", 0) + "\n"));
+
+        var result = await new AstGrepCheckEngine(runner, Paths).RunOnSnippetAsync([Rule("a"), RuleIn("python", "b")], "x", Token);
+
+        Assert.Equal(2, runner.Requests.Count);
+        Assert.Equal(ErrorCode.CheckEngineFailed, result.Error.Code);
+    }
+
     // A rule whose own JSON is over 12,000 characters can never be passed: it is the rule's fault, so RuleInvalid.
     [Fact]
     public async Task ARuleTooLargeToPass_IsRuleInvalid_WithoutStartingAstGrep()
@@ -481,7 +512,9 @@ public sealed class AstGrepCheckEngineTests
     private const int CommandLineBudget = 24_000;
     private const int RuleGroupBudget = 12_000;
 
-    private static RuleCheck Rule(string id) => new(id, "typescript", ["**/*.ts"], Json("""{"pattern": "console.log($$$)"}"""));
+    private static RuleCheck Rule(string id) => RuleIn("typescript", id);
+
+    private static RuleCheck RuleIn(string language, string id) => new(id, language, ["**/*.ts"], Json("""{"pattern": "console.log($$$)"}"""));
 
     private static RuleCheck Rule(string id, string padding) =>
         new(id, "typescript", ["**/*.ts"], Json($$"""{"pattern": "console.log($$$)", "regex": "{{padding}}"}"""));
@@ -504,6 +537,9 @@ public sealed class AstGrepCheckEngineTests
 
     private static string[] RuleIds(ProcessRequest request) =>
         [.. InlineRules(request).Split("\n---\n").Select(line => JsonDocument.Parse(line).RootElement.GetProperty("id").GetString()!)];
+
+    private static string[] Languages(ProcessRequest request) =>
+        [.. InlineRules(request).Split("\n---\n").Select(line => JsonDocument.Parse(line).RootElement.GetProperty("language").GetString()!)];
 
     private static IEnumerable<string> FileArguments(ProcessRequest request) =>
         request.Arguments.Skip(request.Arguments.ToList().IndexOf("--") + 1);
