@@ -5,7 +5,8 @@ namespace Tenet.Capture.ClaudeCode;
 
 /// <summary>
 /// Reads a <c>tool_use</c> block. Claude Code's <c>Write</c> (<c>file_path</c>, <c>content</c>: the whole file) and
-/// <c>Edit</c> (<c>file_path</c>, <c>old_string</c>, <c>new_string</c>) tools are AI edits (FR-2); every other tool
+/// <c>Edit</c> (<c>file_path</c>, <c>old_string</c>, <c>new_string</c>, <c>replace_all</c>) tools are AI edits (FR-2);
+/// a <c>replace_all</c> that is not a JSON <c>true</c> is read as false (DECISIONS P2-2c). Every other tool
 /// is a tool call. File paths are kept as written; ingest makes them repo-relative (R-CODE-10).
 /// </summary>
 internal static class ClaudeCodeToolUse
@@ -42,6 +43,7 @@ internal static class ClaudeCodeToolUse
         ClaudeCodeLineMapper.StringProperty(input, FilePath) is { } file
         && ClaudeCodeLineMapper.StringProperty(input, "old_string") is { } replaced
         && ClaudeCodeLineMapper.StringProperty(input, "new_string") is { } written
-            ? new AiEditEvent(timestamp, model, EditTool, file, replaced, written)
+            ? new AiEditEvent(
+                timestamp, model, EditTool, file, replaced, written, ClaudeCodeLineMapper.IsTrue(input, "replace_all"))
             : null;
 }

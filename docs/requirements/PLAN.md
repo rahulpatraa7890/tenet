@@ -71,7 +71,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 
 - [x] **T2.1** Next migration (numbered in merge order): corrections, clusters. Stores: `ICorrectionStore`, `IClusterStore`.
 - [x] **T2.2** Final-AI-text builder: the AI's last version of each edited region in a session.
-- [ ] **T2.11** Fix (owner decision 2026-12-10, DECISIONS P2-2c): capture records Claude Code Edit `replace_all` (in the edit event payload); FinalAiTextBuilder replaces every occurrence when it is set. SPEC §7.1/§7.2 updated. *Done when:* a replace_all edit followed by an unchanged commit yields no hunk.
+- [x] **T2.11** Fix (owner decision 2026-12-10, DECISIONS P2-2c): capture records Claude Code Edit `replace_all` (in the edit event payload); FinalAiTextBuilder replaces every occurrence when it is set. SPEC §7.1/§7.2 updated. *Done when:* a replace_all edit followed by an unchanged commit yields no hunk.
 - [ ] **T2.3** `INoiseFilter` chain with `IdenticalFilter`, `FormattingOnlyFilter`, `AiAuthoredFilter`, `SizeFilter`, `DuplicatePatchFilter`, each with its own fixture test.
 - [ ] **T2.4** `SilentGitCorrectionDetector` per SPEC.md §7.2 (FR-4).
 - [x] **T2.10** Fix (owner decision 2026-12-10, DECISIONS P2-11; runs before T2.5): the user config requires `llm.base_url` for `azure-openai` as well as `openai-compatible` (SPEC.md §5.1), and the user config `tenet init` writes carries SPEC's comment for `base_url`; `CHANGELOG.md` entry. Owner review (R-REV-4: `src/Tenet.Core/Config/`, `src/Tenet.Cli/Init/`). *Done when:* a user config with `provider: azure-openai` and no `base_url` is a config error.

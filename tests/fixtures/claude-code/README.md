@@ -70,9 +70,10 @@ written.
 
 Decided in P10 (SPEC.md §3.2) and tested in code, without fixture files: `isMeta: true` `user` lines (slash-command
 expansions, injected notes) and sub-agent (`isSidechain: true`) `user` lines are skipped quietly, since the human did
-not type them; a sub-agent's `assistant` edits are AI edits; `Edit` with `replace_all` gives one AI edit (the flag is
-not kept); `NotebookEdit` is a tool call, not an AI edit. `MultiEdit` has no special handling: it is not in the
-current Claude Code hooks reference, so like any other tool name it would be a tool call.
+not type them; a sub-agent's `assistant` edits are AI edits; `Edit` with `replace_all` gives one AI edit, which keeps
+the flag, true only for a JSON `true` (DECISIONS P2-2c); `NotebookEdit` is a tool call, not an AI edit. `MultiEdit`
+has no special handling: it is not in the current Claude Code hooks reference, so like any other tool name it would
+be a tool call.
 
 Known gap, handled by ingest (T1.8), not the parser: an offset past the end of the transcript reads nothing and keeps
 the offset; ingest restarts at 0 with a warning (SPEC.md §7.1 step 4).

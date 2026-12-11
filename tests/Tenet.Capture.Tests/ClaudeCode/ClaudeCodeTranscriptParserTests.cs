@@ -399,9 +399,10 @@ public sealed class ClaudeCodeTranscriptParserTests
         Assert.Contains("new_source", call.InputJson, StringComparison.Ordinal);
     }
 
-    // P10: an Edit with replace_all may change several places, but it is one tool call and so one AI edit.
+    // P10: an Edit with replace_all may change several places, but it is one tool call and so one AI edit. DECISIONS
+    // P2-2c: the edit keeps the flag, so the region model can replace every occurrence.
     [Fact]
-    public async Task FR02_EditWithReplaceAll_IsOneAiEdit_WithTheReplacedText()
+    public async Task FR02_EditWithReplaceAll_IsOneAiEdit_WithTheReplacedText_AndTheFlag()
     {
         const string line =
             """{"type":"assistant","message":{"model":"claude-haiku-5-5","content":[{"type":"tool_use","id":"t","name":"Edit","input":{"file_path":"C:\\work\\demo\\src\\sum.ts","old_string":"var i","new_string":"let i","replace_all":true}}]},"timestamp":"2026-11-25T10:00:00.000Z"}""";
@@ -409,7 +410,30 @@ public sealed class ClaudeCodeTranscriptParserTests
         var result = await ParseAsync(Encoding.UTF8.GetBytes(line + "\n"), 0);
 
         var edit = Assert.IsType<AiEditEvent>(Assert.Single(result.Events));
-        Assert.Equal(new AiEditEvent(DateTimeOffset.Parse("2026-11-25T10:00:00Z"), Model, "Edit", SumFile, "var i", "let i"), edit);
+        Assert.Equal(
+            new AiEditEvent(DateTimeOffset.Parse("2026-11-25T10:00:00Z"), Model, "Edit", SumFile, "var i", "let i", ReplaceAll: true),
+            edit);
+    }
+
+    // DECISIONS P2-2c: only a JSON true sets the flag; false, a missing flag or any other value is read as false.
+    [Theory]
+    [InlineData(",\"replace_all\":false")]
+    [InlineData("")]
+    [InlineData(",\"replace_all\":\"true\"")]
+    [InlineData(",\"replace_all\":1")]
+    [InlineData(",\"replace_all\":null")]
+    public async Task FR02_EditWithoutAJsonTrueReplaceAll_IsNotReplaceAll(string flag)
+    {
+        var line =
+            """{"type":"assistant","message":{"model":"claude-haiku-5-5","content":[{"type":"tool_use","id":"t","name":"Edit","input":{"file_path":"C:\\work\\demo\\src\\sum.ts","old_string":"var i","new_string":"let i"""
+            + "\""
+            + flag
+            + """}}]},"timestamp":"2026-11-25T10:00:00.000Z"}""";
+
+        var result = await ParseAsync(Encoding.UTF8.GetBytes(line + "\n"), 0);
+
+        var edit = Assert.IsType<AiEditEvent>(Assert.Single(result.Events));
+        Assert.Equal(("var i", "let i", false), (edit.ReplacedText, edit.WrittenText, edit.ReplaceAll));
     }
 
     // SPEC.md §7.9 step 3 reads the model from assistant lines; without one the model is unknown, never guessed.

@@ -7,23 +7,32 @@ using System.Text.RegularExpressions;
 namespace Tenet.Core.Redaction;
 
 /// <summary>
-/// Builds a JSON object only from <see cref="Redacted{T}"/> fields and returns it as <see cref="Redacted{T}"/> without
-/// redacting it a second time (SPEC.md §6, §7.1 step 6; owner decision 2026-11-26). A second pass over the finished
-/// JSON could match across field borders and corrupt it. Field names are fixed by the calling code, never data. Written
-/// with <see cref="Utf8JsonWriter"/>, so no reflection (R-AOT-3).
+/// Builds a JSON object only from <see cref="Redacted{T}"/> fields (and booleans, which carry no text) and returns it as
+/// <see cref="Redacted{T}"/> without redacting it a second time (SPEC.md §6, §7.1 step 6; owner decision 2026-11-26).
+/// A second pass over the finished JSON could match across field borders and corrupt it. Field names are fixed by the
+/// calling code, never data. Written with <see cref="Utf8JsonWriter"/>, so no reflection (R-AOT-3).
 /// </summary>
 public sealed partial class RedactedJson
 {
     // Quotes, backslashes and control characters are still escaped; other characters stay readable in the database.
     private static readonly JsonWriterOptions Options = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    private readonly List<(string Name, Redacted<string>? Value)> fields = [];
+    // A field is a redacted text (Value; null is written as JSON null) or a boolean (Flag), which carries no text.
+    private readonly List<(string Name, Redacted<string>? Value, bool? Flag)> fields = [];
 
     /// <summary>
     /// Adds a field; a null value is written as JSON <c>null</c>. The name is a fixed identifier of the calling code
     /// (<c>^[a-z][a-z_]{0,31}$</c>), never data, and may be added only once.
     /// </summary>
-    public RedactedJson Add(string name, Redacted<string>? value)
+    public RedactedJson Add(string name, Redacted<string>? value) => AddField(name, value, null);
+
+    /// <summary>
+    /// Adds a boolean field, written as JSON <c>true</c> or <c>false</c> (DECISIONS P2-2c). A boolean carries no text,
+    /// so there is nothing to redact. The name follows the same rules as for a text field.
+    /// </summary>
+    public RedactedJson Add(string name, bool value) => AddField(name, null, value);
+
+    private RedactedJson AddField(string name, Redacted<string>? value, bool? flag)
     {
         ArgumentNullException.ThrowIfNull(name);
         if (!FieldName().IsMatch(name))
@@ -36,7 +45,7 @@ public sealed partial class RedactedJson
             throw new ArgumentException($"The field '{name}' is already in this JSON object.", nameof(name));
         }
 
-        fields.Add((name, value));
+        fields.Add((name, value, flag));
         return this;
     }
 
@@ -44,9 +53,16 @@ public sealed partial class RedactedJson
     public Redacted<string> Build() => new(Write(json =>
     {
         json.WriteStartObject();
-        foreach (var (name, value) in fields)
+        foreach (var (name, value, flag) in fields)
         {
-            json.WriteString(name, value?.Value);
+            if (flag is { } boolean)
+            {
+                json.WriteBoolean(name, boolean);
+            }
+            else
+            {
+                json.WriteString(name, value?.Value);
+            }
         }
 
         json.WriteEndObject();

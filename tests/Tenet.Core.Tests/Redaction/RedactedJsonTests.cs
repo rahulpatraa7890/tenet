@@ -21,6 +21,34 @@ public sealed class RedactedJsonTests
         Assert.Equal("""{"model":"claude-haiku-5-5","replaced":null,"written":"let a;"}""", json.Value);
     }
 
+    // DECISIONS P2-2c, SPEC.md §7.1 step 6: an edit event records replace_all as a JSON boolean. A boolean carries no
+    // text, so it has nothing to redact.
+    [Fact]
+    public void Build_WritesABooleanFieldAsJsonTrueOrFalse_InOrder()
+    {
+        var json = new RedactedJson()
+            .Add("written", redactor.Redact("let a;"))
+            .Add("replace_all", true)
+            .Add("other_flag", false)
+            .Build();
+
+        Assert.Equal("""{"written":"let a;","replace_all":true,"other_flag":false}""", json.Value);
+    }
+
+    [Fact]
+    public void Add_ABooleanUnderANameAlreadyAdded_IsABug()
+    {
+        var json = new RedactedJson().Add("replace_all", redactor.Redact("x"));
+
+        Assert.Throws<ArgumentException>(() => json.Add("replace_all", true));
+    }
+
+    [Theory]
+    [InlineData("Replace_all")]
+    [InlineData("replace-all")]
+    public void Add_ABooleanUnderANameThatIsNotAFixedIdentifier_IsABug(string name) =>
+        Assert.Throws<ArgumentException>(() => new RedactedJson().Add(name, true));
+
     [Fact]
     public void Build_WithNoField_IsAnEmptyObject() => Assert.Equal("{}", new RedactedJson().Build().Value);
 
