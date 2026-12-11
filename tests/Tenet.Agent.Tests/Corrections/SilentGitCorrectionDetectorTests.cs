@@ -464,6 +464,9 @@ public sealed class SilentGitCorrectionDetectorTests
 
         public Task<Result<IReadOnlyList<Correction>>> ListUnclusteredAsync(CancellationToken cancellationToken) =>
             throw new InvalidOperationException("The detector only adds corrections.");
+
+        public Task<Result<IReadOnlyList<Correction>>> ListByClusterAsync(long clusterId, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("The detector only adds corrections.");
     }
 
     private sealed class FakeGit : IGitClient

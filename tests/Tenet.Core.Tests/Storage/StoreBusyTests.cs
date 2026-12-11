@@ -110,6 +110,10 @@ public sealed class StoreBusyTests : IAsyncLifetime
         AssertBusy(await new SqliteClusterStore(shortWait).AddCorrectionAsync(1, 1, database.Redact("r"), 3, Token));
 
     [Fact]
+    public async Task ClusterStore_CloseNotExpressible_WhileLocked_ReturnsDatabaseBusy() =>
+        AssertBusy(await new SqliteClusterStore(shortWait).CloseNotExpressibleAsync(1, Token));
+
+    [Fact]
     public async Task RuleCandidateStore_Add_WhileLocked_ReturnsDatabaseBusy()
     {
         var rule = new NewCandidateRule(

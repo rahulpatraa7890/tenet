@@ -293,6 +293,62 @@ public sealed class SqliteClusterStoreTests : IAsyncLifetime
         Assert.Equal(Created.AddSeconds(51), listed[0].CreatedAt);
     }
 
+    // SPEC.md §7.5 step 4, DECISIONS P3-5 (b): a proposed cluster with no candidate closes as not_expressible.
+    [Fact]
+    public async Task FR07_CloseNotExpressible_ClosesAProposedClusterWithTheReason()
+    {
+        var cluster = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)));
+        await Database.ExecuteAsync($"UPDATE clusters SET status = 'proposed' WHERE id = {cluster};");
+
+        var closed = await Store.CloseNotExpressibleAsync(cluster, Token);
+
+        Assert.True(closed.Value);
+        var stored = (await Store.GetAsync(cluster, Token)).Value!;
+        Assert.Equal((ClusterStatus.Closed, "not_expressible"), (stored.Status, stored.CloseReason));
+    }
+
+    // R-PAT-8: only a proposed cluster can close.
+    [Theory]
+    [InlineData("open", ClusterStatus.Open)]
+    [InlineData("closed", ClusterStatus.Closed)]
+    public async Task FR07_CloseNotExpressible_OfAClusterThatIsNotProposed_IsRefused(string status, ClusterStatus expected)
+    {
+        var cluster = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)));
+        await Database.ExecuteAsync($"UPDATE clusters SET status = '{status}' WHERE id = {cluster};");
+
+        var closed = await Store.CloseNotExpressibleAsync(cluster, Token);
+
+        Assert.Equal(Tenet.Core.Results.ErrorCode.TransitionNotAllowed, closed.Error.Code);
+        var stored = (await Store.GetAsync(cluster, Token)).Value!;
+        Assert.Equal((expected, (string?)null), (stored.Status, stored.CloseReason));
+    }
+
+    // DECISIONS P3-4 note, P3-5 (b): a cluster with a candidate closes only through the candidate store.
+    [Fact]
+    public async Task FR07_CloseNotExpressible_OfAClusterWithACandidate_ChangesNothing()
+    {
+        var cluster = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)));
+        await Database.ExecuteAsync($"UPDATE clusters SET status = 'proposed' WHERE id = {cluster};");
+        var candidate = NewRuleCandidate.Learned(
+            cluster,
+            new NewCandidateRule(
+                "a", Database.Redact("s"), Database.Redact("r"), "typescript", [Database.Redact("**/*.ts")],
+                Database.Redact("{\"pattern\":\"x\"}"), null, null, Database.Redact("m")),
+            Database.Redact("{}"));
+        Assert.NotNull((await new SqliteRuleCandidateStore(Database.Connections).AddAsync(candidate, Token)).Value);
+
+        var closed = await Store.CloseNotExpressibleAsync(cluster, Token);
+
+        Assert.False(closed.Value);
+        Assert.Equal(ClusterStatus.Proposed, (await Store.GetAsync(cluster, Token)).Value!.Status);
+    }
+
+    [Fact]
+    public async Task CloseNotExpressible_OfAnUnknownCluster_ReturnsFalse()
+    {
+        Assert.False((await Store.CloseNotExpressibleAsync(7, Token)).Value);
+    }
+
     [Fact]
     public async Task CreatedAt_IsStoredAsUtcIsoText()
     {

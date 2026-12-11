@@ -29,6 +29,8 @@ public sealed class SqliteCorrectionStore : ICorrectionStore
 
     private const string SelectUnclustered = Columns + " WHERE cluster_id IS NULL ORDER BY id;";
 
+    private const string SelectByCluster = Columns + " WHERE cluster_id = $cluster_id ORDER BY id;";
+
     private readonly ISqliteConnectionFactory connections;
 
     /// <summary>Creates a store over the database that <paramref name="connections"/> opens.</summary>
@@ -93,6 +95,10 @@ public sealed class SqliteCorrectionStore : ICorrectionStore
     /// <inheritdoc />
     public Task<Result<IReadOnlyList<Correction>>> ListUnclusteredAsync(CancellationToken cancellationToken) =>
         SqliteStatements.ReadAsync(connections, SelectUnclustered, [], Map, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<Result<IReadOnlyList<Correction>>> ListByClusterAsync(long clusterId, CancellationToken cancellationToken) =>
+        SqliteStatements.ReadAsync(connections, SelectByCluster, [("$cluster_id", clusterId)], Map, cancellationToken);
 
     private static Correction Map(SqliteDataReader reader) => new(
         reader.GetInt64(0),
