@@ -6,6 +6,17 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-11 (T3.8, rule conflict check): P3-8
+
+Before T3.8, SPEC §7.7 did not say which approved rules the conflict check runs on a candidate's valid examples, whether
+rule globs count, what happens when a rule file does not load or the engine fails, or what a conflict holds (S-11).
+Measured on the pinned ast-grep 0.51.3: with `scan --stdin`, the snippet is parsed in the language of the first rule
+given, and rules of any other language silently give no hits (fixed separately on `fix/snippet-languages`).
+
+| # | Decision | Recorded in |
+|---|---|---|
+| P3-8 | (owner, 2026-12-11) (a) **Language.** Only approved rules whose `check.language` equals the candidate's language run: a rule of language L only ever checks files of language L, so a rule of another language cannot conflict (and the stdin language limit above cannot drop a rule). (b) **Globs** are ignored (a snippet has no path, P3-2 e); a false conflict between rules whose globs never share a file is possible and accepted. (c) **Rules.** The rule files that load, with mode `shadow`, `warn` or `block` as written in the file (local demotion never goes below `shadow`, §7.12); a rule file that does not load is skipped (it is not enforced, §5.3); a failure of the rules folder itself is returned as a failure and review refuses approval. (d) No candidate id is passed and no rule is excluded; an id that collides with an existing rule file is for `tenet review` (T3.9). (e) An engine failure (timeout, `CheckEngineFailed`, `RuleInvalid`) is returned as a failure (fail closed: review refuses approval), naming the failing rule where the engine's message does. (f) `IRuleConflictChecker` (`Tenet.Core.Checks`), implemented by `RuleConflictChecker` (`Tenet.Checks`) over `IRuleFileStore` and `ICheckEngine`: `FindAsync(language, validExamples, cancellationToken)`, the examples as `Redacted<string>`, → `Result<IReadOnlyList<RuleConflict>>`; `RuleConflict(RuleId, ExampleIndex, Line)` (0-based example index, 1-based line), sorted by example, line and rule id. (g) One engine run per valid example with all matching rules; no extra limit (the engine caps a snippet at 1 MiB); no valid examples, or no matching rule, is success with no conflicts | SPEC §6, §7.7 |
+
 ## Decided by the owner on 2026-12-11 (T2.8, `tenet learn`, `--detach` and the lease): P2-32
 
 Before T2.8 the documents did not say how a detached `learn` avoids holding the hook's output pipes open (a spike
