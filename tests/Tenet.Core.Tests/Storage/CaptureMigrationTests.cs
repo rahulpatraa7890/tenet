@@ -38,7 +38,7 @@ public sealed class CaptureMigrationTests : IDisposable
 
     [Theory]
     [InlineData("sessions", "id,tool,model,transcript_path,read_offset,started_at,ended_at,status,transcript_missing_noted")]
-    [InlineData("events", "id,session_id,line_offset,seq,ts,kind,file,payload_json")]
+    [InlineData("events", "id,session_id,line_offset,seq,ts,kind,file,payload_json,chat_scanned_at")]
     [InlineData("ai_edits", "id,session_id,line_offset,seq,model,file,before_hash,after_text,ts,source,matched_commit_sha")]
     [InlineData("commits", "sha,patch_id,ts,author,message,files_json,corrections_scanned_at")]
     public async Task Tables_HaveTheColumnsOfTheDataModel(string table, string columns)
