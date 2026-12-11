@@ -1,6 +1,6 @@
-using Tenet.Agent.Corrections;
+using Tenet.Core.Checks;
 
-namespace Tenet.Agent.Tests.Corrections;
+namespace Tenet.Core.Tests.Checks;
 
 /// <summary>A silent correction's language: ast-grep 0.51.3's built-in language for the file extension (DECISIONS P2-29).</summary>
 public sealed class AstGrepLanguagesTests

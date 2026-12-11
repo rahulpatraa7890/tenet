@@ -6,14 +6,16 @@ namespace Tenet.Cli.Tests.Capture;
 
 /// <summary>
 /// FR-1 and FR-3 through the real program (owner decision 2026-12-10, Gate 1): <c>tenet hook claude-code &lt;event&gt;</c> runs
-/// as a child process, the executable built next to the tests, in a throw-away repository with a synthetic transcript, the
-/// way Claude Code calls it. Every call exits 0 with no output (SPEC.md §3.1, §4.2): a corrupt transcript fails open.
+/// as a child process, the native AOT executable, in a throw-away repository with a synthetic transcript, the way Claude
+/// Code calls it. Every call exits 0 with no output (SPEC.md §3.1, §4.2): a corrupt transcript fails open.
 /// </summary>
 /// <remarks>
-/// The real program keeps the real 2 s budget of SPEC.md §3.3, and this is the JIT build, whose start-up varies with the
-/// machine's load. There are no retries: every call must return exit 0 with no output the first time. Instead the tests
-/// are isolated (owner decision 2026-12-10, G1-b): they carry the HookProcess category and run in the
-/// <see cref="HookProcessCollection"/>, alone in this assembly, and CI runs the category in its own step.
+/// The real program keeps the real 2 s budget of SPEC.md §3.3. There are no retries: every call must return exit 0 with
+/// no output the first time. The tests are isolated (owner decision 2026-12-10, G1-b): they carry the HookProcess
+/// category and run in the <see cref="HookProcessCollection"/>, alone in this assembly, and CI runs the category in its
+/// own step. They run the native AOT build, which starts fast like a real install, not the JIT build, whose start-up on a
+/// loaded machine used up the budget (owner decision 2026-12-11, G1-e); see <see cref="HookProcessExecutable"/>. Without
+/// an AOT build they are skipped.
 /// </remarks>
 [Trait("Category", HookProcessCollection.Category)]
 [Collection(HookProcessCollection.Name)]
@@ -111,7 +113,7 @@ public sealed class HookProcessTests : IDisposable
 
     private static void Append(MemoryStream stream, string text) => stream.Write(Encoding.UTF8.GetBytes(text));
 
-    // The first start of a fresh build loads and scans the binaries; one call outside any repository (it does nothing)
+    // The first start of a fresh executable loads and scans it; one call outside any repository (it does nothing)
     // pays that cost, so the measured calls run within the hook budget of SPEC.md §3.3.
     private static async Task WarmUpAsync() => await RunTenetAsync(["hook", "git", "post-commit"], [], Path.GetTempPath());
 
@@ -121,7 +123,7 @@ public sealed class HookProcessTests : IDisposable
 
     private static async Task<(int ExitCode, string Stdout, string Stderr)> RunTenetAsync(string[] args, byte[] payload, string workingDirectory)
     {
-        var startInfo = new ProcessStartInfo(TenetExecutable())
+        var startInfo = new ProcessStartInfo(HookProcessExecutable.FullPath())
         {
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
@@ -164,13 +166,5 @@ public sealed class HookProcessTests : IDisposable
                 return reader.ReadToEnd();
             }))
             : "";
-    }
-
-    private static string TenetExecutable()
-    {
-        var name = OperatingSystem.IsWindows() ? "tenet.exe" : "tenet";
-        var path = Path.Combine(AppContext.BaseDirectory, name);
-        Assert.True(File.Exists(path), $"{name} not found next to the tests in {AppContext.BaseDirectory}.");
-        return path;
     }
 }

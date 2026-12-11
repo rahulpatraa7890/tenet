@@ -17,7 +17,7 @@ public sealed class DoctorTests : IAsyncLifetime
     private const string PreCommitLine = "tenet hook git pre-commit || exit $? # tenet";
 
     private static readonly string[] RepositoryChecks =
-        ["git", "repository", "tenet-folder", "user-config", "repo-config", "claude-code-hooks", "git-hooks", "database"];
+        ["git", "repository", "tenet-folder", "user-config", "repo-config", "claude-code-hooks", "git-hooks", "database", "rule-files"];
 
     private TempRepository repository = null!;
 
@@ -41,6 +41,20 @@ public sealed class DoctorTests : IAsyncLifetime
         Assert.True(run.ExitCode == 0, run.ToString());
         Assert.Equal(RepositoryChecks, run.Names);
         Assert.All(run.Lines, line => Assert.True(line.Status == "ok", run.ToString()));
+    }
+
+    // SPEC.md §7.14 "every rule file loads" (DECISIONS T1.16-a, P3-1 m): a rule file with an unknown key fails, by name.
+    [Fact]
+    public async Task FR19_ARuleFileThatDoesNotLoad_FailsTheRuleFilesCheck()
+    {
+        await InitAsync();
+        repository.Write(".tenet/rules/no-db.yml", "id: no-db\nsgconfig: ../sgconfig.yml\n");
+
+        var run = await DoctorRun.RunAsync(repository);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Equal("fail", run.Check("rule-files").Status);
+        Assert.Contains(".tenet/rules/no-db.yml", run.Check("rule-files").Text, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -56,6 +56,10 @@ dotnet publish src/Tenet.Cli -c Release -r <rid> -p:PublishAot=true   # one nati
 known high or critical vulnerability (any severity in a Release build). On Windows, publish from a "Developer PowerShell", or add
 `C:\Program Files (x86)\Microsoft Visual Studio\Installer` to `PATH`.
 
+The `Category=HookProcess` tests run the real `tenet hook` against its 2 s budget, so they need the native AOT build:
+publish it with `-o artifacts/publish/<rid>` and set `TENET_HOOK_TEST_EXE` to the full path of the `tenet` (or
+`tenet.exe`) in that folder. Without it they are skipped; CI always runs them (docs/DECISIONS.md, G1-e).
+
 ## Contributing
 
 Work follows [`AGENTS.md`](AGENTS.md) and the engineering rules in

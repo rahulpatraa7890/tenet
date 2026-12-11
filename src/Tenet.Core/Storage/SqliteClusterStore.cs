@@ -34,8 +34,13 @@ public sealed class SqliteClusterStore : IClusterStore
         """
         UPDATE clusters
         SET independent_size = (SELECT COUNT(DISTINCT session_id) FROM corrections WHERE cluster_id = $cluster_id)
-        WHERE id = $cluster_id;
+        WHERE id = $cluster_id
+        RETURNING independent_size;
         """;
+
+    private const string SelectStatus = "SELECT status FROM clusters WHERE id = $cluster_id;";
+
+    private const string UpdateStatus = "UPDATE clusters SET status = $status WHERE id = $cluster_id;";
 
     private const string Columns =
         "SELECT id, rule_statement, language, status, close_reason, independent_size, created_at FROM clusters";
@@ -91,23 +96,27 @@ public sealed class SqliteClusterStore : IClusterStore
     }
 
     /// <inheritdoc />
-    public Task<Result<bool>> AddCorrectionAsync(
-        long clusterId, long correctionId, Redacted<string> ruleStatement, CancellationToken cancellationToken)
+    public Task<Result<ClusterJoin>> AddCorrectionAsync(
+        long clusterId, long correctionId, Redacted<string> ruleStatement, int proposalThreshold, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(ruleStatement);
+        ArgumentOutOfRangeException.ThrowIfLessThan(proposalThreshold, 1);
 
         return SqliteStatements.InTransactionAsync(
             connections,
             async transaction =>
             {
-                var joined = await JoinAsync(transaction, clusterId, correctionId, ruleStatement, cancellationToken)
+                var size = await JoinAsync(transaction, clusterId, correctionId, ruleStatement, cancellationToken)
                     .ConfigureAwait(false);
-                if (joined)
+                if (size is null)
                 {
-                    await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                    return Result<ClusterJoin>.Success(ClusterJoin.NotJoined);
                 }
 
-                return Result<bool>.Success(joined);
+                var proposed = size >= proposalThreshold
+                    && await ProposeAsync(transaction, clusterId, cancellationToken).ConfigureAwait(false);
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                return Result<ClusterJoin>.Success(proposed ? ClusterJoin.JoinedAndProposed : ClusterJoin.Joined);
             },
             cancellationToken);
     }
@@ -131,7 +140,8 @@ public sealed class SqliteClusterStore : IClusterStore
     }
 
     // Puts the correction into the cluster and recomputes the cluster's independent size, in the caller's transaction.
-    private static async Task<bool> JoinAsync(
+    // Returns the new size, or null when the correction did not join.
+    private static async Task<long?> JoinAsync(
         SqliteTransaction transaction,
         long clusterId,
         long correctionId,
@@ -143,13 +153,33 @@ public sealed class SqliteClusterStore : IClusterStore
             Join,
             [("$cluster_id", clusterId), ("$correction_id", correctionId), ("$rule_statement", ruleStatement.Value)],
             cancellationToken).ConfigureAwait(false) > 0;
-        if (joined)
+        if (!joined)
         {
-            await SqliteStatements.ExecuteAsync(transaction, RecomputeSize, [("$cluster_id", clusterId)], cancellationToken)
-                .ConfigureAwait(false);
+            return null;
         }
 
-        return joined;
+        return (long)(await SqliteStatements.ScalarAsync(transaction, RecomputeSize, [("$cluster_id", clusterId)], cancellationToken)
+            .ConfigureAwait(false))!;
+    }
+
+    // Moves the cluster to proposed when its lifecycle allows it (R-PAT-8): an open cluster does; a proposed one stays
+    // as it is, so a second proposal never starts (DECISIONS P2-20). True when the status changed.
+    private static async Task<bool> ProposeAsync(SqliteTransaction transaction, long clusterId, CancellationToken cancellationToken)
+    {
+        var status = (string)(await SqliteStatements.ScalarAsync(transaction, SelectStatus, [("$cluster_id", clusterId)], cancellationToken)
+            .ConfigureAwait(false))!;
+        var moved = ClusterLifecycle.Transition(ColumnValues.ClusterStatus.FromText(status), ClusterStatus.Proposed);
+        if (!moved.IsSuccess)
+        {
+            return false;
+        }
+
+        await SqliteStatements.ExecuteAsync(
+            transaction,
+            UpdateStatus,
+            [("$status", ColumnValues.ClusterStatus.ToText(moved.Value)), ("$cluster_id", clusterId)],
+            cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     private static Cluster Map(SqliteDataReader reader) => new(

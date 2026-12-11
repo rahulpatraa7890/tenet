@@ -71,4 +71,7 @@ public enum ErrorCode
 
     /// <summary>The check engine failed or gave output Tenet cannot read, so the code was not fully checked (DECISIONS P3-2).</summary>
     CheckEngineFailed,
+
+    /// <summary>A lifecycle was asked for a move it does not allow (R-PAT-8), such as reopening a closed cluster.</summary>
+    TransitionNotAllowed,
 }

@@ -107,7 +107,7 @@ public sealed class StoreBusyTests : IAsyncLifetime
 
     [Fact]
     public async Task ClusterStore_AddCorrection_WhileLocked_ReturnsDatabaseBusy() =>
-        AssertBusy(await new SqliteClusterStore(shortWait).AddCorrectionAsync(1, 1, database.Redact("r"), Token));
+        AssertBusy(await new SqliteClusterStore(shortWait).AddCorrectionAsync(1, 1, database.Redact("r"), 3, Token));
 
     private static CancellationToken Token => StoreDatabase.Token;
 

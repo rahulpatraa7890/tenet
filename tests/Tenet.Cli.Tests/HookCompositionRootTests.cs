@@ -10,7 +10,8 @@ namespace Tenet.Cli.Tests;
 /// </summary>
 /// <remarks>
 /// The class runs in the <see cref="HookProcessCollection"/>, alone, because its stuck-stdin test times the real program
-/// against the 2 s budget; that test also carries the HookProcess category, which CI runs in its own step.
+/// against the 2 s budget; that test also carries the HookProcess category, which CI runs in its own step against the
+/// native AOT build (<see cref="HookProcessExecutable"/>). The class's other process tests run the JIT build next to the tests.
 /// </remarks>
 [Collection(HookProcessCollection.Name)]
 public sealed class HookCompositionRootTests
@@ -274,7 +275,7 @@ public sealed class HookCompositionRootTests
     [InlineData("hook git post-commit", "", 0)]
     public async Task TenetExecutable_HookCall_ExitsWithTheAdaptersCode_OrFailsOpenSilently(string commandLine, string payload, int adapterExitCode)
     {
-        using var process = StartTenet(commandLine.Split(' '));
+        using var process = StartTenet(TenetExecutable(), commandLine.Split(' '));
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
         timeout.CancelAfter(ProcessTimeout);
         await process.StandardInput.WriteAsync(payload.AsMemory(), timeout.Token);
@@ -293,9 +294,10 @@ public sealed class HookCompositionRootTests
 
     // SPEC.md §3.3: the AI tool never closes stdin; Tenet still stops on its own and fails open. With exit 1 the work's
     // budget (1.8 s) ran out and its warning was written; on a loaded machine the main-thread watchdog (1.9 s) may end the
-    // JIT build first, with exit 0 (its warning may or may not be written yet). Both are correct fail-open outcomes; exit 2 never is.
-    // This runs the JIT build, whose runtime start-up, JIT and exit fall outside the program's own clock and vary with the
-    // machine: a fresh build's first start (binaries loaded and scanned) took 3.5 s here. So the stuck call is compared
+    // program first, with exit 0 (its warning may or may not be written yet). Both are correct fail-open outcomes; exit 2 never is.
+    // This runs the native AOT build, like the other HookProcess tests (owner decision 2026-12-11, G1-e), and is skipped
+    // without one. Its start-up and exit still fall outside the program's own clock and vary with the machine (for the
+    // JIT build, a fresh build's first start took 3.5 s here). So the stuck call is compared
     // with a quick hook call started just before and just after it, which pays the same start-up and exit: the stuck call
     // may take at most the 2 s budget of SPEC.md §3.3, plus a margin for timers on a loaded machine, longer than the
     // faster of them. A first, unmeasured quick call absorbs the cost of the first start. The strict under-2 s wall-time
@@ -304,11 +306,12 @@ public sealed class HookCompositionRootTests
     [Trait("Category", HookProcessCollection.Category)]
     public async Task TenetExecutable_StdinNeverCloses_StopsOnItsOwn_FailingOpen()
     {
-        await TimeQuickHookCallAsync();
-        var quickBefore = await TimeQuickHookCallAsync();
+        var executable = HookProcessExecutable.FullPath();
+        await TimeQuickHookCallAsync(executable);
+        var quickBefore = await TimeQuickHookCallAsync(executable);
 
         var clock = Stopwatch.StartNew();
-        using var process = StartTenet(["hook", "claude-code", "stop"]);
+        using var process = StartTenet(executable, ["hook", "claude-code", "stop"]);
         await process.StandardInput.WriteAsync("{\"session_id\":".AsMemory(), Token);
         await process.StandardInput.FlushAsync(Token);
         var error = process.StandardError.ReadToEndAsync(Token);
@@ -316,7 +319,7 @@ public sealed class HookCompositionRootTests
         clock.Stop();
         process.StandardInput.Close();
 
-        var quickAfter = await TimeQuickHookCallAsync();
+        var quickAfter = await TimeQuickHookCallAsync(executable);
 
         AssertFailOpenOutcome(process.ExitCode, await error, adapterExitCode: 1);
         if (process.ExitCode == 1)
@@ -370,10 +373,10 @@ public sealed class HookCompositionRootTests
 
     // A hook call that ends at once (git post-commit, stdin closed): the same start-up and exit as the stuck call, with
     // almost no work in between.
-    private static async Task<TimeSpan> TimeQuickHookCallAsync()
+    private static async Task<TimeSpan> TimeQuickHookCallAsync(string executable)
     {
         var clock = Stopwatch.StartNew();
-        using var process = StartTenet(["hook", "git", "post-commit"]);
+        using var process = StartTenet(executable, ["hook", "git", "post-commit"]);
         process.StandardInput.Close();
         var output = process.StandardOutput.ReadToEndAsync(Token);
         var error = process.StandardError.ReadToEndAsync(Token);
@@ -385,9 +388,9 @@ public sealed class HookCompositionRootTests
         return clock.Elapsed;
     }
 
-    private static Process StartTenet(IEnumerable<string> args)
+    private static Process StartTenet(string executable, IEnumerable<string> args)
     {
-        var startInfo = new ProcessStartInfo(TenetExecutable())
+        var startInfo = new ProcessStartInfo(executable)
         {
             RedirectStandardInput = true,
             RedirectStandardOutput = true,

@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <!-- The ast-grep hit adapter's per-OS path handling is tested directly on both OS settings. -->
+    <!-- The rule file parser and writer are tested directly, on text, before the store reads any file. -->
     <InternalsVisibleTo Include="Tenet.Checks.Tests" />
   </ItemGroup>
 
