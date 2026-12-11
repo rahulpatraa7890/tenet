@@ -6,6 +6,16 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-11 (T2.7, clustering and call C2): P2-31
+
+Before T2.7, SPEC §7.4 and §9 did not say what the clusterer does when C2 fails, whether C2 sees a chat correction's
+C1 statement, which statement a new cluster takes, how C2's statement is validated, or how a silent correction is
+cut and shaped for C2 (S-11).
+
+| # | Decision | Recorded in |
+|---|---|---|
+| P2-31 | (owner, 2026-12-11) (a) C2 failures, per correction: the call budget used up stops the run cleanly (exit 0, R-LLM-6); a timeout, a failed request or a busy database stops the run (exit 1, work so far kept); an output refused as invalid three times (R-LLM-2) is logged without its text, the correction stays unclustered, the run goes on with the next correction and is reported as failed at the end (exit 1). No migration. (b) For a chat correction, C2 is also sent the stored C1 statement, in its own data section. (c) A new cluster takes the correction's own statement: C1's for a chat correction, C2's for a silent one. (d) C2's `RuleStatement` is valid only when it is not empty after trimming, has no line break and is at most 200 characters; `ClusterId` is null or one of the ids shown. (e) The P2-14 cut (first `learning.max_correction_lines` lines and 4,000 characters) applies to a silent correction's `before` and `after` too; the correction is sent as two delimited sections, `before` and `after` (`after` left out when there is none), with no file path and no language. (f) Accepted design: `IClusterer.AssignAsync` (Tenet.Core), `LlmClusterer` (Tenet.Agent) that also clusters every unclustered correction, oldest first; an open cluster becomes `proposed` in the transaction that brings its independent size to `learning.cluster_threshold` (R-PAT-8); nothing moves a cluster past `proposed` in T2.7 | SPEC §7.4, §9 (C2 row); TECH_STACK (LLM usage) |
+
 ## Decided by the owner on 2026-12-11 (T2.4, silent correction detector): P2-29
 
 Before T2.4, SPEC §7.2 did not say which language, model and time a silent correction stores, which AI edits a
