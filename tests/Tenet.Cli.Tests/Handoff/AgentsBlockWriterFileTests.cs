@@ -43,7 +43,7 @@ public sealed class AgentsBlockWriterFileTests : IAsyncLifetime
 
         var written = await Writer().UpdateAsync(Token);
 
-        Assert.Equal(AgentsBlockOutcome.Updated, written.Value);
+        Assert.Equal(AgentsBlockOutcome.Updated, written.Value.Outcome);
         var expected = "\uFEFF# Ours\r\n\r\n" + Begin + "\r\n## Project rules (enforced by Tenet)\r\n"
             + "- [db-via-repository] No direct database calls in routes.\r\n\r\n"
             + "Messages that start with `tenet:` come from this project's own rule checker. They report the rules above; fix the code they point to.\r\n\r\n"
@@ -65,7 +65,7 @@ public sealed class AgentsBlockWriterFileTests : IAsyncLifetime
 
         var again = await Writer().UpdateAsync(Token);
 
-        Assert.Equal(AgentsBlockOutcome.Unchanged, again.Value);
+        Assert.Equal(AgentsBlockOutcome.Unchanged, again.Value.Outcome);
         Assert.Equal(bytes, File.ReadAllBytes(AgentsPath));
         Assert.Equal(old, File.GetLastWriteTimeUtc(AgentsPath));
     }
@@ -77,7 +77,7 @@ public sealed class AgentsBlockWriterFileTests : IAsyncLifetime
 
         var written = await Writer().UpdateAsync(Token);
 
-        Assert.Equal(AgentsBlockOutcome.NotInstalled, written.Value);
+        Assert.Equal(AgentsBlockOutcome.NotInstalled, written.Value.Outcome);
         Assert.False(repository.Exists("AGENTS.md"));
     }
 
@@ -105,7 +105,7 @@ public sealed class AgentsBlockWriterFileTests : IAsyncLifetime
 
         var written = await Writer().UpdateAsync(Token);
 
-        Assert.Equal(AgentsBlockOutcome.Updated, written.Value);
+        Assert.Equal(AgentsBlockOutcome.Updated, written.Value.Outcome);
     }
 
     [Fact]

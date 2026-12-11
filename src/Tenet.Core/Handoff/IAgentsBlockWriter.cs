@@ -12,10 +12,10 @@ public interface IAgentsBlockWriter
 {
     /// <summary>
     /// Rewrites an existing block (after a rule is approved, edited or changes mode). With no AGENTS.md or no block it
-    /// writes nothing and returns <see cref="AgentsBlockOutcome.NotInstalled"/>: only <c>tenet init</c> adds the block.
+    /// writes nothing and reports <see cref="AgentsBlockOutcome.NotInstalled"/>: only <c>tenet init</c> adds the block.
     /// </summary>
-    Task<Result<AgentsBlockOutcome>> UpdateAsync(CancellationToken cancellationToken);
+    Task<Result<AgentsBlockWrite>> UpdateAsync(CancellationToken cancellationToken);
 
     /// <summary>As <see cref="UpdateAsync"/>, but creates AGENTS.md or appends the block when missing (<c>tenet init</c>).</summary>
-    Task<Result<AgentsBlockOutcome>> InstallAsync(CancellationToken cancellationToken);
+    Task<Result<AgentsBlockWrite>> InstallAsync(CancellationToken cancellationToken);
 }

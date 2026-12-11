@@ -35,7 +35,7 @@ public sealed class AgentsBlockWriterTests
 
         var written = await Writer().UpdateAsync(Token);
 
-        Assert.Equal(AgentsBlockOutcome.Updated, written.Value);
+        Assert.Equal(AgentsBlockOutcome.Updated, written.Value.Outcome);
         Assert.Contains("## Project rules (enforced by Tenet)\n- [db-via-repository] Use the repository layer.\n\nMessages", Agents, StringComparison.Ordinal);
         Assert.StartsWith("# Ours\n\n" + Begin + "\n", Agents, StringComparison.Ordinal);
         Assert.EndsWith(End + "\n", Agents, StringComparison.Ordinal);
@@ -100,7 +100,7 @@ public sealed class AgentsBlockWriterTests
 
         var again = await Writer().UpdateAsync(Token);
 
-        Assert.Equal(AgentsBlockOutcome.Unchanged, again.Value);
+        Assert.Equal(AgentsBlockOutcome.Unchanged, again.Value.Outcome);
         Assert.Equal(writes, files.Writes);
     }
 
@@ -112,7 +112,7 @@ public sealed class AgentsBlockWriterTests
 
         var written = await Writer().UpdateAsync(Token);
 
-        Assert.Equal(AgentsBlockOutcome.Updated, written.Value);
+        Assert.Equal(AgentsBlockOutcome.Updated, written.Value.Outcome);
         Assert.Equal("\uFEFFtop\r\n" + AgentsBlockText.Render([], "\r\n") + "\r\nbottom", Agents);
     }
 
@@ -122,7 +122,7 @@ public sealed class AgentsBlockWriterTests
     {
         var written = await Writer().UpdateAsync(Token);
 
-        Assert.Equal(AgentsBlockOutcome.NotInstalled, written.Value);
+        Assert.Equal(AgentsBlockOutcome.NotInstalled, written.Value.Outcome);
         Assert.Equal(0, files.Writes);
         Assert.False(files.Texts.ContainsKey(AgentsPath));
     }
@@ -134,7 +134,7 @@ public sealed class AgentsBlockWriterTests
 
         var written = await Writer().UpdateAsync(Token);
 
-        Assert.Equal(AgentsBlockOutcome.NotInstalled, written.Value);
+        Assert.Equal(AgentsBlockOutcome.NotInstalled, written.Value.Outcome);
         Assert.Equal(0, files.Writes);
     }
 
@@ -145,7 +145,7 @@ public sealed class AgentsBlockWriterTests
 
         var written = await Writer().InstallAsync(Token);
 
-        Assert.Equal(AgentsBlockOutcome.Created, written.Value);
+        Assert.Equal(AgentsBlockOutcome.Created, written.Value.Outcome);
         Assert.Equal(AgentsBlockText.Render([new AgentsBlockRule("a-rule", "A.")], "\n") + "\n", Agents);
     }
 
@@ -156,7 +156,7 @@ public sealed class AgentsBlockWriterTests
 
         var written = await Writer().InstallAsync(Token);
 
-        Assert.Equal(AgentsBlockOutcome.Added, written.Value);
+        Assert.Equal(AgentsBlockOutcome.Added, written.Value.Outcome);
         Assert.Equal("# Ours\r\n\r\n" + AgentsBlockText.Render([], "\r\n") + "\r\n", Agents);
     }
 
@@ -167,7 +167,7 @@ public sealed class AgentsBlockWriterTests
 
         var written = await Writer().InstallAsync(Token);
 
-        Assert.Equal(AgentsBlockOutcome.Unchanged, written.Value);
+        Assert.Equal(AgentsBlockOutcome.Unchanged, written.Value.Outcome);
         Assert.Equal(0, files.Writes);
     }
 
@@ -197,6 +197,7 @@ public sealed class AgentsBlockWriterTests
         var written = await Writer().UpdateAsync(Token);
 
         Assert.True(written.IsSuccess);
+        Assert.Equal(1, written.Value.RuleFilesNotLoaded);
         Assert.Contains("- [good] Good.\n", Agents, StringComparison.Ordinal);
         Assert.DoesNotContain("bad", Agents, StringComparison.Ordinal);
     }
@@ -256,7 +257,7 @@ public sealed class AgentsBlockWriterTests
 
         Assert.Contains("\n- [a-rule] " + summary + "\n", first, StringComparison.Ordinal);
         Assert.EndsWith(End + "\nafter\n", first, StringComparison.Ordinal);
-        Assert.Equal(AgentsBlockOutcome.Unchanged, again.Value);
+        Assert.Equal(AgentsBlockOutcome.Unchanged, again.Value.Outcome);
         Assert.Equal("after\n", AgentsBlockText.Remove(first, "\n").Value);
     }
 }

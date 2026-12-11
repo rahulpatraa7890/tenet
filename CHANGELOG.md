@@ -158,16 +158,19 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
 - The AGENTS.md block lists the approved rules in `warn` or `block` mode, ordinal by id, as `- [<id>] <summary>`,
   using the mode in each rule file (a rule in `off` or `shadow` mode is not listed). Summaries are redacted with the
   built-in secret kinds and `redaction.extra_patterns`. `tenet init` lists them from now on; a rule file that does not
-  load is not listed, and when the rules folder cannot be read as a whole (a link, too many files) AGENTS.md is left
-  as it is and init reports it. AGENTS.md is written only when the block's text changes, and only the text between
-  the markers changes; its line breaks and a byte order mark are kept. A block on the first line after a byte order
-  mark is now found.
+  load is not listed (init adds the note `<n> rule file(s) did not load; run tenet doctor.`, without names), and when
+  the rules folder cannot be read as a whole (a link, too many files) AGENTS.md is left as it is and init reports it.
+  AGENTS.md is written only when the block's text changes, and only the text between the markers changes; its line
+  breaks and a byte order mark are kept. A block on the first line after a byte order mark is now found.
 
 ### Changed
 
 - `tenet init` and `tenet uninstall` leave AGENTS.md unchanged, and report it (exit 1), when either Tenet marker
-  starts more than one line: Tenet cannot tell which block is its own. Fix the markers by hand. Before, the first
-  begin and end markers were used and a second block was left in place.
+  starts more than one line (the message names the lines): Tenet cannot tell which block is its own. Fix the markers
+  by hand. Before, the first begin and end markers were used and a second block was left in place. The same holds for
+  an AGENTS.md with a carriage return not followed by a line feed, behind which a block could be missed.
+- The begin marker is recognised only as `<!-- tenet:begin` followed by a space or `-->`; a line such as
+  `<!-- tenet:beginners -->` is now left alone as your own text.
 
 ### Fixed
 

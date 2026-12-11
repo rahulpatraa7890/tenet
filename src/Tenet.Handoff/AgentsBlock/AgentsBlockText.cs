@@ -20,7 +20,9 @@ public static class AgentsBlockText
     private const string BeginPrefix = "<!-- tenet:begin";
     private const char ByteOrderMark = '\uFEFF';
 
-    // Characters a reader may take for the end of a line; a summary holding one could end the block early.
+    // Characters a reader may take for the end of a line; a summary holding one could end the block early. Upstream,
+    // RuleTextRules.OneLine (Tenet.Checks: no control character, which covers CR, LF and NEL, and no U+2028 or U+2029)
+    // and RuleId.IsValid (a lowercase slug) keep them out of loaded rules; keep this list in step with those checks.
     private static readonly char[] LineBreaks = ['\n', '\r', '\u0085', '\u2028', '\u2029'];
 
     /// <summary>
@@ -122,34 +124,76 @@ public static class AgentsBlockText
         return Result<string>.Success(before + after);
     }
 
-    // The block's begin and end positions, null when there is no marker at all, or why the file cannot be edited.
+    // The block's begin and end positions, null when there is no marker at all, or why the file cannot be edited. A bare
+    // carriage return is refused first: some editors break lines there and this search does not, so a block behind one
+    // would be missed and a second one added (T3.10 review). The message names lines, never text from the file.
     private static Result<(int Begin, int End)?> Find(string text, string hint)
     {
-        var begins = LinesStartingWith(text, BeginPrefix);
-        var ends = LinesStartingWith(text, End);
+        if (HasBareCarriageReturn(text))
+        {
+            return Refused("it has a carriage return that is not followed by a line feed", hint);
+        }
+
+        var begins = LinesStartingWith(text, BeginPrefix, IsBeginMarkerEnd);
+        var ends = LinesStartingWith(text, End, static (_, _) => true);
         if (begins.Count == 0 && ends.Count == 0)
         {
             return Result<(int Begin, int End)?>.Success(null);
         }
 
-        var problem = begins.Count > 1 || ends.Count > 1 ? "Tenet's block markers appear more than once"
+        var problem = begins.Count > 1 || ends.Count > 1 ? $"Tenet's block markers appear more than once ({Repeated(text, begins, ends)})"
             : begins.Count == 0 || ends.Count == 0 ? "it has only one of Tenet's block markers"
             : ends[0] < begins[0] ? "Tenet's block markers are in the wrong order"
             : null;
-        return problem is null
-            ? Result<(int Begin, int End)?>.Success((begins[0], ends[0]))
-            : Result<(int Begin, int End)?>.Failure(new Error(ErrorCode.FileNotEditable, $"AGENTS.md was not changed: {problem}. {hint}"));
+        return problem is null ? Result<(int Begin, int End)?>.Success((begins[0], ends[0])) : Refused(problem, hint);
+    }
+
+    private static Result<(int Begin, int End)?> Refused(string problem, string hint) =>
+        Result<(int Begin, int End)?>.Failure(new Error(ErrorCode.FileNotEditable, $"AGENTS.md was not changed: {problem}. {hint}"));
+
+    private static bool HasBareCarriageReturn(string text)
+    {
+        for (var index = text.IndexOf('\r'); index >= 0; index = text.IndexOf('\r', index + 1))
+        {
+            if (index + 1 == text.Length || text[index + 1] != '\n')
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // `<!-- tenet:begin` is a begin marker only when a space or `-->` follows, so `<!-- tenet:beginners -->` is user text.
+    private static bool IsBeginMarkerEnd(string text, int after) =>
+        after < text.Length && (text[after] == ' ' || string.CompareOrdinal(text, after, "-->", 0, 3) == 0);
+
+    // "begin marker on lines 2, 5; end marker on lines 4, 7": the 1-based lines of each marker that repeats.
+    private static string Repeated(string text, List<int> begins, List<int> ends)
+    {
+        var parts = new List<string>();
+        foreach (var (name, positions) in new[] { ("begin", begins), ("end", ends) })
+        {
+            if (positions.Count > 1)
+            {
+                var lines = positions.Select(position => (text.AsSpan(0, position).Count('\n') + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                parts.Add($"{name} marker on lines {string.Join(", ", lines)}");
+            }
+        }
+
+        return string.Join("; ", parts);
     }
 
     private static string Splice(string existing, (int Begin, int End) span, string block) =>
         string.Concat(existing.AsSpan(0, span.Begin), block, existing.AsSpan(span.End + End.Length));
 
-    private static List<int> LinesStartingWith(string text, string prefix)
+    // The start of every line (the first one after a byte order mark) that begins with prefix and passes followedBy.
+    private static List<int> LinesStartingWith(string text, string prefix, Func<string, int, bool> followedBy)
     {
         var found = new List<int>();
         for (var index = text.IndexOf(prefix, StringComparison.Ordinal); index >= 0; index = text.IndexOf(prefix, index + 1, StringComparison.Ordinal))
         {
-            if (index == 0 || text[index - 1] == '\n' || (index == 1 && text[0] == ByteOrderMark))
+            if ((index == 0 || text[index - 1] == '\n' || (index == 1 && text[0] == ByteOrderMark)) && followedBy(text, index + prefix.Length))
             {
                 found.Add(index);
             }

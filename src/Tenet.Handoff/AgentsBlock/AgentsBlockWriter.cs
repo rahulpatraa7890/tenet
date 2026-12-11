@@ -22,19 +22,27 @@ public sealed class AgentsBlockWriter(string repositoryRoot, IRuleFileStore rule
     private const string FileName = "AGENTS.md";
 
     /// <inheritdoc />
-    public Task<Result<AgentsBlockOutcome>> UpdateAsync(CancellationToken cancellationToken) => WriteAsync(install: false, cancellationToken);
+    public Task<Result<AgentsBlockWrite>> UpdateAsync(CancellationToken cancellationToken) => WriteAsync(install: false, cancellationToken);
 
     /// <inheritdoc />
-    public Task<Result<AgentsBlockOutcome>> InstallAsync(CancellationToken cancellationToken) => WriteAsync(install: true, cancellationToken);
+    public Task<Result<AgentsBlockWrite>> InstallAsync(CancellationToken cancellationToken) => WriteAsync(install: true, cancellationToken);
 
-    private async Task<Result<AgentsBlockOutcome>> WriteAsync(bool install, CancellationToken cancellationToken)
+    private async Task<Result<AgentsBlockWrite>> WriteAsync(bool install, CancellationToken cancellationToken)
     {
         var loaded = await ruleFiles.LoadAllAsync(cancellationToken).ConfigureAwait(false);
         if (!loaded.IsSuccess)
         {
-            return Result<AgentsBlockOutcome>.Failure(loaded.Error);
+            return Result<AgentsBlockWrite>.Failure(loaded.Error);
         }
 
+        var outcome = Apply(loaded.Value.Rules, install);
+        return outcome.IsSuccess
+            ? Result<AgentsBlockWrite>.Success(new AgentsBlockWrite(outcome.Value, loaded.Value.Failures.Count))
+            : Result<AgentsBlockWrite>.Failure(outcome.Error);
+    }
+
+    private Result<AgentsBlockOutcome> Apply(IReadOnlyList<RuleFile> rules, bool install)
+    {
         var path = Path.Combine(repositoryRoot, FileName);
         var read = files.ReadText(repositoryRoot, path, MaxFileBytes);
         if (!read.IsSuccess)
@@ -49,7 +57,7 @@ public sealed class AgentsBlockWriter(string repositoryRoot, IRuleFileStore rule
         }
 
         var lineBreak = existing is not null && existing.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        var block = AgentsBlockText.Render(Listed(loaded.Value.Rules), lineBreak);
+        var block = AgentsBlockText.Render(Listed(rules), lineBreak);
         var replaced = existing is null ? Result<string?>.Success(null) : AgentsBlockText.Replace(existing, block);
         if (!replaced.IsSuccess)
         {

@@ -30,12 +30,21 @@ internal sealed class AgentsBlockStep(Func<RepoConfig, Result<IAgentsBlockWriter
             return [new InitMessage(InitOutcome.Refused, written.Error.Message)];
         }
 
-        return [written.Value switch
+        var block = written.Value.Outcome switch
         {
             AgentsBlockOutcome.Created => new InitMessage(InitOutcome.Changed, $"Created {FileName} with Tenet's block."),
             AgentsBlockOutcome.Added => new InitMessage(InitOutcome.Changed, $"Added Tenet's block to {FileName}."),
             AgentsBlockOutcome.Updated => new InitMessage(InitOutcome.Changed, $"Updated Tenet's block in {FileName}."),
-            _ => new InitMessage(InitOutcome.Unchanged, $"{FileName} already has Tenet's block."),
-        }];
+            AgentsBlockOutcome.Unchanged => new InitMessage(InitOutcome.Unchanged, $"{FileName} already has Tenet's block."),
+
+            // InstallAsync creates or appends the block, so NotInstalled (or a value added later) here is a bug.
+            _ => throw new InvalidOperationException($"InstallAsync returned {written.Value.Outcome}."),
+        };
+
+        // Only a count: rule file names are repository text, and `tenet doctor` names each file with its problem.
+        var notLoaded = written.Value.RuleFilesNotLoaded;
+        return notLoaded == 0
+            ? [block]
+            : [block, new InitMessage(InitOutcome.Note, FormattableString.Invariant($"{notLoaded} rule file(s) did not load; run `tenet doctor`."))];
     }
 }
