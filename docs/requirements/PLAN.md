@@ -93,6 +93,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [ ] **T3.4** Next migration (numbered in merge order): rule_candidates. Store and lifecycle transitions.
 - [ ] **T3.5** Calls C3 and C4; `IRuleGenerator` with the validation ladder, bounded retries, effort escalation on retry (SPEC.md §9.1) and the `not_expressible` outcome per SPEC.md §7.5 (FR-7).
 - [ ] **T3.6** `IBacktester` per SPEC.md §7.6, call C5, evidence JSON (FR-8); `tenet backtest`.
+- [ ] **T3.6b** `tenet backtest <candidate-id>`: load the candidate, re-run the backtest and store `backtest_json` (needs T3.4; owner decision 2026-12-11, DECISIONS P3-6 (a)).
 - [ ] **T3.7** `tenet learn` runs the full chain to stored candidates.
 - [ ] **T3.8** `IRuleConflictChecker` per SPEC.md §7.7.
 - [ ] **T3.9** `tenet review`: approve / edit / reject per SPEC.md §7.7; approval writes the rule in the initial mode and its test file (FR-9, FR-18).
