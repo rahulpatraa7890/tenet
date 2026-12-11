@@ -162,13 +162,15 @@ public sealed partial class ChatCorrectionDetector : ICorrectionDetector
         edit.LineOffset < message.LineOffset || (edit.LineOffset == message.LineOffset && edit.Seq < message.Seq);
 
     // SPEC.md §9 C1 row: the message, and the edit's written text cut to its first learning.max_correction_lines lines
-    // and 4,000 characters (DECISIONS P2-14, P2-30 (b)). Stored text is redacted again before it is sent (R-SEC-1).
+    // and 4,000 characters (DECISIONS P2-14, P2-30 (b)). Stored text is redacted again before it is sent (R-SEC-1), and
+    // before the cut, so a secret across the cut is replaced whole; the cut text is wrapped again.
     private LlmInput Input(ChatUserMessage message, SessionAiEdit corrected) => new(
         [],
         [
             new PromptSection("user_message", redactor.Redact(message.Text)),
             new PromptSection(
-                "ai_edit", redactor.Redact(SnippetCut.Cut(corrected.AiEdit.AfterText, maxCorrectionLines))),
+                "ai_edit",
+                redactor.Redact(SnippetCut.Cut(redactor.Redact(corrected.AiEdit.AfterText).Value, maxCorrectionLines))),
         ]);
 
     // DECISIONS P2-30 (b), (c), (d): before is the corrected edit's whole written text; after is the region after the

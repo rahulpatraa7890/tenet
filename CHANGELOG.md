@@ -173,6 +173,9 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   to. Links are followed and refused exactly where they were before. On Windows, a user config link whose target does
   not exist is now reported as missing (`tenet doctor` warns that there is no user config) instead of invalid, and a transcript link
   whose target does not exist is a missing transcript instead of a replaced, empty one (its read offset is kept).
+- `tenet learn` cut an AI edit's text, and a correction's before and after, to their line and 4,000-character limits
+  before it redacted them, so a secret that crossed the cut could lose the end its pattern needs and part of it could
+  be sent to the LLM. The text is now redacted first and then cut, so such a secret is replaced whole.
 
 ### Security
 

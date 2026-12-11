@@ -217,6 +217,25 @@ public sealed class LlmClustererTests : IAsyncLifetime
         Assert.Contains("[REDACTED:", text, StringComparison.Ordinal);
     }
 
+    // R-SEC-1, R-SEC-3, R-SEC-4: before and after are redacted again before they are cut, so a secret the stored text
+    // still holds (for example one only a later redaction.extra_patterns entry matches) is replaced whole when it
+    // crosses the 4,000-character cut, and no prefix of it reaches the request.
+    [Fact]
+    public async Task FR15_ASecretAcrossTheCut_IsRedactedWhole_AndNoFragmentIsSent()
+    {
+        const string Secret = "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+        var text = new string('x', SnippetCut.MaxCharacters - 11) + " " + Secret;
+        var id = await StoreSilentAsync(S1, Sha1);
+        await database.ExecuteAsync($"UPDATE corrections SET \"before\" = '{text}', \"after\" = '{text}' WHERE evidence_ref = '{id.Value}';");
+        llm.Reply(Answer("r", null));
+
+        await Clusterer().AssignUnclusteredAsync(Token);
+
+        var sent = Assert.Single(llm.Requests).Messages[1].Text!;
+        Assert.DoesNotContain("ghp_", sent, StringComparison.Ordinal);
+        Assert.DoesNotContain("ABCDEF", sent, StringComparison.Ordinal);
+    }
+
     // DECISIONS P2-31 (d): the statement and cluster id rules of C2's output.
     [Theory]
     [InlineData("Use the repository layer.", null, true)]

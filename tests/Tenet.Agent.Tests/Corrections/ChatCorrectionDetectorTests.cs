@@ -438,6 +438,25 @@ public sealed class ChatCorrectionDetectorTests : IAsyncLifetime
         Assert.Contains("[REDACTED:anthropic-key]", sent, StringComparison.Ordinal);
     }
 
+    // R-SEC-1, R-SEC-3; FR-15: the edit's text is redacted before it is cut, so a secret across the 4,000-character cut
+    // is replaced whole and no prefix of it (too short for its pattern once cut) reaches the request.
+    [Fact]
+    public async Task FR15_ASecretAcrossTheCut_IsRedactedWhole_AndNoFragmentIsSent()
+    {
+        const string Secret = "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+        var written = new string('x', SnippetCut.MaxCharacters - 11) + " " + Secret;
+        await WriteAsync(S1, 10, File, "x", T0);
+        await database.RowsAsync($"UPDATE ai_edits SET after_text = '{written}' RETURNING 'x';");
+        await MessageAsync(S1, 20, "no", T0.AddMinutes(1));
+        llm.Reply(No);
+
+        await Detector().DetectAsync(Token);
+
+        var sent = Assert.Single(llm.Requests).Messages[1].Text;
+        Assert.DoesNotContain("ghp_", sent, StringComparison.Ordinal);
+        Assert.DoesNotContain("ABCDEF", sent, StringComparison.Ordinal);
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private ChatCorrectionDetector Detector(int maxCorrectionLines = 40, IChatClient? client = null)
