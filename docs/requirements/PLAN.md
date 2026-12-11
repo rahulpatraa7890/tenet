@@ -88,7 +88,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 ## Phase 3 — Rules (4 weeks) — FR-7, FR-8, FR-9, FR-18, FR-22, FR-23, FR-24 (generation), FR-25
 
 - [x] **T3.1** `IRuleFileStore`: load, validate and save rule files per SPEC.md §5.3, including the data-only checks and the `mode` and `rationale` fields; `IRuleIndex` rebuilt from files (FR-19).
-- [ ] **T3.2** `ICheckEngine` contract tests + `AstGrepCheckEngine` (validate; run once with many rules; run on a snippet; JSON → hits; never loads repository ast-grep config).
+- [x] **T3.2** `ICheckEngine` contract tests + `AstGrepCheckEngine` (validate; run once with many rules; run on a snippet; JSON → hits; never loads repository ast-grep config).
 - [ ] **T3.3** Rule test files per SPEC.md §5.4, `IRuleTester`, `tenet rule test` (FR-18).
 - [ ] **T3.4** Next migration (numbered in merge order): rule_candidates. Store and lifecycle transitions.
 - [ ] **T3.5** Calls C3 and C4; `IRuleGenerator` with the validation ladder, bounded retries, effort escalation on retry (SPEC.md §9.1) and the `not_expressible` outcome per SPEC.md §7.5 (FR-7).
