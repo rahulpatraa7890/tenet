@@ -9,9 +9,9 @@ namespace Tenet.Core.Processes;
 /// The real process runner; wired only in the composition root, always inside a <see cref="TimeoutProcessRunner"/> (R-PERF-4).
 /// On cancellation it kills the process and every descendant it can still find. A background grandchild whose parent
 /// has already exited is orphaned and cannot be found, so it is not killed; a Job Object or process group would be
-/// needed for that and is out of scope.
+/// needed for that and is out of scope. It also starts Tenet itself detached (<see cref="IDetachedTenetStarter"/>).
 /// </summary>
-public sealed class SystemProcessRunner : IProcessRunner
+public sealed class SystemProcessRunner : IProcessRunner, IDetachedTenetStarter
 {
     // Decodes stdout; invalid bytes become U+FFFD in the text view while StandardOutputBytes keeps them.
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
@@ -19,6 +19,76 @@ public sealed class SystemProcessRunner : IProcessRunner
     // SPEC.md §6: of stderr only the first 64 KiB is kept (only its first line is ever shown).
     private const int MaxErrorBytes = 64 * 1024;
     private const int ChunkBytes = 64 * 1024;
+
+    private readonly Func<Result> clearInheritance;
+
+    /// <summary>Creates the real runner.</summary>
+    public SystemProcessRunner()
+        : this(StandardHandleInheritance.Clear)
+    {
+    }
+
+    /// <summary>Creates a runner whose detached starts clear handle inheritance with <paramref name="clearInheritance"/> (tests plant a failure).</summary>
+    internal SystemProcessRunner(Func<Result> clearInheritance) => this.clearInheritance = clearInheritance;
+
+    /// <inheritdoc />
+    public Result StartDetached(IReadOnlyList<string> arguments, string workingDirectory) =>
+        Environment.ProcessPath is { } executable
+            ? StartDetached(executable, arguments, workingDirectory)
+            : Result.Failure(new Error(ErrorCode.ProcessStartFailed, "The path of the running tenet executable is not known, so nothing was started."));
+
+    /// <summary>
+    /// Starts <paramref name="executable"/> detached (DECISIONS P2-32 (a)): the standard handles of this process are made
+    /// non-inheritable first (nothing starts when that fails); the child's three streams are redirected and this side's
+    /// ends closed at once, so the child holds none of the caller's pipes; no window. The <see cref="IDetachedTenetStarter"/>
+    /// member passes <see cref="Environment.ProcessPath"/>; tests pass another program.
+    /// </summary>
+    internal Result StartDetached(string executable, IReadOnlyList<string> arguments, string workingDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(executable);
+        ArgumentNullException.ThrowIfNull(arguments);
+        ArgumentException.ThrowIfNullOrWhiteSpace(workingDirectory);
+
+        var cleared = clearInheritance();
+        if (!cleared.IsSuccess)
+        {
+            return cleared;
+        }
+
+        var startInfo = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            WorkingDirectory = workingDirectory,
+        };
+        foreach (var argument in arguments)
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        try
+        {
+            using var process = Process.Start(startInfo);
+            if (process is null)
+            {
+                return Result.Failure(new Error(ErrorCode.ProcessStartFailed, $"'{Path.GetFileName(executable)}' did not start."));
+            }
+
+            // The child sees end of input, and its writes to closed pipes are dropped; disposing does not stop it.
+            process.StandardInput.Close();
+            process.StandardOutput.Close();
+            process.StandardError.Close();
+            return Result.Success();
+        }
+        catch (Win32Exception exception)
+        {
+            return Result.Failure(new Error(
+                ErrorCode.ProcessStartFailed, $"Could not start '{Path.GetFileName(executable)}' in the background: {exception.Message}"));
+        }
+    }
 
     /// <inheritdoc />
     public async Task<Result<ProcessOutput>> RunAsync(ProcessRequest request, CancellationToken cancellationToken)

@@ -183,14 +183,16 @@ internal sealed class CaptureRepository : IDisposable
     /// Runs <c>tenet hook &lt;tool&gt; &lt;event&gt;</c> in process with <paramref name="payload"/> on stdin. These tests check
     /// what capture stores, not timing, so the hook gets a generous budget (the internal overload for tests), and the
     /// outcome does not depend on how loaded the machine is; <c>checks.timeout_ms</c> below 2,000 still lowers it.
+    /// A detached <c>tenet learn</c> is started only through <paramref name="learnStarter"/>; without one, none is started.
     /// </summary>
-    public (int ExitCode, string Stdout, string Stderr) Hook(string tool, string hookEvent, byte[] payload, string? workingDirectory = null)
+    public (int ExitCode, string Stdout, string Stderr) Hook(
+        string tool, string hookEvent, byte[] payload, string? workingDirectory = null, IDetachedTenetStarter? learnStarter = null)
     {
         using var stdin = new MemoryStream(payload);
         using var stdout = new StringWriter();
         using var stderr = new StringWriter();
         var exitCode = HookCompositionRoot.Run(
-            ["hook", tool, hookEvent], WorkBudget, WatchdogLimit, () => stdin, stdout, stderr, () => workingDirectory ?? Root, GitProcesses);
+            ["hook", tool, hookEvent], WorkBudget, WatchdogLimit, () => stdin, stdout, stderr, () => workingDirectory ?? Root, GitProcesses, learnStarter);
         return (exitCode, stdout.ToString(), stderr.ToString());
     }
 

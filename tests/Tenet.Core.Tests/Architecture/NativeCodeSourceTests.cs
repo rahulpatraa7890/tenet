@@ -3,13 +3,15 @@ using System.Text.RegularExpressions;
 namespace Tenet.Core.Tests.Architecture;
 
 /// <summary>
-/// TECH_STACK.md "Native calls" (owner decision 2026-11-26): the only native call is <c>kernel32!GetShortPathNameW</c>,
-/// through source-generated <c>[LibraryImport]</c> in one file. <c>AllowUnsafeBlocks</c> exists only in Tenet.Core, for
+/// TECH_STACK.md "Native calls" (owner decisions 2026-11-26 and 2026-12-11, DECISIONS P2-32): the only native calls are
+/// <c>kernel32!GetShortPathNameW</c>, and <c>kernel32!GetStdHandle</c> with <c>kernel32!SetHandleInformation</c>, each
+/// through source-generated <c>[LibraryImport]</c> in its own one file. <c>AllowUnsafeBlocks</c> exists only in Tenet.Core, for
 /// that generated code; hand-written source (src and tests, generated files under obj excluded) never says <c>unsafe</c>.
 /// </summary>
 public sealed partial class NativeCodeSourceTests
 {
     private const string ShortNamesSource = "src/Tenet.Core/Repository/Win32ShortNames.cs";
+    private const string StandardHandlesSource = "src/Tenet.Core/Processes/StandardHandleInheritance.cs";
     private const string CoreProject = "src/Tenet.Core/Tenet.Core.csproj";
 
     [Fact]
@@ -19,13 +21,25 @@ public sealed partial class NativeCodeSourceTests
     }
 
     [Fact]
-    public void OnlyTheShortNameLookup_DeclaresANativeCall()
+    public void OnlyTheShortNameLookup_AndTheStandardHandles_DeclareANativeCall()
     {
-        Assert.Equal([ShortNamesSource], SourceFilesMatching(NativeImport(), "src", "tests"));
+        Assert.Equal([StandardHandlesSource, ShortNamesSource], SourceFilesMatching(NativeImport(), "src", "tests"));
     }
 
     [Fact]
-    public void TheOnlyNativeCall_IsGetShortPathNameW()
+    public void TheStandardHandleCalls_AreGetStdHandle_AndSetHandleInformation()
+    {
+        var imports = File.ReadLines(Path.Combine(RepositoryRoot.Find(), StandardHandlesSource))
+            .Where(DeclaresNativeCode)
+            .ToList();
+
+        Assert.Equal(2, imports.Count);
+        Assert.Contains("[LibraryImport(\"kernel32.dll\", EntryPoint = \"GetStdHandle\"", imports[0], StringComparison.Ordinal);
+        Assert.Contains("[LibraryImport(\"kernel32.dll\", EntryPoint = \"SetHandleInformation\"", imports[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheShortNameCall_IsGetShortPathNameW()
     {
         var imports = File.ReadLines(Path.Combine(RepositoryRoot.Find(), ShortNamesSource))
             .Where(DeclaresNativeCode)

@@ -343,9 +343,11 @@ public sealed class LlmClustererTests : IAsyncLifetime
         Assert.Single(llm.Requests);
     }
 
-    // R-PAT-10, SPEC.md §9: with provider none no request leaves the machine and nothing is clustered.
+    // R-PAT-10: the null-object client sends nothing, so nothing is clustered. `tenet learn` never reaches the clusterer
+    // with provider none: it reports that learning is off first (SPEC.md §9; DECISIONS P2-32 (c)), so the clusterer's
+    // count of refused corrections here is never reported as a failed run.
     [Fact]
-    public async Task FR06_WithProviderNone_NothingIsClustered()
+    public async Task WithTheNullObjectClient_NothingIsSent_AndNothingIsClustered()
     {
         await StoreSilentAsync(S1, Sha1);
 

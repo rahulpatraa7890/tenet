@@ -68,4 +68,7 @@ public enum ErrorCode
 
     /// <summary>A lifecycle was asked for a move it does not allow (R-PAT-8), such as reopening a closed cluster.</summary>
     TransitionNotAllowed,
+
+    /// <summary>A run's lease (the <c>learn</c> lease) was taken over by another run as stale; this run stops (SPEC.md §9; DECISIONS P2-32 (f)).</summary>
+    LeaseLost,
 }
