@@ -6,6 +6,12 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-11 (Gate 2 sign-off): G2-a
+
+| # | Decision | Recorded in |
+|---|---|---|
+| G2-a | (owner, 2026-12-11) Gate 2 is signed off: acceptance rows FR-4, FR-5, FR-6 and the history-import part of FR-23 pass on main f48de8e (evidence in the phase report: fixture tests FR04_\*, FR06_ThreeMatchingCorrectionsFromThreeSessions_\*, FR06_ThreeCorrectionsFromOneSession_InThreeCommits_\*, FR06_TwoCorrections_\*, FR23_\*; AOT win-x64 0 warnings; CI 11/11). FR-23's history-to-proposal part is T3.14. Dogfood install on the two test projects is the owner's action. The owner also accepted that `DetachedLearnStart` catches the exception types `Process.Start` documents, by type (R-CODE-6), with anything else reaching the hook's top-level guard. Phase 3 starts | PLAN (Gate 2) |
+
 ## Decided by the owner on 2026-12-11 (T2.8, `tenet learn`, `--detach` and the lease): P2-32
 
 Before T2.8 the documents did not say how a detached `learn` avoids holding the hook's output pipes open (a spike
