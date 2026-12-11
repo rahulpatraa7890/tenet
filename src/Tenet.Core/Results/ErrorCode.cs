@@ -77,4 +77,7 @@ public enum ErrorCode
 
     /// <summary>A run's lease (the <c>learn</c> lease) was taken over by another run as stale; this run stops (SPEC.md §9; DECISIONS P2-32 (f)).</summary>
     LeaseLost,
+
+    /// <summary>Another proposed rule candidate already holds this rule id (DECISIONS P3-4 b).</summary>
+    RuleIdInUse,
 }
