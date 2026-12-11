@@ -11,11 +11,14 @@ namespace Tenet.Checks.AstGrep;
 /// </summary>
 internal static class AstGrepInlineRules
 {
-    private const string Separator = "\n---\n";
+    /// <summary>The text between two rules.</summary>
+    public const string Separator = "\n---\n";
 
-    public static string Build(IReadOnlyList<RuleCheck> rules) => string.Join(Separator, rules.Select(Line));
+    /// <summary>The <c>--inline-rules</c> text for rules already written as lines.</summary>
+    public static string Join(IEnumerable<string> lines) => string.Join(Separator, lines);
 
-    private static string Line(RuleCheck rule)
+    /// <summary>One rule as one line of JSON.</summary>
+    public static string Line(RuleCheck rule)
     {
         using var buffer = new MemoryStream();
         using (var writer = new Utf8JsonWriter(buffer))

@@ -4,4 +4,9 @@
     <ProjectReference Include="../../src/Tenet.Core/Tenet.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The ast-grep hit adapter's per-OS path handling is tested directly on both OS settings. -->
+    <InternalsVisibleTo Include="Tenet.Checks.Tests" />
+  </ItemGroup>
+
 </Project>

@@ -119,17 +119,183 @@ public sealed class AstGrepCheckEngineTests
         Assert.Equal(rule.GetRawText().Replace(" ", string.Empty, StringComparison.Ordinal), written.RootElement.GetProperty("rule").GetRawText());
     }
 
-    // SPEC.md §1, R-PAT-2: the adapter turns 0-based lines into 1-based ones and backslashes into forward slashes.
+    // SPEC.md §1, R-PAT-2: the adapter turns 0-based lines into 1-based ones; the result is sorted by file, line, rule.
     [Fact]
-    public async Task FR10_HitsAreReadFromTheJsonStream()
+    public async Task FR10_HitsAreReadFromTheJsonStream_AndSorted()
     {
-        var runner = new ScriptedRunner(Output(0, HitLine("a", "src\\\\routes\\\\a.ts", 0) + "\n" + HitLine("b", "lib/b.ts", 41) + "\n"));
+        var runner = new ScriptedRunner(Output(
+            0,
+            HitLine("b", "src/routes/a.ts", 41) + "\n" + HitLine("a", "src/routes/a.ts", 41) + "\n" + HitLine("a", "lib/b.ts", 3) + "\n"));
         var engine = new AstGrepCheckEngine(runner, Paths);
 
         var result = await engine.RunAsync([Rule("a"), Rule("b")], RepoRoot, ["src/routes/a.ts", "lib/b.ts"], Token);
 
         Assert.True(result.IsSuccess);
-        Assert.Equal([new Hit("a", "src/routes/a.ts", 1), new Hit("b", "lib/b.ts", 42)], result.Value);
+        Assert.Equal(
+            [new Hit("a", "lib/b.ts", 4), new Hit("a", "src/routes/a.ts", 42), new Hit("b", "src/routes/a.ts", 42)],
+            result.Value);
+    }
+
+    // DECISIONS P3-2 (i): a hit must be on a file that was asked for.
+    [Fact]
+    public async Task AHitOnAFileThatWasNotRequested_IsCheckEngineFailed()
+    {
+        var engine = new AstGrepCheckEngine(new ScriptedRunner(Output(0, HitLine("a", "other.ts", 0) + "\n")), Paths);
+
+        var result = await engine.RunAsync([Rule("a")], RepoRoot, ["a.ts"], Token);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCode.CheckEngineFailed, result.Error.Code);
+    }
+
+    // R-SEC-9, DECISIONS P3-2 (i): a path that could leave the repository root, or is not canonical, never reaches ast-grep.
+    [Theory]
+    [InlineData("")]
+    [InlineData("../a.ts")]
+    [InlineData("src/../../a.ts")]
+    [InlineData("src\\..\\a.ts")]
+    [InlineData("src/..")]
+    [InlineData("./a.ts")]
+    [InlineData("src/./a.ts")]
+    [InlineData("src//a.ts")]
+    [InlineData("src/")]
+    [InlineData("/etc/passwd")]
+    [InlineData("\\a.ts")]
+    public async Task FR19_ANonCanonicalOrEscapingPath_IsRefusedBeforeAstGrepStarts(string file)
+    {
+        var runner = new ScriptedRunner();
+        var engine = new AstGrepCheckEngine(runner, Paths);
+
+        var result = await engine.RunAsync([Rule("a")], RepoRoot, ["ok.ts", file], Token);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCode.CheckEngineFailed, result.Error.Code);
+        Assert.Empty(runner.Requests);
+    }
+
+    [Fact]
+    public async Task FR19_AFullyQualifiedFilePath_IsRefusedBeforeAstGrepStarts()
+    {
+        var runner = new ScriptedRunner();
+        var engine = new AstGrepCheckEngine(runner, Paths);
+
+        var result = await engine.RunAsync([Rule("a")], RepoRoot, [Path.Combine(RepoRoot, "a.ts")], Token);
+
+        Assert.Equal(ErrorCode.CheckEngineFailed, result.Error.Code);
+        Assert.Empty(runner.Requests);
+    }
+
+    // DECISIONS P3-2 (h): one process while the whole command line fits in 24,000 characters (counted as Windows
+    // quotes it), even with that line exactly at the limit.
+    [Fact]
+    public async Task ACommandLineAtTheLimit_IsOneProcess()
+    {
+        var files = await FilesPaddedToAsync(CommandLineBudget, [Rule("a"), Rule("b")]);
+        var runner = new ScriptedRunner();
+
+        await new AstGrepCheckEngine(runner, Paths).RunAsync([Rule("a"), Rule("b")], RepoRoot, files, Token);
+
+        var request = Assert.Single(runner.Requests);
+        Assert.Equal(CommandLineBudget, CommandLineLength(request));
+    }
+
+    // One character over: the files are split into batches, each within the limit, all rules in each.
+    [Fact]
+    public async Task ACommandLineJustOverTheLimit_SplitsTheFiles()
+    {
+        RuleCheck[] rules = [Rule("a"), Rule("b")];
+        var files = await FilesPaddedToAsync(CommandLineBudget + 1, rules);
+        var runner = new ScriptedRunner(EchoHits);
+
+        var result = await new AstGrepCheckEngine(runner, Paths).RunAsync(rules, RepoRoot, files, Token);
+
+        Assert.Equal(2, runner.Requests.Count);
+        Assert.All(runner.Requests, request => Assert.True(CommandLineLength(request) <= CommandLineBudget));
+        Assert.All(runner.Requests, request => Assert.Equal(["a", "b"], RuleIds(request)));
+        Assert.Equal(files.Order(StringComparer.Ordinal), runner.Requests.SelectMany(FileArguments).Order(StringComparer.Ordinal));
+        Assert.True(result.IsSuccess);
+        Assert.Equal(ExpectedHits(rules, files), result.Value);
+    }
+
+    // Many rules and many files: rules are packed into groups of at most 12,000 characters and every rule meets every
+    // file exactly once; the hits of all runs are merged and sorted.
+    [Fact]
+    public async Task ManyRulesAndFiles_AreBatched_AndEveryRuleMeetsEveryFileOnce()
+    {
+        var rules = Enumerable.Range(0, 60).Select(i => Rule($"rule-{i:D2}", new string('x', 400))).ToArray();
+        var files = Enumerable.Range(0, 300).Select(i => $"src/feature-{i:D3}/{new string('f', 60)}.ts").ToArray();
+        var runner = new ScriptedRunner(EchoHits);
+
+        var result = await new AstGrepCheckEngine(runner, Paths).RunAsync(rules, RepoRoot, files, Token);
+
+        Assert.True(runner.Requests.Count > 2);
+        Assert.All(runner.Requests, request => Assert.True(CommandLineLength(request) <= CommandLineBudget));
+        Assert.All(runner.Requests, request => Assert.True(ArgumentLength(InlineRules(request)) <= RuleGroupBudget));
+        var pairs = runner.Requests.SelectMany(request => RuleIds(request).SelectMany(rule => FileArguments(request).Select(file => (rule, file)))).ToList();
+        Assert.Equal(rules.Length * files.Length, pairs.Count);
+        Assert.Equal(pairs.Count, pairs.Distinct().Count());
+        Assert.True(result.IsSuccess);
+        Assert.Equal(ExpectedHits(rules, files), result.Value);
+    }
+
+    [Fact]
+    public async Task ManyRulesOnASnippet_RunInGroupsOnTheSameInput()
+    {
+        var rules = Enumerable.Range(0, 60).Select(i => Rule($"rule-{i:D2}", new string('x', 400))).ToArray();
+        var runner = new ScriptedRunner(request => Output(0, string.Concat(RuleIds(request).Select(id => HitLine(id, "STDIN", 0) + "\n"))));
+
+        var result = await new AstGrepCheckEngine(runner, Paths).RunOnSnippetAsync(rules, "console.log(1)\n", Token);
+
+        Assert.True(runner.Requests.Count > 1);
+        Assert.All(runner.Requests, request => Assert.True(CommandLineLength(request) <= CommandLineBudget));
+        Assert.All(runner.Requests, request => Assert.Equal("console.log(1)\n"u8.ToArray(), request.StandardInput));
+        Assert.True(result.IsSuccess);
+        Assert.Equal(rules.Select(rule => new Hit(rule.RuleId, string.Empty, 1)), result.Value);
+    }
+
+    // A rule whose own JSON is over 12,000 characters can never be passed: it is the rule's fault, so RuleInvalid.
+    [Fact]
+    public async Task ARuleTooLargeToPass_IsRuleInvalid_WithoutStartingAstGrep()
+    {
+        var huge = Rule("huge", new string('x', RuleGroupBudget));
+        var runner = new ScriptedRunner();
+        var engine = new AstGrepCheckEngine(runner, Paths);
+
+        var validate = await engine.ValidateAsync(huge, Token);
+        var run = await engine.RunAsync([Rule("a"), huge], RepoRoot, ["a.ts"], Token);
+        var snippet = await engine.RunOnSnippetAsync([huge], "x", Token);
+
+        Assert.Equal(ErrorCode.RuleInvalid, validate.Error.Code);
+        Assert.Contains("too large", validate.Error.Message, StringComparison.Ordinal);
+        Assert.Equal(ErrorCode.RuleInvalid, run.Error.Code);
+        Assert.Equal(ErrorCode.RuleInvalid, snippet.Error.Code);
+        Assert.Empty(runner.Requests);
+    }
+
+    [Fact]
+    public async Task AFilePathTooLongForAnyBatch_IsCheckEngineFailed_WithoutStartingAstGrep()
+    {
+        var runner = new ScriptedRunner();
+        var engine = new AstGrepCheckEngine(runner, Paths);
+
+        var result = await engine.RunAsync([Rule("a")], RepoRoot, ["a.ts", new string('f', CommandLineBudget) + ".ts"], Token);
+
+        Assert.Equal(ErrorCode.CheckEngineFailed, result.Error.Code);
+        Assert.Empty(runner.Requests);
+    }
+
+    // A later batch failing fails the whole run: a partial result is never reported as complete.
+    [Fact]
+    public async Task AFailingBatch_FailsTheRun()
+    {
+        RuleCheck[] rules = [Rule("a")];
+        var files = await FilesPaddedToAsync(CommandLineBudget + 1, rules);
+        var runner = new ScriptedRunner(request => request.Arguments[^1] == files[^1] ? Output(2, string.Empty, "boom") : EchoHits(request));
+
+        var result = await new AstGrepCheckEngine(runner, Paths).RunAsync(rules, RepoRoot, files, Token);
+
+        Assert.Equal(2, runner.Requests.Count);
+        Assert.Equal(ErrorCode.CheckEngineFailed, result.Error.Code);
     }
 
     [Fact]
@@ -299,10 +465,58 @@ public sealed class AstGrepCheckEngineTests
         var engine = new AstGrepCheckEngine(new ScriptedRunner(), Paths);
 
         await Assert.ThrowsAsync<ArgumentException>(() => engine.RunAsync([Rule("a")], "repo", ["a.ts"], Token));
-        await Assert.ThrowsAsync<ArgumentException>(() => engine.RunAsync([Rule("a")], RepoRoot, [Path.Combine(RepoRoot, "a.ts")], Token));
     }
 
+    // The timeout comes from the TimeoutProcessRunner the caller wires in; the engine passes it on.
+    [Fact]
+    public async Task ATimeout_FromTheWiredInRunner_IsPassedOn()
+    {
+        var engine = new AstGrepCheckEngine(new TimeoutProcessRunner(new NeverFinishingRunner(), TimeSpan.FromMilliseconds(50)), Paths);
+
+        var result = await engine.RunAsync([Rule("a")], RepoRoot, ["a.ts"], Token);
+
+        Assert.Equal(ErrorCode.Timeout, result.Error.Code);
+    }
+
+    private const int CommandLineBudget = 24_000;
+    private const int RuleGroupBudget = 12_000;
+
     private static RuleCheck Rule(string id) => new(id, "typescript", ["**/*.ts"], Json("""{"pattern": "console.log($$$)"}"""));
+
+    private static RuleCheck Rule(string id, string padding) =>
+        new(id, "typescript", ["**/*.ts"], Json($$"""{"pattern": "console.log($$$)", "regex": "{{padding}}"}"""));
+
+    // How long an argument is once Windows quotes it: a space, two quotes, and an escape before each quote or backslash.
+    private static int ArgumentLength(string argument) =>
+        argument.Length + 3 + argument.Count(character => character is '"' or '\\');
+
+    private static int CommandLineLength(ProcessRequest request) =>
+        ArgumentLength(request.FileName) + request.Arguments.Sum(ArgumentLength);
+
+    // Two files, the second padded so that the command line for these rules is exactly `length` characters.
+    private static async Task<string[]> FilesPaddedToAsync(int length, RuleCheck[] rules)
+    {
+        var probe = new ScriptedRunner();
+        await new AstGrepCheckEngine(probe, Paths).RunAsync(rules, RepoRoot, ["a.ts", "b.ts"], Token);
+        var padding = length - CommandLineLength(Assert.Single(probe.Requests));
+        return ["a.ts", "b" + new string('p', padding) + ".ts"];
+    }
+
+    private static string[] RuleIds(ProcessRequest request) =>
+        [.. InlineRules(request).Split("\n---\n").Select(line => JsonDocument.Parse(line).RootElement.GetProperty("id").GetString()!)];
+
+    private static IEnumerable<string> FileArguments(ProcessRequest request) =>
+        request.Arguments.Skip(request.Arguments.ToList().IndexOf("--") + 1);
+
+    // ast-grep answering with a hit on the first line of every requested file for every rule it was given.
+    private static Result<ProcessOutput> EchoHits(ProcessRequest request) =>
+        Output(0, string.Concat(RuleIds(request).SelectMany(id => FileArguments(request).Select(file => HitLine(id, file, 0) + "\n"))));
+
+    private static IEnumerable<Hit> ExpectedHits(IEnumerable<RuleCheck> rules, IEnumerable<string> files) =>
+        rules.SelectMany(rule => files.Select(file => new Hit(rule.RuleId, file, 1)))
+            .OrderBy(hit => hit.File, StringComparer.Ordinal)
+            .ThenBy(hit => hit.Line)
+            .ThenBy(hit => hit.RuleId, StringComparer.Ordinal);
 
     private static JsonElement Json(string json)
     {
@@ -318,14 +532,28 @@ public sealed class AstGrepCheckEngineTests
     private static Result<ProcessOutput> Output(int exitCode, string standardOutput, string standardError = "") =>
         Result<ProcessOutput>.Success(new ProcessOutput(exitCode, standardOutput, standardError));
 
-    private sealed class ScriptedRunner(Result<ProcessOutput>? answer = null) : IProcessRunner
+    private sealed class ScriptedRunner(Func<ProcessRequest, Result<ProcessOutput>> answer) : IProcessRunner
     {
+        public ScriptedRunner(Result<ProcessOutput>? answer = null)
+            : this(_ => answer ?? Output(0, string.Empty))
+        {
+        }
+
         public List<ProcessRequest> Requests { get; } = [];
 
         public Task<Result<ProcessOutput>> RunAsync(ProcessRequest request, CancellationToken cancellationToken)
         {
             Requests.Add(request);
-            return Task.FromResult(answer ?? Output(0, string.Empty));
+            return Task.FromResult(answer(request));
+        }
+    }
+
+    private sealed class NeverFinishingRunner : IProcessRunner
+    {
+        public async Task<Result<ProcessOutput>> RunAsync(ProcessRequest request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return Output(0, string.Empty);
         }
     }
 }

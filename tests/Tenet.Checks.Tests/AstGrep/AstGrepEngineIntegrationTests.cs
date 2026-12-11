@@ -145,6 +145,23 @@ public sealed class AstGrepEngineIntegrationTests
         Assert.Equal([new Hit("r1", "src/routes/deep/a.ts", 3)], result.Value);
     }
 
+    // DECISIONS P3-2 (h): more files than one command line holds are checked in batches, with every hit kept.
+    [Fact]
+    public async Task FR10_FilesPastTheCommandLineLimit_AreAllChecked()
+    {
+        using var repo = new ScratchFolder();
+        var files = Enumerable.Range(0, 200).Select(i => $"src/{new string('f', 120)}-{i:D3}.ts").ToArray();
+        foreach (var file in files)
+        {
+            repo.Write(file, "console.log(1);\n");
+        }
+
+        var result = await engine.RunAsync([PinnedAstGrep.Rule("r1", ConsoleLog)], repo.Root, files, Token);
+
+        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
+        Assert.Equal(files.Order(StringComparer.Ordinal).Select(file => new Hit("r1", file, 1)), result.Value);
+    }
+
     // The ARCHITECTURE.md §8 example rule works through the engine as written there.
     [Fact]
     public async Task FR10_TheArchitectureExampleRule_HitsTheImportAndTheCall()

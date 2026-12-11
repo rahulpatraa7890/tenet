@@ -8,8 +8,10 @@ namespace Tenet.Checks.AstGrep;
 
 /// <summary>
 /// The ast-grep check engine (SPEC.md §6, §7.8, §7.13; DECISIONS P3-2). One ast-grep process per call runs every rule
-/// (R-PERF-3), always with Tenet's own config, so a repository's <c>sgconfig.yml</c>, rule, utility and language
-/// folders are never read. The time limit comes from the <see cref="TimeoutProcessRunner"/> the caller wires in.
+/// (R-PERF-3), unless the command line would pass the limit of <see cref="AstGrepCommandLine"/>; then the rules and
+/// files are batched and the hits merged. ast-grep always runs with Tenet's own config, so a repository's
+/// <c>sgconfig.yml</c>, rule, utility and language folders are never read. The time limit comes from the
+/// <see cref="TimeoutProcessRunner"/> the caller wires in. Every result is sorted by file, line and rule id.
 /// </summary>
 public sealed class AstGrepCheckEngine : ICheckEngine
 {
@@ -20,6 +22,8 @@ public sealed class AstGrepCheckEngine : ICheckEngine
     // ast-grep's exit code when it cannot parse a rule.
     private const int RuleParseExitCode = 8;
     private const string ErrorLinePrefix = "ERROR:";
+    private const string EndOfOptions = "--";
+    private const string Stdin = "--stdin";
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
@@ -58,9 +62,9 @@ public sealed class AstGrepCheckEngine : ICheckEngine
         ArgumentNullException.ThrowIfNull(rules);
         ArgumentNullException.ThrowIfNull(repoRelativeFiles);
         RequireFullyQualified(repoRoot, nameof(repoRoot));
-        if (repoRelativeFiles.Any(Path.IsPathRooted))
+        if (repoRelativeFiles.FirstOrDefault(file => !RepoRelativePath.IsCanonical(file)) is { } refused)
         {
-            throw new ArgumentException("Files must be relative to the repository root.", nameof(repoRelativeFiles));
+            return Failure(ErrorCode.CheckEngineFailed, $"'{refused}' is not a plain path inside the repository; nothing was checked.");
         }
 
         if (rules.Count == 0 || repoRelativeFiles.Count == 0)
@@ -68,13 +72,42 @@ public sealed class AstGrepCheckEngine : ICheckEngine
             return Result<IReadOnlyList<Hit>>.Success([]);
         }
 
-        // The paths follow "--", so a file named like an option is still a file.
-        var request = new ProcessRequest(
-            paths.Binary,
-            [.. ScanArguments(rules), "--", .. repoRelativeFiles],
-            MaxOutputBytes,
-            WorkingDirectory: repoRoot);
-        return await ScanAsync(request, fromSnippet: false, cancellationToken).ConfigureAwait(false);
+        var lines = RuleLines(rules);
+        if (!lines.IsSuccess)
+        {
+            return Result<IReadOnlyList<Hit>>.Failure(lines.Error);
+        }
+
+        var hits = new List<Hit>();
+        foreach (var ruleGroup in Groups(lines.Value, [EndOfOptions, .. repoRelativeFiles]))
+        {
+            var fixedLength = AstGrepCommandLine.Length(paths.Binary, [.. ScanArguments(ruleGroup), EndOfOptions]);
+            var batches = AstGrepCommandLine.FileBatches(fixedLength, repoRelativeFiles);
+            if (!batches.IsSuccess)
+            {
+                return Result<IReadOnlyList<Hit>>.Failure(batches.Error);
+            }
+
+            foreach (var files in batches.Value)
+            {
+                // The paths follow "--", so a file named like an option is still a file.
+                var request = new ProcessRequest(
+                    paths.Binary,
+                    [.. ScanArguments(ruleGroup), EndOfOptions, .. files],
+                    MaxOutputBytes,
+                    WorkingDirectory: repoRoot);
+                var run = await ScanAsync(request, output => AstGrepHitAdapter.ReadFiles(output, files, OperatingSystem.IsWindows()), cancellationToken)
+                    .ConfigureAwait(false);
+                if (!run.IsSuccess)
+                {
+                    return run;
+                }
+
+                hits.AddRange(run.Value);
+            }
+        }
+
+        return Sorted(hits);
     }
 
     /// <inheritdoc />
@@ -92,24 +125,67 @@ public sealed class AstGrepCheckEngine : ICheckEngine
 
         if (Utf8.GetByteCount(snippet) > MaxSnippetBytes)
         {
-            return Result<IReadOnlyList<Hit>>.Failure(new Error(
-                ErrorCode.CheckEngineFailed,
-                FormattableString.Invariant($"The code to check is larger than {MaxSnippetBytes} bytes.")));
+            return Failure(ErrorCode.CheckEngineFailed, FormattableString.Invariant($"The code to check is larger than {MaxSnippetBytes} bytes."));
         }
 
         return await ScanSnippetAsync(rules, Utf8.GetBytes(snippet), cancellationToken).ConfigureAwait(false);
     }
 
-    private Task<Result<IReadOnlyList<Hit>>> ScanSnippetAsync(IReadOnlyList<RuleCheck> rules, byte[] snippet, CancellationToken cancellationToken)
+    private async Task<Result<IReadOnlyList<Hit>>> ScanSnippetAsync(IReadOnlyList<RuleCheck> rules, byte[] snippet, CancellationToken cancellationToken)
     {
-        var request = new ProcessRequest(paths.Binary, [.. ScanArguments(rules), "--stdin"], MaxOutputBytes, StandardInput: snippet);
-        return ScanAsync(request, fromSnippet: true, cancellationToken);
+        var lines = RuleLines(rules);
+        if (!lines.IsSuccess)
+        {
+            return Result<IReadOnlyList<Hit>>.Failure(lines.Error);
+        }
+
+        var hits = new List<Hit>();
+        foreach (var ruleGroup in Groups(lines.Value, [Stdin]))
+        {
+            var request = new ProcessRequest(paths.Binary, [.. ScanArguments(ruleGroup), Stdin], MaxOutputBytes, StandardInput: snippet);
+            var run = await ScanAsync(request, AstGrepHitAdapter.ReadSnippet, cancellationToken).ConfigureAwait(false);
+            if (!run.IsSuccess)
+            {
+                return run;
+            }
+
+            hits.AddRange(run.Value);
+        }
+
+        return Sorted(hits);
     }
 
-    private string[] ScanArguments(IReadOnlyList<RuleCheck> rules) =>
-        ["scan", "--config", paths.Config, "--inline-rules", AstGrepInlineRules.Build(rules), "--json=stream"];
+    // Each rule as one line of JSON; a rule too large to pass even on its own is the rule's fault (DECISIONS P3-2 h).
+    private static Result<IReadOnlyList<string>> RuleLines(IReadOnlyList<RuleCheck> rules)
+    {
+        var lines = rules.Select(AstGrepInlineRules.Line).ToList();
+        if (AstGrepCommandLine.TooLargeRule(lines) is { } index)
+        {
+            return Result<IReadOnlyList<string>>.Failure(new Error(
+                ErrorCode.RuleInvalid,
+                FormattableString.Invariant(
+                    $"Rule '{rules[index].RuleId}' is too large to pass to ast-grep: {AstGrepCommandLine.Length(lines[index])} characters, at most {AstGrepCommandLine.RuleGroupBudget}.")));
+        }
 
-    private async Task<Result<IReadOnlyList<Hit>>> ScanAsync(ProcessRequest request, bool fromSnippet, CancellationToken cancellationToken)
+        return Result<IReadOnlyList<string>>.Success(lines);
+    }
+
+    // All rules in one group when the whole command line fits; otherwise groups within the rule budget.
+    private IReadOnlyList<string> Groups(IReadOnlyList<string> ruleLines, IEnumerable<string> tail)
+    {
+        var all = AstGrepInlineRules.Join(ruleLines);
+        return AstGrepCommandLine.Length(paths.Binary, [.. ScanArguments(all), .. tail]) <= AstGrepCommandLine.Budget
+            ? [all]
+            : AstGrepCommandLine.RuleGroups(ruleLines);
+    }
+
+    private string[] ScanArguments(string inlineRules) =>
+        ["scan", "--config", paths.Config, "--inline-rules", inlineRules, "--json=stream"];
+
+    private async Task<Result<IReadOnlyList<Hit>>> ScanAsync(
+        ProcessRequest request,
+        Func<string, Result<IReadOnlyList<Hit>>> readHits,
+        CancellationToken cancellationToken)
     {
         var run = await runner.RunAsync(request, cancellationToken).ConfigureAwait(false);
         if (!run.IsSuccess)
@@ -136,8 +212,15 @@ public sealed class AstGrepCheckEngine : ICheckEngine
             return Failure(ErrorCode.CheckEngineFailed, $"ast-grep could not check everything: {errorLine}");
         }
 
-        return AstGrepHitAdapter.Read(output.StandardOutput, fromSnippet);
+        return readHits(output.StandardOutput);
     }
+
+    private static Result<IReadOnlyList<Hit>> Sorted(IEnumerable<Hit> hits) =>
+        Result<IReadOnlyList<Hit>>.Success([
+            .. hits.OrderBy(hit => hit.File, StringComparer.Ordinal)
+                .ThenBy(hit => hit.Line)
+                .ThenBy(hit => hit.RuleId, StringComparer.Ordinal),
+        ]);
 
     private static Result<IReadOnlyList<Hit>> Failure(ErrorCode code, string message) =>
         Result<IReadOnlyList<Hit>>.Failure(new Error(code, message));
