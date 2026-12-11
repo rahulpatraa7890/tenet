@@ -6,6 +6,12 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-11 (early phase-3 wave, T3.1): P3-1
+
+| # | Decision | Recorded in |
+|---|---|---|
+| P3-1 | (owner, 2026-12-11) (a) T3.1 and T3.2 start before Gate 2 as an early phase-3 wave beside T2.6/T2.7; the rest of phase 3 waits for Gate 2 | This log (PLAN order unchanged; AGENTS.md rule 1, parallel waves) |
+
 ## Decided by the owner on 2026-12-11 (T2.4, silent correction detector): P2-29
 
 Before T2.4, SPEC §7.2 did not say which language, model and time a silent correction stores, which AI edits a
