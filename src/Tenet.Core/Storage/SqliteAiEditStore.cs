@@ -107,7 +107,8 @@ public sealed class SqliteAiEditStore : IAiEditStore, IAiEditMatchStore
             reader => new AiWrittenText(reader.GetInt64(0), StoredTime.FromText(reader.GetString(1)), reader.GetString(2)),
             cancellationToken);
 
-    private static AiEdit Map(SqliteDataReader reader) => new(
+    /// <summary>Maps the first ten columns (id … source, in table order) of an <c>ai_edits</c> row.</summary>
+    internal static AiEdit Map(SqliteDataReader reader) => new(
         reader.GetInt64(0),
         reader.GetString(1),
         reader.GetInt64(2),
