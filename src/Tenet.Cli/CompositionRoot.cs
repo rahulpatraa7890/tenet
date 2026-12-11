@@ -1,5 +1,6 @@
 using System.CommandLine;
 using Microsoft.Extensions.Logging;
+using Tenet.Agent.Corrections.NoiseFilters;
 using Tenet.Cli.Doctor;
 using Tenet.Cli.Init;
 using Tenet.Cli.Logging;
@@ -74,6 +75,19 @@ internal static class CompositionRoot
         root.Subcommands.Add(DoctorCommand.Create((format, cancellationToken) => RunDoctorAsync(environment, format, cancellationToken)));
         return root;
     }
+
+    /// <summary>
+    /// The noise filters of silent corrections, in SPEC.md §7.2's order (R-PAT-6); <paramref name="maxCorrectionLines"/>
+    /// is the repo config's <c>learning.max_correction_lines</c>.
+    /// </summary>
+    public static NoiseFilterChain CreateNoiseFilterChain(int maxCorrectionLines) => new(
+    [
+        new IdenticalFilter(),
+        new FormattingOnlyFilter(),
+        new AiAuthoredFilter(),
+        new SizeFilter(maxCorrectionLines),
+        new DuplicatePatchFilter(),
+    ]);
 
     /// <summary>The loggers of the CLI and every hook: redacted lines into <c>.tenet/logs/</c> (SPEC.md §5.9, R-ERR-4).</summary>
     public static ILoggerFactory CreateLoggerFactory(string repoRoot, IRedactor redactor, IClock clock)
