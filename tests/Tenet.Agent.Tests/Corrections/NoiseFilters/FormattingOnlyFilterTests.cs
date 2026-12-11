@@ -120,6 +120,39 @@ public sealed class FormattingOnlyFilterTests
         Assert.True(filter.Drops(hunk));
     }
 
+    // DECISIONS P2-28 (f): `import(` and `import.meta` are expressions, not import lines; so is `export … from` where
+    // `from` is a name, not followed by a quote.
+    [Theory]
+    [InlineData("import('a');", "import('b');")]
+    [InlineData("import.meta.a();", "import.meta.b();")]
+    [InlineData("export const from = 1;", "export const to = 2;")]
+    public void ExpressionsThatLookLikeImports_AreNotImportLines(string first, string second)
+    {
+        var hunk = Hunks.Of([first, second], [second, first]);
+
+        Assert.False(filter.Drops(hunk));
+    }
+
+    [Theory]
+    [InlineData("import 'side-effect';", "import a from 'a';")]
+    [InlineData("import{a} from 'a';", "import * as b from 'b';")]
+    [InlineData("import\"x\";", "export * from 'y';")]
+    public void ImportKeywordFollowedByWhitespaceQuoteBraceOrStar_IsAnImportLine(string first, string second)
+    {
+        var hunk = Hunks.Of([first, second], [second, first]);
+
+        Assert.True(filter.Drops(hunk));
+    }
+
+    // DECISIONS P2-28 (g): whitespace removal is literal, newlines included.
+    [Fact]
+    public void JoiningTwoLinesIntoOne_IsFormattingOnly()
+    {
+        var hunk = Hunks.Of(["call(a,", "  b);"], ["call(a, b);"]);
+
+        Assert.True(filter.Drops(hunk));
+    }
+
     [Fact]
     public void AnIdentifierStartingWithImport_IsNotAnImportLine()
     {

@@ -68,27 +68,36 @@ public sealed class FormattingOnlyFilter : INoiseFilter
 
     private static bool NoImportRule(string trimmed, string compact) => false;
 
-    // `import …`, `export … from`, and `require(` lines: one that starts with `require(`, or a `const`, `let` or `var`
-    // line holding `= require(` (DECISIONS P2-28 (d)).
+    // `import …` (the keyword followed by whitespace, a quote, `{` or `*`, so not `import(` or `import.meta`),
+    // `export … from '…'`, and `require(` lines: one that starts with `require(`, or a `const`, `let` or `var` line
+    // holding `= require(` (DECISIONS P2-28 (d), (f)).
     private static bool IsTypeScriptOrJavaScriptImport(string trimmed, string compact) =>
-        StartsWithWord(trimmed, "import") ||
-        (StartsWithWord(trimmed, "export") && ContainsWord(trimmed, "from")) ||
+        (trimmed.StartsWith("import", StringComparison.Ordinal) && IsImportKeywordEnd(trimmed, "import".Length)) ||
+        (StartsWithWord(trimmed, "export") && ContainsWord(trimmed, "from", followedByQuote: true)) ||
         trimmed.StartsWith("require(", StringComparison.Ordinal) ||
         ((StartsWithWord(trimmed, "const") || StartsWithWord(trimmed, "let") || StartsWithWord(trimmed, "var")) &&
             compact.Contains("=require(", StringComparison.Ordinal));
 
     // `import …` and `from … import` lines.
     private static bool IsPythonImport(string trimmed, string compact) =>
-        StartsWithWord(trimmed, "import") || (StartsWithWord(trimmed, "from") && ContainsWord(trimmed, "import"));
+        StartsWithWord(trimmed, "import") ||
+        (StartsWithWord(trimmed, "from") && ContainsWord(trimmed, "import", followedByQuote: false));
+
+    private static bool IsImportKeywordEnd(string text, int index) =>
+        index < text.Length && (char.IsWhiteSpace(text[index]) || IsQuote(text[index]) || text[index] is '{' or '*');
 
     private static bool StartsWithWord(string text, string word) =>
         text.StartsWith(word, StringComparison.Ordinal) && !IsIdentifierChar(text, word.Length);
 
-    private static bool ContainsWord(string text, string word)
+    // True when `word` stands alone in `text`; with `followedByQuote`, only when the next character that is not
+    // whitespace is a quote.
+    private static bool ContainsWord(string text, string word, bool followedByQuote)
     {
         for (var at = text.IndexOf(word, StringComparison.Ordinal); at >= 0; at = text.IndexOf(word, at + 1, StringComparison.Ordinal))
         {
-            if (!IsIdentifierChar(text, at - 1) && !IsIdentifierChar(text, at + word.Length))
+            var end = at + word.Length;
+            if (!IsIdentifierChar(text, at - 1) && !IsIdentifierChar(text, end) &&
+                (!followedByQuote || NextNonWhiteSpaceIsQuote(text, end)))
             {
                 return true;
             }
@@ -96,6 +105,18 @@ public sealed class FormattingOnlyFilter : INoiseFilter
 
         return false;
     }
+
+    private static bool NextNonWhiteSpaceIsQuote(string text, int index)
+    {
+        while (index < text.Length && char.IsWhiteSpace(text[index]))
+        {
+            index++;
+        }
+
+        return index < text.Length && IsQuote(text[index]);
+    }
+
+    private static bool IsQuote(char c) => c is '\'' or '"' or '`';
 
     private static bool IsIdentifierChar(string text, int index) =>
         index >= 0 && index < text.Length && (char.IsLetterOrDigit(text[index]) || text[index] is '_' or '$');

@@ -66,6 +66,26 @@ public sealed class AiAuthoredFilterTests
         Assert.False(filter.Drops(hunk));
     }
 
+    // DECISIONS P2-28 (e): a run with no letter or digit is in almost every AI text, so it never counts as AI-authored.
+    [Theory]
+    [InlineData("")]
+    [InlineData("}")]
+    [InlineData("  );  ")]
+    public void ACommittedRunWithNoLetterOrDigit_IsKept(string committedLine)
+    {
+        var hunk = Hunks.Of(["old();"], [committedLine], otherAiWrittenTexts: [$"a();\n\n{committedLine}\n}}\n  );  \n"]);
+
+        Assert.False(filter.Drops(hunk));
+    }
+
+    [Fact]
+    public void ARunWithBlankLinesAndOneLineOfCode_IsMatched()
+    {
+        var hunk = Hunks.Of(["old();"], ["", "next();", "}"], otherAiWrittenTexts: ["a();\n\nnext();\n}\n"]);
+
+        Assert.True(filter.Drops(hunk));
+    }
+
     [Fact]
     public void NoOtherAiEdits_KeepTheHunk()
     {
