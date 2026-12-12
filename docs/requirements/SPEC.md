@@ -315,7 +315,7 @@ One section per active session, newest first:
 **Warnings for <model>:** <top rules this model breaks, from its profile>
 ```
 
-A field with no data is written as `—`. A session is dropped from the file 7 days after its last update. No LLM is used.
+A field with no data is written as `—`. A session is dropped from the file 7 days after its last update. No LLM is used. Where each field's data comes from is in §7.10.
 
 ### 5.7 Other
 
@@ -399,6 +399,7 @@ All defined in Core; implemented elsewhere; wired only in `Tenet.Cli` (R-ARCH-3)
 | `IModelAttributor` | Decide which model a violation belongs to | Strategy |
 | `IDiagnostic` | One `tenet doctor` check: name, result, fix hint | Strategy |
 | `IHandoffWriter`, `IAgentsBlockWriter` | Render and write the two files | — |
+| `IHandoffStateBuilder` | `BuildAsync(sessionId)` → `Result<HandoffState>`: a session's task, done items, next step, half-done files and rejected approaches, from stored state only (§7.10; DECISIONS P5-3); implemented in `Tenet.Handoff`. It reads through `IHandoffSourceStore` (one query per field), implemented with `IHandoffStore` by `SqliteHandoffStore` | — |
 | `ISqliteConnectionFactory` | Open a database connection with the pragmas of §5.7 (also one that keeps the journal mode, for the version check of migrations, and a read-only `immutable=1` one for `doctor`, §7.14); the only creator of connections (R-ARCH-4) | — |
 | `IHistoryImporter` | Find and ingest the existing transcripts and commits of a repository (§7.18) | — |
 | `IFixApplier` | Apply rule fixes to files or snippets through the check engine (§7.19) | — |
@@ -599,6 +600,15 @@ Attribution of a violation:
 ### 7.10 Handoff (FR-14)
 
 Rewritten at the end of every `post-tool-use` hook from stored state only, using the field sources in ARCHITECTURE.md §3 and the template in §5.6. The file is written to a temp file and renamed, so a reader never sees half a file.
+
+**Handoff state** (owner decision 2026-12-12, DECISIONS P5-3). `IHandoffStateBuilder.BuildAsync(sessionId)` builds a session's `HandoffState` from the database only (no git process, no LLM call), and the state is kept in `handoffs`, one row per session, replaced on each save (the JSON columns are arrays of strings). The `post-tool-use` hook calls it (T5.4). Each field:
+
+- **Task:** the text of the session's newest `user_msg` event (transcript order: line offset, then seq), redacted, cut to its first 2,000 characters (a surrogate pair is never split), and redacted again. No such event, or blank text, is no data.
+- **Done and next step:** only the session's newest `TodoWrite` tool call is read; Claude Code sends the whole list in each call, `{todos: [{content, status, activeForm}]}`. Done is the `content` of the items whose `status` is `completed`, in list order; the next step is the `content` of the first item whose `status` is not `completed`. No such call, or input that is not that shape (any item that is not an object with a string `content` and a string `status`), is no data for both fields. A blank `content` is skipped. `TaskCreate` / `TaskUpdate` are not read in v1.
+- **Half-done files:** each file of the session's AI edits whose newest AI edit (`ai_edits.ts`) is later than the committer date of the newest recorded commit whose `files_json` lists it (an exact, ordinal match of the stored paths); a file no recorded commit lists is half-done. Ordered ordinally by path. Clock skew between transcript and git times is an accepted risk.
+- **Rejected approaches:** the `rule_statement` of the session's `chat` corrections, oldest first (`ts`, then id), blank ones skipped, exact duplicates removed (the first kept), and only the newest 10 kept, still oldest first.
+
+Every value is redacted again before it is stored (R-SEC-1).
 
 ### 7.11 `tenet init` (FR-16)
 

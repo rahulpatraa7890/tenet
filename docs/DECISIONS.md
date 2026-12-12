@@ -6,6 +6,18 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-12 (T5.3, handoff state sources): P5-3
+
+Before T5.3, SPEC said where each handoff field comes from (ARCHITECTURE §3) but not how: which tool calls are the
+agent's todo list, how "not yet committed" is known in a hook that may start no git process (§5.7), which text of a
+chat correction is a rejected approach, and how long the task text may be (R-SEC-16). No real Claude Code transcript
+with a todo tool was at hand: the fixtures and spikes hold only `Edit`, `Write` and `Read`, and the 14 local
+transcripts of this project (Claude Code 2.1.341-2.1.346) use neither `TodoWrite` nor `TaskCreate` / `TaskUpdate`.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| P5-3 | (owner, 2026-12-12) (a) **Todo list.** Only the session's newest `TodoWrite` tool call is read (Claude Code sends the whole list in each call: `{todos: [{content, status, activeForm}]}`). Done = the `content` of the items whose `status` is `completed`, in list order; next step = the `content` of the first item whose `status` is not `completed`. No such call, or input that is not that shape, gives no data (`—`). `TaskCreate` / `TaskUpdate` are out of scope for v1. A redacted fixture of a `TodoWrite` transcript line is added. (b) **Half-done files.** A file of the session's AI edits is half-done when its newest AI edit is later than the committer date of the newest recorded commit whose `files_json` lists it (exact, ordinal match of the stored paths); a file no recorded commit lists is half-done. Sorted ordinally by path. The risk of clock skew between transcript times and git times is accepted. (c) **Rejected approaches.** The `rule_statement` of the session's `chat` corrections, oldest first (`ts`, then id), exact duplicates removed, the newest 10 kept. (d) **Task.** The text of the session's newest `user_msg` event, redacted first, then cut to its first 2,000 characters. (e) `IHandoffStateBuilder.BuildAsync(sessionId)` returns a `HandoffState` record; the interface is in Tenet.Core, the implementation in Tenet.Handoff; the `handoffs` JSON columns are plain arrays of strings; T5.4's `post-tool-use` hook calls the builder. Agent's choices, for review: (f) the builder reads its inputs through a small read interface `IHandoffSourceStore` (one query per field, so a hook never loads a session's whole event list), implemented together with `IHandoffStore` by `SqliteHandoffStore`; (g) `handoffs.session_id` is unique (one row per session, replaced on each save, `updated_at` given by the caller from `IClock`), and `IHandoffStore` also lists the rows updated since a time, newest first, for T5.4's 7-day window; (h) the cut task is redacted again (as SEC-a) and never splits a surrogate pair; a missing or blank task gives no data; a todo item or chat statement that is blank is skipped; a todo list with any item that is not an object with a string `content` and a string `status` is malformed as a whole; every value is redacted again before it is stored (R-SEC-1); (i) open: the `TodoWrite` fixture is hand-written in the shape of the T0.9 transcript, because no real `TodoWrite` line could be captured without running Claude Code on the owner's account; it is replaced by a real capture when one exists | SPEC §5.6, §6, §7.10; ARCHITECTURE §5 |
+
 ## Decided by the owner on 2026-12-12 (continuous independent waves): W-b
 
 | # | Decision | Recorded in |
