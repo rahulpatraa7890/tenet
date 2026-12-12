@@ -19,6 +19,9 @@ internal static class RuleFileLimits
     public const int MaxRationale = 1_000;
     public const int MaxMessage = 500;
     public const int MaxFix = 2_000;
+
+    /// <summary>Longest rule object of a generated candidate, in characters (DECISIONS P3-2 h, P3-5 c).</summary>
+    public const int MaxRuleObjectLength = 12_000;
     public const int MaxName = 200;
 
     public const int MaxBacktestCount = 1_000_000;

@@ -32,7 +32,7 @@ public sealed class CaptureMigrationTests : IDisposable
         Assert.True(result.IsSuccess);
         Assert.Equal((long)TenetMigrations.CreateReader().Read().Count, await Scalar("SELECT MAX(version) FROM schema_version;"));
         Assert.Equal(
-            ["ai_edits", "clusters", "commits", "corrections", "events", "leases", "llm_results", "llm_usage", "rules", "schema_version", "sessions"],
+            ["ai_edits", "clusters", "commits", "corrections", "events", "leases", "llm_results", "llm_usage", "rule_candidates", "rules", "schema_version", "sessions"],
             await Strings("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name;"));
     }
 

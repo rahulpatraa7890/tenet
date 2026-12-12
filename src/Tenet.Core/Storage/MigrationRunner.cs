@@ -47,8 +47,10 @@ public sealed class MigrationRunner
     private int LatestVersion => migrations.Length;
 
     /// <summary>
-    /// Applies every migration newer than the database, each in its own short transaction. Fails, changing nothing,
-    /// when the database is newer than the newest migration this Tenet knows (R-VER-5).
+    /// Applies every migration newer than the database, all in one transaction with <c>schema_version</c> itself, so a
+    /// fresh database costs one commit and a failing migration leaves the version from before the run (SPEC.md §5.7,
+    /// DECISIONS G1-f). Fails, changing nothing, when the database is newer than the newest migration this Tenet knows
+    /// (R-VER-5).
     /// </summary>
     public async Task<Result> MigrateAsync(CancellationToken cancellationToken)
     {
@@ -61,18 +63,14 @@ public sealed class MigrationRunner
         }
 
         await using var connection = await connections.OpenAsync(cancellationToken).ConfigureAwait(false);
-        await ExecuteAsync(connection, null, CreateSchemaVersion, cancellationToken).ConfigureAwait(false);
 
-        foreach (var migration in migrations.Where(m => m.Version > startVersion))
+        // A database already at the newest version has schema_version and needs no write lock.
+        if (startVersion > 0 && startVersion == LatestVersion)
         {
-            var applied = await ApplyAsync(connection, migration, cancellationToken).ConfigureAwait(false);
-            if (!applied.IsSuccess)
-            {
-                return applied;
-            }
+            return Result.Success();
         }
 
-        return Result.Success();
+        return await ApplyPendingAsync(connection, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<int> ReadStartVersionAsync(CancellationToken cancellationToken)
@@ -81,9 +79,10 @@ public sealed class MigrationRunner
         return await ReadVersionAsync(connection, null, cancellationToken).ConfigureAwait(false);
     }
 
-    // BEGIN IMMEDIATE takes the write lock first; the version is then re-read, so a migration another process
-    // applied meanwhile is skipped rather than run twice, and a newer Tenet that migrated meanwhile stops this one.
-    private async Task<Result> ApplyAsync(SqliteConnection connection, Migration migration, CancellationToken cancellationToken)
+    // BEGIN IMMEDIATE takes the write lock first; the version is then re-read, so migrations another process applied
+    // meanwhile are skipped rather than run twice, and a newer Tenet that migrated meanwhile stops this one. Leaving
+    // without a commit (a newer database, or a migration that throws) rolls the whole run back.
+    private async Task<Result> ApplyPendingAsync(SqliteConnection connection, CancellationToken cancellationToken)
     {
         await using var transaction = connection.BeginTransaction(deferred: false);
 
@@ -93,19 +92,20 @@ public sealed class MigrationRunner
             return Result.Failure(NewerDatabase(currentVersion));
         }
 
-        if (currentVersion >= migration.Version)
+        await ExecuteAsync(connection, transaction, CreateSchemaVersion, cancellationToken).ConfigureAwait(false);
+
+        var appliedAt = clock.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+        foreach (var migration in migrations.Where(m => m.Version > currentVersion))
         {
-            return Result.Success();
+            await ExecuteAsync(connection, transaction, migration.Sql, cancellationToken).ConfigureAwait(false);
+
+            await using var record = connection.CreateCommand();
+            record.Transaction = transaction;
+            record.CommandText = RecordVersion;
+            record.Parameters.AddWithValue("$version", migration.Version);
+            record.Parameters.AddWithValue("$applied_at", appliedAt);
+            await record.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
-
-        await ExecuteAsync(connection, transaction, migration.Sql, cancellationToken).ConfigureAwait(false);
-
-        await using var record = connection.CreateCommand();
-        record.Transaction = transaction;
-        record.CommandText = RecordVersion;
-        record.Parameters.AddWithValue("$version", migration.Version);
-        record.Parameters.AddWithValue("$applied_at", clock.UtcNow.ToString("O", CultureInfo.InvariantCulture));
-        await record.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         return Result.Success();

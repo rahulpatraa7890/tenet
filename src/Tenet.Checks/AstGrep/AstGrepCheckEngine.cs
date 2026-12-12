@@ -20,7 +20,7 @@ public sealed class AstGrepCheckEngine : ICheckEngine
 {
     // R-SEC-16, DECISIONS P3-2 (c).
     private const int MaxOutputBytes = 16 * 1024 * 1024;
-    private const int MaxSnippetBytes = 1024 * 1024;
+    private const int MaxSnippetBytes = ICheckEngine.MaxSnippetBytes;
 
     // ast-grep's exit code when it cannot parse a rule.
     private const int RuleParseExitCode = 8;

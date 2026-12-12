@@ -57,8 +57,9 @@ public sealed class YamlRuleFileStoreTests : IDisposable
 
         Assert.Equal(["a-rule", "b-rule"], loaded.Rules.Select(rule => rule.Id).Order(StringComparer.Ordinal));
         var failure = Assert.Single(loaded.Failures);
-        Assert.Equal(ErrorCode.ConfigInvalid, failure.Code);
-        Assert.Contains(".tenet/rules/bad-rule.yml", failure.Message, StringComparison.Ordinal);
+        Assert.Equal(ErrorCode.ConfigInvalid, failure.Error.Code);
+        Assert.Contains(".tenet/rules/bad-rule.yml", failure.Error.Message, StringComparison.Ordinal);
+        Assert.Equal("bad-rule", failure.RuleId);
     }
 
     [Fact]
@@ -89,8 +90,9 @@ public sealed class YamlRuleFileStoreTests : IDisposable
 
         var failure = Assert.Single((await Store.LoadAllAsync(Token)).Value.Failures);
 
-        Assert.DoesNotContain(Path.GetFileNameWithoutExtension(name), failure.Message, StringComparison.Ordinal);
-        Assert.Contains(".tenet/rules", failure.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(Path.GetFileNameWithoutExtension(name), failure.Error.Message, StringComparison.Ordinal);
+        Assert.Contains(".tenet/rules", failure.Error.Message, StringComparison.Ordinal);
+        Assert.Null(failure.RuleId);
     }
 
     [Fact]
@@ -100,7 +102,7 @@ public sealed class YamlRuleFileStoreTests : IDisposable
 
         var failure = Assert.Single((await Store.LoadAllAsync(Token)).Value.Failures);
 
-        Assert.Contains(".tenet/rules/a-rule.yml", failure.Message, StringComparison.Ordinal);
+        Assert.Contains(".tenet/rules/a-rule.yml", failure.Error.Message, StringComparison.Ordinal);
     }
 
     // R-SEC-16: 64 KiB per rule file, enforced while reading; a test just over the limit.
@@ -117,7 +119,7 @@ public sealed class YamlRuleFileStoreTests : IDisposable
         var loaded = (await Store.LoadAllAsync(Token)).Value;
 
         Assert.Empty(loaded.Rules);
-        Assert.Contains(".tenet/rules/big-rule.yml", Assert.Single(loaded.Failures).Message, StringComparison.Ordinal);
+        Assert.Contains(".tenet/rules/big-rule.yml", Assert.Single(loaded.Failures).Error.Message, StringComparison.Ordinal);
     }
 
     // P3-1 (b): at most 500 rule files; more is a folder error and no rule loads.
@@ -180,7 +182,7 @@ public sealed class YamlRuleFileStoreTests : IDisposable
         var loaded = (await Store.LoadAllAsync(Token)).Value;
 
         Assert.Empty(loaded.Rules);
-        Assert.Equal(ErrorCode.PathIsLink, Assert.Single(loaded.Failures).Code);
+        Assert.Equal(ErrorCode.PathIsLink, Assert.Single(loaded.Failures).Error.Code);
     }
 
     // A FIFO or device reports a length of 0 and is never opened; an empty file is not a rule.
@@ -337,7 +339,7 @@ public sealed class YamlRuleFileStoreTests : IDisposable
         var loaded = (await Store.LoadAllAsync(Token)).Value;
 
         Assert.Empty(loaded.Rules);
-        Assert.Contains("letter case", Assert.Single(loaded.Failures).Message, StringComparison.Ordinal);
+        Assert.Contains("letter case", Assert.Single(loaded.Failures).Error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

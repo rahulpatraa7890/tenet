@@ -66,12 +66,24 @@ public sealed class StoreReadBusyTests : IAsyncLifetime
         AssertBusy(await new SqliteCorrectionStore(shortWait).ListUnclusteredAsync(Token));
 
     [Fact]
+    public async Task CorrectionStore_ListByCluster_WhileLocked_ReturnsDatabaseBusy() =>
+        AssertBusy(await new SqliteCorrectionStore(shortWait).ListByClusterAsync(1, Token));
+
+    [Fact]
     public async Task ClusterStore_Get_WhileLocked_ReturnsDatabaseBusy() =>
         AssertBusy(await new SqliteClusterStore(shortWait).GetAsync(1, Token));
 
     [Fact]
     public async Task ClusterStore_ListForClustering_WhileLocked_ReturnsDatabaseBusy() =>
         AssertBusy(await new SqliteClusterStore(shortWait).ListForClusteringAsync(database.Redact("typescript"), Token));
+
+    [Fact]
+    public async Task RuleCandidateStore_Get_WhileLocked_ReturnsDatabaseBusy() =>
+        AssertBusy(await new SqliteRuleCandidateStore(shortWait).GetAsync(1, Token));
+
+    [Fact]
+    public async Task RuleCandidateStore_ListProposed_WhileLocked_ReturnsDatabaseBusy() =>
+        AssertBusy(await new SqliteRuleCandidateStore(shortWait).ListProposedAsync(Token));
 
     [Fact]
     public async Task LlmResultStore_Get_WhileLocked_ReturnsDatabaseBusy() =>

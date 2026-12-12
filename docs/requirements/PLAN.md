@@ -89,15 +89,15 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 
 - [x] **T3.1** `IRuleFileStore`: load, validate and save rule files per SPEC.md §5.3, including the data-only checks and the `mode` and `rationale` fields; `IRuleIndex` rebuilt from files (FR-19).
 - [x] **T3.2** `ICheckEngine` contract tests + `AstGrepCheckEngine` (validate; run once with many rules; run on a snippet; JSON → hits; never loads repository ast-grep config).
-- [ ] **T3.3** Rule test files per SPEC.md §5.4, `IRuleTester`, `tenet rule test` (FR-18).
-- [ ] **T3.4** Next migration (numbered in merge order): rule_candidates. Store and lifecycle transitions.
-- [ ] **T3.5** Calls C3 and C4; `IRuleGenerator` with the validation ladder, bounded retries, effort escalation on retry (SPEC.md §9.1) and the `not_expressible` outcome per SPEC.md §7.5 (FR-7).
+- [x] **T3.3** Rule test files per SPEC.md §5.4, `IRuleTester`, `tenet rule test` (FR-18).
+- [x] **T3.4** Next migration (numbered in merge order): rule_candidates. Store and lifecycle transitions.
+- [x] **T3.5** Calls C3 and C4; `IRuleGenerator` with the validation ladder, bounded retries, effort escalation on retry (SPEC.md §9.1) and the `not_expressible` outcome per SPEC.md §7.5 (FR-7).
 - [x] **T3.6** `IBacktester` per SPEC.md §7.6, call C5, evidence JSON (FR-8); `tenet backtest`.
 - [ ] **T3.6b** `tenet backtest <candidate-id>`: load the candidate, re-run the backtest and store `backtest_json` (needs T3.4; owner decision 2026-12-11, DECISIONS P3-6 (a)).
 - [ ] **T3.7** `tenet learn` runs the full chain to stored candidates.
-- [ ] **T3.8** `IRuleConflictChecker` per SPEC.md §7.7.
+- [x] **T3.8** `IRuleConflictChecker` per SPEC.md §7.7.
 - [ ] **T3.9** `tenet review`: approve / edit / reject per SPEC.md §7.7; approval writes the rule in the initial mode and its test file (FR-9, FR-18).
-- [ ] **T3.10** `IAgentsBlockWriter` per SPEC.md §5.5, rewritten only on rule change.
+- [x] **T3.10** `IAgentsBlockWriter` per SPEC.md §5.5, rewritten only on rule change.
 - [ ] **T3.11** Rule from words: call C6 and `tenet learn --rule` with example confirmation; candidates with origin `words` go through SPEC.md §7.5, §7.6 and §7.7 (FR-22).
 - [ ] **T3.12** Auto-fix generation: C4's `Fix`, the fix validation of SPEC.md §7.19, `check.fix` in rule files, fixes checked by rule tests; `IFixApplier` on snippets (FR-24).
 - [ ] **T3.13** Rule packs: `IRulePackStore`, `tenet rule export` and `tenet rule import` per SPEC.md §5.8 and §7.20; imported rules become candidates; import makes no LLM call; hostile-pack fixtures (FR-25).

@@ -3,6 +3,7 @@ using Tenet.Agent.Backtests;
 using Tenet.Core.Backtests;
 using Tenet.Core.Checks;
 using Tenet.Core.Domain;
+using Tenet.Core.Redaction;
 using Tenet.Core.Results;
 
 namespace Tenet.Agent.Tests.Backtests;
@@ -44,9 +45,11 @@ public sealed class RuleBacktestServiceTests
     public async Task FR08_ARuleFileThatDoesNotLoad_IsAConfigError_WithItsReason()
     {
         var failure = new Error(ErrorCode.PathIsLink, ".tenet/rules/no-console.yml: the file is a link, which Tenet does not read (FR-19).");
-        var unrelated = new Error(ErrorCode.ConfigInvalid, ".tenet/rules/no-console-two.yml: bad.");
+        var unrelated = new RuleFileFailure("no-console-two", new Error(ErrorCode.ConfigInvalid, ".tenet/rules/no-console-two.yml: bad."));
+        var unnamed = new RuleFileFailure(null, new Error(ErrorCode.ConfigInvalid, ".tenet/rules/Bad Name.yml: not a rule id."));
 
-        var result = await new RuleBacktestService(new FakeRules(new RuleFileSet([], [unrelated, failure])), new FakeBacktester()).RunAsync("no-console", Token);
+        var result = await new RuleBacktestService(
+            new FakeRules(new RuleFileSet([], [unrelated, unnamed, new RuleFileFailure("no-console", failure)])), new FakeBacktester()).RunAsync("no-console", Token);
 
         Assert.Equal(new Error(ErrorCode.ConfigInvalid, failure.Message), result.Error);
     }
@@ -90,6 +93,16 @@ public sealed class RuleBacktestServiceTests
 
         public Task<Result> SaveAsync(RuleFile rule, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("tenet backtest never writes a rule file (DECISIONS P3-6 (k)).");
+
+        public Task<Result<RuleTestFile?>> LoadTestsAsync(string ruleId, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("tenet backtest reads no rule test file.");
+
+        public Task<Result<RuleTestFileSet>> LoadAllTestsAsync(CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("tenet backtest reads no rule test file.");
+
+        public Task<Result> SaveTestsAsync(
+            string ruleId, IReadOnlyList<Redacted<string>> valid, IReadOnlyList<Redacted<string>> invalid, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("tenet backtest never writes a rule test file (DECISIONS P3-6 (k)).");
     }
 
     private sealed class FakeBacktester(Error? failure = null) : IBacktester

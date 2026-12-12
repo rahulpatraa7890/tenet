@@ -4,16 +4,19 @@ using Tenet.Agent.Backtests;
 using Tenet.Agent.Corrections.NoiseFilters;
 using Tenet.Checks.AstGrep;
 using Tenet.Checks.RuleFiles;
+using Tenet.Checks.RuleTests;
 using Tenet.Cli.Backtest;
 using Tenet.Cli.Doctor;
 using Tenet.Cli.Init;
 using Tenet.Cli.Learn;
 using Tenet.Cli.Logging;
+using Tenet.Cli.RuleTest;
 using Tenet.Cli.Sync;
 using Tenet.Cli.Uninstall;
 using Tenet.Core.Config;
 using Tenet.Core.Doctor;
 using Tenet.Core.Git;
+using Tenet.Core.Handoff;
 using Tenet.Core.Init;
 using Tenet.Core.Logging;
 using Tenet.Core.Processes;
@@ -22,6 +25,7 @@ using Tenet.Core.Repository;
 using Tenet.Core.Results;
 using Tenet.Core.Storage;
 using Tenet.Core.Time;
+using Tenet.Handoff.AgentsBlock;
 
 namespace Tenet.Cli;
 
@@ -40,6 +44,9 @@ internal static class CompositionRoot
 
     // DECISIONS P3-6 (m): each git call and each ast-grep run of a backtest may take up to 60 s.
     private static readonly TimeSpan BacktestProcessTimeout = TimeSpan.FromSeconds(60);
+
+    // DECISIONS P3-3 (d): each ast-grep run of a CLI verb (R-PERF-4).
+    private static readonly TimeSpan AstGrepTimeout = TimeSpan.FromSeconds(30);
 
     /// <summary>Parses <paramref name="args"/>, runs the verb and returns the exit code; a failure inside Tenet is exit 3.</summary>
     public static int Run(IReadOnlyList<string> args, CliEnvironment environment)
@@ -94,9 +101,22 @@ internal static class CompositionRoot
         root.Subcommands.Add(InitCommand.Create((noHooks, cancellationToken) => RunInitAsync(environment, noHooks, cancellationToken)));
         root.Subcommands.Add(UninstallCommand.Create((purge, cancellationToken) => RunUninstallAsync(environment, purge, cancellationToken)));
         root.Subcommands.Add(DoctorCommand.Create((format, cancellationToken) => RunDoctorAsync(environment, format, cancellationToken)));
-        root.Subcommands.Add(BacktestCommand.Create(new BacktestHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, OpenBacktest)));
+        root.Subcommands.Add(BacktestCommand.Create(new BacktestHandler(
+            environment.Output, environment.Error, () => environment.WorkingDirectory, repositoryRoot => OpenBacktest(repositoryRoot, environment.AstGrep))));
+        var rule = new Command("rule", "Work with the approved rules in .tenet/rules.");
+        rule.Subcommands.Add(RuleTestCommand.Create((ruleId, cancellationToken) => RunRuleTestAsync(environment, ruleId, cancellationToken)));
+        root.Subcommands.Add(rule);
         return root;
     }
+
+    /// <summary>
+    /// The rule tests of the repository at <paramref name="repositoryRoot"/> (SPEC.md §5.4), run with the ast-grep at
+    /// <paramref name="astGrep"/>, each run limited to 30 s. Reads files only.
+    /// </summary>
+    internal static RuleTestSuite CreateRuleTestSuite(string repositoryRoot, AstGrepPaths astGrep) =>
+        new(
+            new YamlRuleFileStore(repositoryRoot, new GuardedFiles()),
+            new RuleTester(new AstGrepCheckEngine(new TimeoutProcessRunner(new SystemProcessRunner(), AstGrepTimeout), astGrep)));
 
     /// <summary>
     /// The noise filters of silent corrections, in SPEC.md §7.2's order (R-PAT-6); <paramref name="maxCorrectionLines"/>
@@ -129,13 +149,31 @@ internal static class CompositionRoot
         [
             new UserConfigStep(files, UserConfigPath.Resolve(configFolders)),
             new GitignoreStep(files),
-            new AgentsBlockStep(files),
+            new AgentsBlockStep(config => CreateAgentsBlockWriter(repositoryRoot, config.Redaction.ExtraPatterns)),
             new ClaudeIncludeStep(files),
             new ClaudeCodeHooksStep(files, ClaudeCodeHookEntry.All),
             new GitHooksStep(CreateGitClient(repositoryRoot), CreateGitHookSetups(files, new GuardedDeletions())),
         ];
         return new InitService(
             repositoryRoot, new RepoConfigFile(files), new YamlRepoConfig(repositoryRoot), steps, new InstalledRecord(files), new TrustNoticeStep());
+    }
+
+    /// <summary>
+    /// The AGENTS.md block writer for the repository at <paramref name="repositoryRoot"/> (SPEC.md §5.5): rules from the
+    /// rule files, summaries redacted with the built-in kinds and <paramref name="extraPatterns"/> (the repo config's
+    /// <c>redaction.extra_patterns</c>); an invalid pattern is the config error.
+    /// </summary>
+    internal static Result<IAgentsBlockWriter> CreateAgentsBlockWriter(string repositoryRoot, IReadOnlyList<string> extraPatterns)
+    {
+        var redactor = Redactor.Create(extraPatterns);
+        if (!redactor.IsSuccess)
+        {
+            return Result<IAgentsBlockWriter>.Failure(redactor.Error);
+        }
+
+        var files = new GuardedFiles();
+        return Result<IAgentsBlockWriter>.Success(
+            new AgentsBlockWriter(repositoryRoot, new YamlRuleFileStore(repositoryRoot, files), files, redactor.Value));
     }
 
     /// <summary>The object graph of <c>tenet uninstall</c> for the repository at <paramref name="repositoryRoot"/>.</summary>
@@ -160,10 +198,12 @@ internal static class CompositionRoot
 
     /// <summary>
     /// The checks of <c>tenet doctor</c> run in <paramref name="workingDirectory"/> (SPEC.md §7.14), in the order they are
-    /// printed. Outside a repository only the checks that need none run.
+    /// printed. Outside a repository only the checks that need none run. The rule tests run the ast-grep at
+    /// <paramref name="astGrep"/>, by default the one beside the running executable.
     /// </summary>
-    internal static IReadOnlyList<IDiagnostic> CreateDiagnostics(string workingDirectory, ConfigFolders configFolders)
+    internal static IReadOnlyList<IDiagnostic> CreateDiagnostics(string workingDirectory, ConfigFolders configFolders, AstGrepPaths? astGrep = null)
     {
+        astGrep ??= BundledAstGrep.Beside(AppContext.BaseDirectory);
         var repositoryRoot = RepositoryRootFinder.Find(workingDirectory);
 
         // `git --version` needs no repository; outside one, git runs in the working folder.
@@ -195,15 +235,16 @@ internal static class CompositionRoot
                 database,
                 TenetMigrations.CreateReader().Read().Count),
             new RuleFilesDiagnostic(new YamlRuleFileStore(repositoryRoot, files)),
+            new RuleTestsDiagnostic(CreateRuleTestSuite(repositoryRoot, astGrep), astGrep),
         ];
     }
 
     /// <summary>
     /// The objects of <c>tenet backtest</c> for the repository at <paramref name="repositoryRoot"/> (SPEC.md §7.6; DECISIONS
     /// P3-6): its repo config and log, the rule files, hardened git and the bundled ast-grep, each process with a 60 s limit
-    /// (P3-6 (m)). No database and no LLM.
+    /// (P3-6 (m)). No database and no LLM. <paramref name="astGrep"/> is the ast-grep beside tenet (P3-3 (d)).
     /// </summary>
-    internal static Result<BacktestGraph> OpenBacktest(string repositoryRoot)
+    internal static Result<BacktestGraph> OpenBacktest(string repositoryRoot, AstGrepPaths astGrep)
     {
         var config = new YamlRepoConfig(repositoryRoot).Load();
         if (!config.IsSuccess)
@@ -224,7 +265,7 @@ internal static class CompositionRoot
             git,
             git,
             new GitIndex(gitRunner, repositoryRoot),
-            new AstGrepCheckEngine(new TimeoutProcessRunner(new SystemProcessRunner(), BacktestProcessTimeout), BundledAstGrep()),
+            new AstGrepCheckEngine(new TimeoutProcessRunner(new SystemProcessRunner(), BacktestProcessTimeout), astGrep),
             repositoryRoot,
             config.Value.Learning.BacktestCommits,
             loggers.CreateLogger<Backtester>(),
@@ -232,14 +273,6 @@ internal static class CompositionRoot
         var service = new RuleBacktestService(new YamlRuleFileStore(repositoryRoot, new GuardedFiles()), backtester);
         return Result<BacktestGraph>.Success(new BacktestGraph(service, loggers));
     }
-
-    /// <summary>
-    /// The pinned ast-grep and Tenet's own config, beside the running executable: the build copies them there and the
-    /// release packs them there (DECISIONS P3-2 (b), P3-6 (p)). Never a path from a repository.
-    /// </summary>
-    internal static AstGrepPaths BundledAstGrep() => new(
-        Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "ast-grep.exe" : "ast-grep"),
-        Path.Combine(AppContext.BaseDirectory, "sgconfig.yml"));
 
     private static GitClient CreateGitClient(string repositoryRoot) => new(GitRunner(), repositoryRoot);
 
@@ -261,8 +294,13 @@ internal static class CompositionRoot
     }
 
     private static Task<int> RunDoctorAsync(CliEnvironment environment, DoctorFormat format, CancellationToken cancellationToken) =>
-        new DoctorHandler(new DoctorService(CreateDiagnostics(environment.WorkingDirectory, environment.ConfigFolders)), environment.Output)
+        new DoctorHandler(new DoctorService(CreateDiagnostics(environment.WorkingDirectory, environment.ConfigFolders, environment.AstGrep)), environment.Output)
             .RunAsync(format, cancellationToken);
+
+    private static Task<int> RunRuleTestAsync(CliEnvironment environment, string? ruleId, CancellationToken cancellationToken) =>
+        RunInRepositoryAsync(environment, "rule test", repositoryRoot =>
+            new RuleTestHandler(CreateRuleTestSuite(repositoryRoot, environment.AstGrep), environment.AstGrep, environment.Output, environment.Error)
+                .RunAsync(ruleId, cancellationToken));
 
     private static Task<int> RunInitAsync(CliEnvironment environment, bool noHooks, CancellationToken cancellationToken) =>
         RunInRepositoryAsync(environment, "init", repositoryRoot =>

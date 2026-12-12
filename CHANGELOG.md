@@ -13,7 +13,7 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
 
 - `tenet --version` prints the version, `0.1.0`.
 - `tenet init [--no-hooks]` sets up a repository: `.tenet/config.yml` with the default settings, `.gitignore`
-  entries for Tenet's local files, the AGENTS.md block (no rules yet), the `@AGENTS.md` line in CLAUDE.md, the
+  entries for Tenet's local files, the AGENTS.md block (listing the approved rules), the `@AGENTS.md` line in CLAUDE.md, the
   Claude Code hooks in `.claude/settings.json` (`tenet hook claude-code session-start|model-switch|post-tool-use|stop`,
   each with `"timeout": 2`) and the git pre-commit and post-commit hooks, and a user config with `provider: none` when
   there is none. It adds to what is there and never replaces it: husky, lefthook, the pre-commit framework and a
@@ -155,6 +155,27 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   AI tool and git do not wait for it; a start that fails, or a hook already out of time, is logged and the hook goes
   on as before.
 - The database gains the `leases` table (migration 007), which keeps one `tenet learn` running at a time.
+- The AGENTS.md block lists the approved rules in `warn` or `block` mode, ordinal by id, as `- [<id>] <summary>`,
+  using the mode in each rule file (a rule in `off` or `shadow` mode is not listed). Summaries are redacted with the
+  built-in secret kinds and `redaction.extra_patterns`. `tenet init` lists them from now on; a rule file that does not
+  load is not listed (init adds the note `<n> rule file(s) did not load; run tenet doctor.`, without names), and when
+  the rules folder cannot be read as a whole (a link, too many files) AGENTS.md is left as it is and init reports it.
+  AGENTS.md is written only when the block's text changes, and only the text between the markers changes; its line
+  breaks and a byte order mark are kept. A block on the first line after a byte order mark is now found.
+- Rule test files `.tenet/rules/tests/<id>.test.yml` (SPEC.md §5.4): `id`, `valid` (code the rule must not hit, 0–100
+  cases) and `invalid` (code it must hit, 1–100 cases), read as data only: at most 256 KiB per file and 64 KiB per
+  case, no other keys, no anchors, aliases or tags, no control characters other than line feed, carriage return and
+  tab; links, more than 500 test files or more than 5,000 entries in the folder load no test file.
+- `tenet rule test [<rule-id>]` runs the rule tests of every rule (also rules in mode `off`), or of one rule, with the
+  bundled ast-grep: each case on its own, on standard input. It prints `pass <id>: <n> valid, <m> invalid cases` or
+  `fail <id>: invalid case 2 is not hit; …` (cases are named by list and number, never shown), one `fail` line per rule
+  file or test file that does not load, per rule without a test file and per test file without a rule, then a
+  summary. Exit 0 when everything passes, 1 for a failure or an unknown id, 2 for an id that is not a slug, 3 when
+  ast-grep cannot run. It writes nothing and opens no database.
+- The pinned ast-grep and Tenet's `sgconfig.yml` are now copied beside `tenet` in the build output and the publish
+  folder; `tenet` runs them from there, each run limited to 30 s.
+- `tenet doctor` gains the `rule-tests` check: it fails when a rule test fails, a rule has no test file, a test file
+  has no rule or does not load, or ast-grep cannot run; with no rules it does not start ast-grep.
 - `tenet backtest <rule-id>` re-runs the backtest of the approved rule `.tenet/rules/<rule-id>.yml` and prints its
   past catches and current hits; it writes nothing and makes no LLM call. It reads the last `learning.backtest_commits`
   commits on the first-parent history from HEAD that change a file the rule checks. A past catch is a hit on a line a
@@ -163,7 +184,16 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   version too large to read is skipped and counted. A repository with more than 200,000 tracked files, or a folder whose index listing is over 1 MiB, gives incomplete current hits, and the output says so. File names and messages are escaped for the terminal. Exit 0 when done (also in a repository with no commit), 1 for a
   git or ast-grep failure or a timeout (60 s per git call and per ast-grep run), 2 for no argument, an unknown rule
   id, a rule file that does not load, no `.tenet/`, an invalid config, or a candidate id (an argument of only digits;
-  `tenet: backtest: candidate ids are not supported yet.`). The pinned ast-grep and its config now sit beside `tenet`.
+  `tenet: backtest: candidate ids are not supported yet.`).
+
+### Changed
+
+- `tenet init` and `tenet uninstall` leave AGENTS.md unchanged, and report it (exit 1), when either Tenet marker
+  starts more than one line (the message names the lines): Tenet cannot tell which block is its own. Fix the markers
+  by hand. Before, the first begin and end markers were used and a second block was left in place. The same holds for
+  an AGENTS.md with a carriage return not followed by a line feed, behind which a block could be missed.
+- The begin marker is recognised only as `<!-- tenet:begin` followed by a space or `-->`; a line such as
+  `<!-- tenet:beginners -->` is now left alone as your own text.
 
 ### Fixed
 
@@ -182,6 +212,13 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   to. Links are followed and refused exactly where they were before. On Windows, a user config link whose target does
   not exist is now reported as missing (`tenet doctor` warns that there is no user config) instead of invalid, and a transcript link
   whose target does not exist is a missing transcript instead of a replaced, empty one (its read offset is kept).
+- `tenet learn` cut an AI edit's text, and a correction's before and after, to their line and 4,000-character limits
+  before it redacted them, so a secret that crossed the cut could lose the end its pattern needs and part of it could
+  be sent to the LLM. The text is now redacted first and then cut, so such a secret is replaced whole.
+- The first hook call in a new repository, which creates `.tenet/tenet.db`, could run out of its time budget on a slow
+  disk (seen on Windows) and stop with "hook stopped: it did not finish within ...". The database's migrations now run
+  in one transaction, so creating it writes to disk once instead of once per migration. If a migration fails, the
+  database keeps the schema version it had before the upgrade, instead of the migrations before the failing one.
 
 ### Security
 

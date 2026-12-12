@@ -143,7 +143,8 @@ public sealed partial class LlmClusterer : IClusterer
 
     // SPEC.md §7.4 and §9 (C2 row; DECISIONS P2-31 (b), (e)): the shown clusters as the stable part, then the chat
     // statement, before and after, each cut; no file path and no language. Stored text is redacted already; it is
-    // redacted again here so only Redacted text can reach the request (R-SEC-1).
+    // redacted again here so only Redacted text can reach the request (R-SEC-1), and before and after are redacted
+    // before they are cut, so a secret the stored text still holds is replaced whole even when it crosses the cut.
     private LlmInput Input(Correction correction, IReadOnlyList<Cluster> shown)
     {
         var listed = string.Join('\n', shown.Select(cluster =>
@@ -154,16 +155,19 @@ public sealed partial class LlmClusterer : IClusterer
             item.Add(Section("statement", stated));
         }
 
-        item.Add(Section("before", SnippetCut.Cut(correction.Before, maxCorrectionLines)));
+        item.Add(CutSection("before", correction.Before));
         if (correction.After is { } after)
         {
-            item.Add(Section("after", SnippetCut.Cut(after, maxCorrectionLines)));
+            item.Add(CutSection("after", after));
         }
 
         return new LlmInput([Section("clusters", listed)], item);
     }
 
     private PromptSection Section(string label, string text) => new(label, redactor.Redact(text));
+
+    private PromptSection CutSection(string label, string text) =>
+        Section(label, SnippetCut.Cut(redactor.Redact(text).Value, maxCorrectionLines));
 
     [LoggerMessage(EventId = 70, Level = LogLevel.Warning,
         Message = "Clustering skipped correction {CorrectionId}: the model's C2 output failed validation three times; it is tried again in the next run.")]

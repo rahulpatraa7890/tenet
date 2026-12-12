@@ -1,4 +1,5 @@
 using Tenet.Cli.Tests.Capture;
+using Tenet.Cli.Tests.Doctor;
 using Tenet.Cli.Tests.Learn;
 using Tenet.Core.Capture;
 using Tenet.Core.Config;
@@ -7,7 +8,7 @@ namespace Tenet.Cli.Tests.Backtest;
 
 /// <summary>
 /// <c>tenet backtest &lt;rule-id&gt;</c> through the CLI's composition root (SPEC.md §2, §7.6; DECISIONS P3-6 (k), (l)),
-/// on a real repository with the pinned ast-grep the build puts beside the executable: one test per exit code.
+/// on a real repository with the pinned ast-grep the build fetched and checked: one test per exit code.
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class BacktestVerbTests : IDisposable
@@ -186,7 +187,10 @@ public sealed class BacktestVerbTests : IDisposable
         using var stdout = new StringWriter { NewLine = "\n" };
         using var stderr = new StringWriter { NewLine = "\n" };
         var folders = new ConfigFolders(OperatingSystem.IsWindows(), configFolder, configFolder, configFolder);
-        var environment = new CliEnvironment(stdout, stderr, workingDirectory, folders, new ClaudeHome(repository.ClaudeFolder, null));
+        var environment = new CliEnvironment(stdout, stderr, workingDirectory, folders, new ClaudeHome(repository.ClaudeFolder, null))
+        {
+            AstGrep = DoctorRun.PinnedAstGrep,
+        };
         var exitCode = CompositionRoot.Run(args, environment, new ScriptedLearnLlm(), new RecordingStarter());
         return (exitCode, stdout.ToString(), stderr.ToString());
     }

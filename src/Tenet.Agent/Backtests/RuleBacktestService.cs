@@ -43,10 +43,8 @@ public sealed class RuleBacktestService
             return await backtester.RunAsync(found.Check, cancellationToken).ConfigureAwait(false);
         }
 
-        // Every error about a rule file starts with its repo-relative path (SPEC.md §5.3).
-        var prefix = $".tenet/rules/{ruleId}.yml:";
-        return loaded.Value.Failures.FirstOrDefault(failure => failure.Message.StartsWith(prefix, StringComparison.Ordinal)) is { } notLoaded
-            ? Result<BacktestEvidence>.Failure(new Error(ErrorCode.ConfigInvalid, notLoaded.Message))
+        return loaded.Value.Failures.FirstOrDefault(failure => string.Equals(failure.RuleId, ruleId, StringComparison.Ordinal)) is { } notLoaded
+            ? Result<BacktestEvidence>.Failure(new Error(ErrorCode.ConfigInvalid, notLoaded.Error.Message))
             : Unknown();
     }
 

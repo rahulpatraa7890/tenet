@@ -139,15 +139,49 @@ public sealed class MigrationRunnerTests : IDisposable
         Assert.Equal([1L, 2L, 3L], await AppliedVersions());
     }
 
+    // One transaction for the whole run (owner decision 2026-12-12, DECISIONS G1-f): a failing migration rolls back
+    // every migration of that run, so the database keeps the version it had before the run.
     [Fact]
-    public async Task FailingMigration_IsRolledBackAndKeepsTheEarlierVersion()
+    public async Task FailingMigration_RollsBackTheWholeRunAndKeepsTheVersionFromBefore()
     {
-        var broken = new Migration(2, "broken", "CREATE TABLE half (id INTEGER); INSERT INTO missing VALUES (1);");
+        await Runner(CreateNotes).MigrateAsync(Token);
+        var broken = new Migration(3, "broken", "CREATE TABLE half (id INTEGER); INSERT INTO missing VALUES (1);");
+
+        await Assert.ThrowsAsync<SqliteException>(() => Runner(CreateNotes, AddFirstNote, broken).MigrateAsync(Token));
+
+        Assert.Equal([1L], await AppliedVersions());
+        Assert.Equal(0L, await Scalar("SELECT COUNT(*) FROM notes;"));
+        Assert.Equal(0L, await Scalar("SELECT COUNT(*) FROM sqlite_master WHERE name = 'half';"));
+    }
+
+    [Fact]
+    public async Task FailingMigration_OnAFreshDatabase_LeavesNoSchemaVersion()
+    {
+        var broken = new Migration(2, "broken", "INSERT INTO missing VALUES (1);");
 
         await Assert.ThrowsAsync<SqliteException>(() => Runner(CreateNotes, broken).MigrateAsync(Token));
 
-        Assert.Equal([1L], await AppliedVersions());
-        Assert.Equal(0L, await Scalar("SELECT COUNT(*) FROM sqlite_master WHERE name = 'half';"));
+        Assert.Equal(0L, await Scalar("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('schema_version', 'notes');"));
+    }
+
+    // The first hook call in a fresh repository creates the database inside the hook's time budget (SPEC.md §3.3), so
+    // schema_version and every migration are written with a single commit, not one per migration (DECISIONS G1-f).
+    [Fact]
+    public async Task FreshDatabase_IsMigratedInOneTransaction()
+    {
+        var traced = new TracingConnectionFactory(new SqliteConnectionFactory(temp.DatabasePath));
+
+        var result = await new MigrationRunner(traced, clock, [CreateNotes, AddFirstNote, CreateTags]).MigrateAsync(Token);
+
+        Assert.True(result.IsSuccess);
+        var statements = traced.Statements.Select(Normalise).ToList();
+        Assert.Equal(["BEGIN IMMEDIATE", "COMMIT"], statements.Where(IsTransactionControl));
+        var begin = statements.IndexOf("BEGIN IMMEDIATE");
+        var commit = statements.IndexOf("COMMIT");
+        Assert.All(
+            statements.Select((sql, index) => (sql, index)).Where(s => IsWrite(s.sql)),
+            s => Assert.InRange(s.index, begin + 1, commit - 1));
+        Assert.Equal([1L, 2L, 3L], await AppliedVersions());
     }
 
     // Hooks, the CLI and parallel sessions may start at the same moment (ARCHITECTURE.md §5, concurrency). Both
@@ -184,6 +218,18 @@ public sealed class MigrationRunnerTests : IDisposable
     }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static string Normalise(string sql) => sql.Trim().TrimEnd(';').Trim();
+
+    private static bool IsTransactionControl(string sql) =>
+        sql.StartsWith("BEGIN", StringComparison.OrdinalIgnoreCase)
+        || sql.StartsWith("COMMIT", StringComparison.OrdinalIgnoreCase)
+        || sql.StartsWith("END", StringComparison.OrdinalIgnoreCase)
+        || sql.StartsWith("ROLLBACK", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsWrite(string sql) =>
+        sql.StartsWith("CREATE", StringComparison.OrdinalIgnoreCase)
+        || sql.StartsWith("INSERT", StringComparison.OrdinalIgnoreCase);
 
     private static string Iso(DateTimeOffset time) => time.ToString("O", CultureInfo.InvariantCulture);
 

@@ -34,4 +34,10 @@ public interface ICheckEngine
     /// whole call one overall limit.
     /// </summary>
     Task<Result<IReadOnlyList<Hit>>> RunOnSnippetAsync(IReadOnlyList<RuleCheck> rules, string snippet, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The largest snippet, in UTF-8 bytes, that <see cref="RunOnSnippetAsync"/> accepts (DECISIONS P3-2 c); a larger one
+    /// is CheckEngineFailed. Rule generation leaves larger examples out of validation (DECISIONS P3-5 h).
+    /// </summary>
+    const int MaxSnippetBytes = 1024 * 1024;
 }

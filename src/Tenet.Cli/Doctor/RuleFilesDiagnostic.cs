@@ -26,7 +26,7 @@ internal sealed class RuleFilesDiagnostic(IRuleFileStore ruleFiles) : IDiagnosti
 
         var (rules, failures) = loaded.Value;
         return failures.Count > 0
-            ? DiagnosticResult.Fail(string.Join(' ', failures.Select(failure => failure.Message)), FixHint)
+            ? DiagnosticResult.Fail(string.Join(' ', failures.Select(failure => failure.Error.Message)), FixHint)
             : rules.Count == 0
                 ? DiagnosticResult.Ok("No rule files yet.")
                 : DiagnosticResult.Ok(FormattableString.Invariant($"{rules.Count} rule files load."));

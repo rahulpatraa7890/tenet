@@ -105,8 +105,19 @@ public sealed class PromptRendererTests
     [InlineData("Message")]
     [InlineData("a\"b")]
     [InlineData("x>y")]
+    [InlineData("1before")]
+    [InlineData("before-1")]
     public void Render_ALabelThatIsNotAFixedIdentifier_IsABug(string label)
     {
         Assert.Throws<ArgumentException>(() => PromptRenderer.Render(new LlmInput([], [Section(label, "x")])));
+    }
+
+    // DECISIONS P3-5 (d): C3 and C4 number each correction's sections (before_1, after_10).
+    [Theory]
+    [InlineData("before_1")]
+    [InlineData("after_10")]
+    public void Render_ALabelWithDigitsAfterItsFirstLetter_IsAFixedIdentifier(string label)
+    {
+        Assert.Equal("<data label=\"" + label + "\">\nx\n</data>", PromptRenderer.Render(new LlmInput([], [Section(label, "x")])));
     }
 }

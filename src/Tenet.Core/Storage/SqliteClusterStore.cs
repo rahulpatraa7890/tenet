@@ -42,6 +42,15 @@ public sealed class SqliteClusterStore : IClusterStore
 
     private const string UpdateStatus = "UPDATE clusters SET status = $status WHERE id = $cluster_id;";
 
+    // A cluster that has a rule candidate is closed only by the candidate store (DECISIONS P3-4).
+    private const string SelectStatusWithoutCandidate =
+        """
+        SELECT status FROM clusters
+        WHERE id = $cluster_id AND NOT EXISTS (SELECT 1 FROM rule_candidates WHERE cluster_id = $cluster_id);
+        """;
+
+    private const string Close = "UPDATE clusters SET status = $status, close_reason = $close_reason WHERE id = $cluster_id;";
+
     private const string Columns =
         "SELECT id, rule_statement, language, status, close_reason, independent_size, created_at FROM clusters";
 
@@ -138,6 +147,38 @@ public sealed class SqliteClusterStore : IClusterStore
             Map,
             cancellationToken);
     }
+
+    /// <inheritdoc />
+    public Task<Result<bool>> CloseNotExpressibleAsync(long clusterId, CancellationToken cancellationToken) =>
+        SqliteStatements.InTransactionAsync(
+            connections,
+            async transaction =>
+            {
+                if (await SqliteStatements.ScalarAsync(transaction, SelectStatusWithoutCandidate, [("$cluster_id", clusterId)], cancellationToken)
+                    .ConfigureAwait(false) is not string status)
+                {
+                    return Result<bool>.Success(false);
+                }
+
+                var closed = ClusterLifecycle.Transition(ColumnValues.ClusterStatus.FromText(status), ClusterStatus.Closed);
+                if (!closed.IsSuccess)
+                {
+                    return Result<bool>.Failure(closed.Error);
+                }
+
+                await SqliteStatements.ExecuteAsync(
+                    transaction,
+                    Close,
+                    [
+                        ("$status", ColumnValues.ClusterStatus.ToText(closed.Value)),
+                        ("$close_reason", IClusterStore.NotExpressible),
+                        ("$cluster_id", clusterId),
+                    ],
+                    cancellationToken).ConfigureAwait(false);
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                return Result<bool>.Success(true);
+            },
+            cancellationToken);
 
     // Puts the correction into the cluster and recomputes the cluster's independent size, in the caller's transaction.
     // Returns the new size, or null when the correction did not join.

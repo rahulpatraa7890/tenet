@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Tenet.Core.Checks;
 using Tenet.Core.Results;
 
 namespace Tenet.Core.Storage;
@@ -41,6 +42,17 @@ public static partial class KeyFormat
     /// <summary>A lease holder (DECISIONS P2-32 (f)): a GUID as 32 lowercase hex digits.</summary>
     public static Error? CheckLeaseHolder(string value) =>
         Check(LeaseHolderPattern().IsMatch(value), "lease holder", "32 lowercase hex digits");
+
+    /// <summary>
+    /// A rule id, pack name or source rule id (SPEC.md §5.3, §5.8; DECISIONS P3-4 g): a slug as <see cref="RuleId"/>.
+    /// Null is allowed.
+    /// </summary>
+    public static Error? CheckSlug(string? value, string name) =>
+        value is null ? null : Check(RuleId.IsValid(value), name, "a slug of at most 64 lowercase letters, digits and dashes");
+
+    /// <summary>A rule's language (SPEC.md §5.3): one of the canonical names of the pinned ast-grep's built-in languages.</summary>
+    public static Error? CheckLanguage(string value) =>
+        Check(AstGrepLanguages.Names.Contains(value, StringComparer.Ordinal), "language", "a canonical ast-grep language name");
 
     [GeneratedRegex(@"\A[a-z]{1,32}\z", RegexOptions.CultureInvariant)]
     private static partial Regex LeaseNamePattern();
