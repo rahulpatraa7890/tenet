@@ -73,6 +73,18 @@ public sealed class AstGrepFixApplierTests
         Assert.Equal("bar(foo(1));\n", fixedText.Value);
     }
 
+    // Two matches that start at the same byte (a call chain and its first call): the longer, outer one is replaced, as its
+    // replacement already holds the inner code, whatever order ast-grep gives them in.
+    [Fact]
+    public async Task FR24_OfTwoReplacementsStartingTogether_TheOuterOneIsMade()
+    {
+        var runner = new ScriptedRunner(_ => Output(0, Replacement(0, 6, "baz(1)") + "\n" + Replacement(0, 10, "bar(1).y()") + "\n"));
+
+        var fixedText = await new AstGrepFixApplier(runner, Paths).ApplyToSnippetAsync(Rule, "x", "foo(1).x();\n", Token);
+
+        Assert.Equal("bar(1).y();\n", fixedText.Value);
+    }
+
     // R-PAT-2: output that is not a replacement inside the snippet cannot be trusted.
     [Theory]
     [InlineData(-1, 3)]
@@ -128,6 +140,46 @@ public sealed class AstGrepFixApplierTests
 
         Assert.Equal(ErrorCode.CheckEngineFailed, fixedText.Error.Code);
         Assert.Empty(runner.Requests);
+    }
+
+    // DECISIONS P3-2 (h): the rule and its fix are one argument, and the whole command line must fit 24,000 characters.
+    // A fix within C4's 2,000 characters, of a character JSON writes as six ("\u0001") and Windows quoting adds a seventh
+    // to, beside a rule pattern of the same, is over the budget: RuleInvalid, and ast-grep is never started.
+    [Fact]
+    public async Task FR24_ARuleAndFixOverTheCommandLineBudget_IsRuleInvalid_WithoutStartingAstGrep()
+    {
+        var runner = new ScriptedRunner(_ => Output(0, string.Empty));
+        var rule = PinnedAstGrep.Rule("no-db", "{\"pattern\": \"" + string.Concat(Enumerable.Repeat("\\u0001", 2_000)) + "\"}", language: "javascript");
+
+        var fixedText = await new AstGrepFixApplier(runner, Paths).ApplyToSnippetAsync(rule, new string('\u0001', 2_000), "db.query(1);\n", Token);
+
+        Assert.Equal(ErrorCode.RuleInvalid, fixedText.Error.Code);
+        Assert.Empty(runner.Requests);
+    }
+
+    // A snippet that is not valid UTF-16 (a lone surrogate) cannot be written as UTF-8: a failure that shows no code, not
+    // an exception.
+    [Fact]
+    public async Task FR24_ASnippetWithALoneSurrogate_IsCheckEngineFailed_WithoutStartingAstGrep()
+    {
+        var runner = new ScriptedRunner(_ => Output(0, string.Empty));
+
+        var fixedText = await new AstGrepFixApplier(runner, Paths).ApplyToSnippetAsync(Rule, "x", "SECRET-CODE\ud800;\n", Token);
+
+        Assert.Equal(ErrorCode.CheckEngineFailed, fixedText.Error.Code);
+        Assert.DoesNotContain("SECRET-CODE", fixedText.Error.Message, StringComparison.Ordinal);
+        Assert.Empty(runner.Requests);
+    }
+
+    // Two hits that insert at the same place (the same empty range) are one replacement, made once.
+    [Fact]
+    public async Task FR24_TwoIdenticalEmptyRanges_AreInsertedOnce()
+    {
+        var runner = new ScriptedRunner(_ => Output(0, Replacement(0, 0, "use();") + "\n" + Replacement(0, 0, "use();") + "\n"));
+
+        var fixedText = await new AstGrepFixApplier(runner, Paths).ApplyToSnippetAsync(Rule, "use();", "abc;\n", Token);
+
+        Assert.Equal("use();abc;\n", fixedText.Value);
     }
 
     // The real pinned ast-grep (R-TEST-6): two hits fixed, a nested hit left to the outer replacement, an undefined meta

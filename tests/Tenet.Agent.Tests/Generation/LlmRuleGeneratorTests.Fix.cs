@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Tenet.Agent.Generation;
 using Tenet.Agent.Llm;
 using Tenet.Core.Checks;
 using Tenet.Core.Domain;
@@ -168,6 +169,58 @@ public sealed partial class LlmRuleGeneratorTests
         Assert.Equal(
             "The fix cannot be checked against before_2: its correction has no after code.",
             generated.Value.Rule!.Candidate.FixRejectedReason!.Value);
+    }
+
+    // DECISIONS P3-5: an example the model did not see is never named; a fix that fails on one says so in general words.
+    [Fact]
+    public async Task FR24_AFixThatFailsOnAnExampleNotShown_DoesNotNameIt()
+    {
+        var many = Enumerable.Range(1, 10).Select(i => Silent(S1, before: "db.query(" + i + ");", after: "orders.list(" + i + ");")).ToList();
+        many.Add(Silent(S2, before: "db.query(11);", after: "other.thing(11);"));
+        await ProposedClusterAsync([.. many]);
+        llm.Reply(C3Answer()).Reply(C4Fix("db.query", "orders.list"));
+
+        var generated = await Generator(maxAttempts: 1).GenerateAsync(cluster, Token);
+
+        Assert.Equal(
+            "The fix does not turn an example not shown to you into its corrected code.",
+            generated.Value.Rule!.Candidate.FixRejectedReason!.Value);
+    }
+
+    // DECISIONS P3-12 (d): the fix validation checks the examples the model saw first, whatever order it is given them in,
+    // so a refusal names a shown example when one fails.
+    [Fact]
+    public async Task FR24_TheFixValidation_ChecksTheShownExamplesFirst()
+    {
+        var parser = new FakeCandidateRuleParser();
+        var candidate = new CandidateRuleText("no-db", "s", "r", "typescript", ["**/*.ts"], "pattern: db.query", "m", "orders.find");
+        var check = parser.Parse(candidate).Value;
+        FixExample Example(int index, bool shown) => new(
+            new RuleExample("before_" + index, "db.query(" + index + ");", MustHit: true, shown),
+            new RuleExample("after_" + index, "orders.list(" + index + ");", MustHit: false, shown));
+
+        var reason = await new FixValidator(parser, fixes, engine, conflicts, database.Redactor)
+            .ValidateAsync(candidate, check, [Example(11, shown: false), Example(1, shown: true)], Token);
+
+        Assert.Equal("The fix does not turn before_1 into after_1.", reason.Value);
+        Assert.Equal(["db.query(1);"], fixes.Snippets);
+    }
+
+    // SPEC.md §7.19 step 2: a fixed result over the engine's 1 MiB snippet limit is refused before it reaches the engine.
+    // Each "x" becomes "y" and 1,999 spaces, which equals the after text once whitespace is normalised.
+    [Fact]
+    public async Task FR24_AFixThatMakesTheCodeTooLargeToCheck_IsRejected()
+    {
+        const int Hits = 600;
+        await ProposedClusterAsync(Silent(
+            S1, before: string.Join(' ', Enumerable.Repeat("x", Hits)), after: string.Join(' ', Enumerable.Repeat("y", Hits))));
+        llm.Reply(C3Answer()).Reply(C4Fix("x", "y" + new string(' ', 1_999)));
+
+        var generated = await Generator(maxAttempts: 1).GenerateAsync(cluster, Token);
+
+        Assert.Equal("The fix makes before_1 too large to check.", generated.Value.Rule!.Candidate.FixRejectedReason!.Value);
+        Assert.All(engine.Snippets, snippet => Assert.True(snippet.Length <= Tenet.Core.Checks.ICheckEngine.MaxSnippetBytes));
+        Assert.Equal(0, engine.ParseChecks);
     }
 
     // DECISIONS P3-5 (review): the engine's own message never goes back to the model; a fix it rejects is a fixed sentence.

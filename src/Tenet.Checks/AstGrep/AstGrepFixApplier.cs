@@ -10,8 +10,9 @@ namespace Tenet.Checks.AstGrep;
 /// input, with Tenet's own config and the rule plus its <c>fix</c> as one line of JSON (DECISIONS P3-2 d), so nothing is
 /// written to disk. Tenet computes the new text itself from each hit's <c>replacement</c> and byte range; ast-grep's own
 /// update mode is never used. A replacement that starts inside an earlier one (a match nested in another) is left out,
-/// as the earlier replacement already covers its code. The time limit comes from the <see cref="TimeoutProcessRunner"/>
-/// the caller wires in.
+/// as the earlier replacement already covers its code, and of several replacements of the same range only the first is
+/// made. A snippet with a lone surrogate (no UTF-8 form) is refused before ast-grep starts. The time limit comes from
+/// the <see cref="TimeoutProcessRunner"/> the caller wires in.
 /// </summary>
 public sealed class AstGrepFixApplier : IFixApplier
 {
@@ -39,6 +40,11 @@ public sealed class AstGrepFixApplier : IFixApplier
         ArgumentNullException.ThrowIfNull(rule);
         ArgumentNullException.ThrowIfNull(fix);
         ArgumentNullException.ThrowIfNull(snippet);
+        if (HasLoneSurrogate(snippet))
+        {
+            return Result<string>.Failure(new Error(ErrorCode.CheckEngineFailed, "The code to fix is not valid Unicode text: it cannot be written as UTF-8."));
+        }
+
         if (Utf8.GetByteCount(snippet) > ICheckEngine.MaxSnippetBytes)
         {
             return Result<string>.Failure(new Error(
@@ -67,7 +73,8 @@ public sealed class AstGrepFixApplier : IFixApplier
     {
         var result = new StringBuilder(input.Length);
         var copied = 0;
-        foreach (var replacement in replacements.OrderBy(item => item.Start).ThenByDescending(item => item.End))
+        var ranges = replacements.OrderBy(item => item.Start).ThenByDescending(item => item.End).DistinctBy(item => (item.Start, item.End));
+        foreach (var replacement in ranges)
         {
             if (replacement.Start < copied)
             {
@@ -79,5 +86,23 @@ public sealed class AstGrepFixApplier : IFixApplier
         }
 
         return result.Append(Utf8.GetString(input, copied, input.Length - copied)).ToString();
+    }
+
+    // A surrogate that is not half of a pair has no UTF-8 form, so the strict encoder would throw on it.
+    private static bool HasLoneSurrogate(string text)
+    {
+        for (var index = 0; index < text.Length; index++)
+        {
+            if (char.IsHighSurrogate(text[index]) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]))
+            {
+                index++;
+            }
+            else if (char.IsSurrogate(text[index]))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

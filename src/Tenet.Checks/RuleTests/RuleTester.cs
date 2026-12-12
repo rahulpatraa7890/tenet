@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using Tenet.Core.Checks;
 using Tenet.Core.Results;
 
@@ -9,7 +10,8 @@ namespace Tenet.Checks.RuleTests;
 /// validates the rule; then each case runs on its own as a snippet (standard input, no temporary file). The rule must hit
 /// every <c>invalid</c> case and no <c>valid</c> case; only hits of this rule count. When the rule has a fix, it is
 /// applied to every <c>invalid</c> case the rule hits, and the fixed code must no longer be hit (SPEC.md §7.19 step 3;
-/// FR-24). A case is named by its list and 1-based index, never shown (R-ERR-5).
+/// FR-24); fixed code over the 1 MiB snippet limit is a problem of the rule. A case is named by its list and 1-based
+/// index, never shown (R-ERR-5).
 /// </summary>
 public sealed class RuleTester : IRuleTester
 {
@@ -55,15 +57,15 @@ public sealed class RuleTester : IRuleTester
                 }
                 else if (mustHit && fix is not null)
                 {
-                    var fixedHit = await FixedCodeHitAsync(rule, fix, cases[index], cancellationToken).ConfigureAwait(false);
-                    if (!fixedHit.IsSuccess)
+                    var fixedProblem = await FixedCodeProblemAsync(rule, fix, cases[index], cancellationToken).ConfigureAwait(false);
+                    if (!fixedProblem.IsSuccess)
                     {
-                        return Stopped(rule, tests, problems, fixedHit.Error, "the check engine rejects the fix: " + fixedHit.Error.Message);
+                        return Stopped(rule, tests, problems, fixedProblem.Error, "the check engine rejects the fix: " + fixedProblem.Error.Message);
                     }
 
-                    if (fixedHit.Value)
+                    if (fixedProblem.Value is { } problem)
                     {
-                        problems.Add(string.Create(CultureInfo.InvariantCulture, $"invalid case {index + 1} is still hit after its fix"));
+                        problems.Add(string.Create(CultureInfo.InvariantCulture, $"invalid case {index + 1} {problem}"));
                     }
                 }
             }
@@ -81,13 +83,26 @@ public sealed class RuleTester : IRuleTester
             : Result<bool>.Failure(hits.Error);
     }
 
-    // SPEC.md §7.19 step 3: the case with the fix applied, checked again with the rule.
-    private async Task<Result<bool>> FixedCodeHitAsync(RuleCheck rule, string fix, string code, CancellationToken cancellationToken)
+    // SPEC.md §7.19 step 3: the case with the fix applied, checked again with the rule. Null when the fixed code is not
+    // hit; otherwise the end of the case's problem. Fixed code over the engine's snippet limit cannot be checked, which is
+    // a problem of this rule, as in the fix validation.
+    private async Task<Result<string?>> FixedCodeProblemAsync(RuleCheck rule, string fix, string code, CancellationToken cancellationToken)
     {
         var fixedCode = await fixes.ApplyToSnippetAsync(rule, fix, code, cancellationToken).ConfigureAwait(false);
-        return fixedCode.IsSuccess
-            ? await HitsAsync(rule, fixedCode.Value, cancellationToken).ConfigureAwait(false)
-            : Result<bool>.Failure(fixedCode.Error);
+        if (!fixedCode.IsSuccess)
+        {
+            return Result<string?>.Failure(fixedCode.Error);
+        }
+
+        if (Encoding.UTF8.GetByteCount(fixedCode.Value) > ICheckEngine.MaxSnippetBytes)
+        {
+            return Result<string?>.Success("is too large to check after its fix");
+        }
+
+        var hit = await HitsAsync(rule, fixedCode.Value, cancellationToken).ConfigureAwait(false);
+        return hit.IsSuccess
+            ? Result<string?>.Success(hit.Value ? "is still hit after its fix" : null)
+            : Result<string?>.Failure(hit.Error);
     }
 
     // A rule or fix the engine rejects ends the test with a problem; any other engine failure is the result's failure.

@@ -154,6 +154,21 @@ public sealed class RuleTesterTests
         Assert.Equal(ErrorCode.Timeout, failed.Error.Code);
     }
 
+    // A fix that makes a case larger than the engine's 1 MiB snippet limit is a problem of that rule, as in the fix
+    // validation ("too large to check"); it does not stop the run, and the oversized code never reaches the engine.
+    [Fact]
+    public async Task FR24_AFixThatMakesACaseTooLargeToCheck_IsAProblemOfTheRule()
+    {
+        var engine = new ScriptedEngine(snippet => snippet.StartsWith("db.", StringComparison.Ordinal) ? [new Hit("no-db", "", 1)] : []);
+        var fixes = new ScriptedFixes(snippet => snippet == "db.a();" ? new string('a', ICheckEngine.MaxSnippetBytes + 1) : "ok();");
+
+        var outcome = await new RuleTester(engine, fixes).TestAsync(Rule, "$$$", Tests([], ["db.a();", "db.b();"]), Token);
+
+        Assert.Equal(["invalid case 1 is too large to check after its fix"], outcome.Value.Problems);
+        Assert.All(engine.Snippets, snippet => Assert.True(snippet.Length <= ICheckEngine.MaxSnippetBytes));
+        Assert.Equal(["db.a();", "db.b();"], fixes.Snippets);
+    }
+
     // FR-24 with the real pinned ast-grep (R-TEST-6): a fix that turns the code into what the rule no longer matches
     // passes; one that keeps the matched call fails.
     [Fact]
