@@ -171,6 +171,23 @@ public sealed class SqliteCorrectionStoreTests : IAsyncLifetime
         Assert.Equal([first, third], unclustered.Select(correction => correction.Id));
     }
 
+    // SPEC.md §7.5, DECISIONS P3-5 (b): rule generation reads its cluster's corrections, oldest first.
+    [Fact]
+    public async Task FR07_ListByCluster_ReturnsTheClustersCorrectionsOldestFirst()
+    {
+        var first = await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0));
+        var other = await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 5));
+        var second = await fixture.StoreAsync(fixture.Silent(TestKeys.Session2, TestKeys.Sha, 0));
+        var cluster = (await fixture.Clusters.AddAsync(new NewCluster(Database.Redact("r"), CorrectionStoreFixture.At), first, Token)).Value!.Value;
+        Assert.NotNull((await fixture.Clusters.AddAsync(new NewCluster(Database.Redact("r"), CorrectionStoreFixture.At), other, Token)).Value);
+        Assert.Equal(ClusterJoin.Joined, (await fixture.Clusters.AddCorrectionAsync(cluster, second, Database.Redact("r"), 3, Token)).Value);
+
+        var listed = (await Store.ListByClusterAsync(cluster, Token)).Value;
+
+        Assert.Equal([first, second], listed.Select(correction => correction.Id));
+        Assert.Empty((await Store.ListByClusterAsync(cluster + 100, Token)).Value);
+    }
+
     [Fact]
     public async Task Timestamp_IsStoredAsUtcIsoText()
     {

@@ -125,6 +125,14 @@ public sealed class LlmCallRunner
             return Result<T>.Failure(failed.IsSuccess ? failure : failed.Error);
         }
 
+        if (call.EmptyReplyFails && string.IsNullOrWhiteSpace(sent.Response?.Text))
+        {
+            var empty = await RecordAsync(call, tier, tokens, latency, LlmCallOutcome.Failed, fromCache: false, cancellationToken).ConfigureAwait(false);
+            return Result<T>.Failure(empty.IsSuccess
+                ? new Error(ErrorCode.LlmRequestFailed, $"The model sent an empty reply to {call.CallId}; check llm.provider and the endpoint.")
+                : empty.Error);
+        }
+
         var json = sent.Response is null ? null : redactor.Redact(LlmOutputParser.JsonText(sent.Response.Text));
         var output = json is null ? null : LlmOutputParser.Parse(json.Value, call);
         var recorded = await RecordAsync(

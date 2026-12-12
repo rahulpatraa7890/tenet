@@ -24,7 +24,7 @@ public static partial class PromptRenderer
         {
             if (!Label().IsMatch(section.Label))
             {
-                throw new ArgumentException("A data section label must be a fixed identifier (^[a-z][a-z_]{0,31}$).", nameof(input));
+                throw new ArgumentException("A data section label must be a fixed identifier (^[a-z][a-z0-9_]{0,31}$).", nameof(input));
             }
 
             text.Append(text.Length == 0 ? string.Empty : Separator)
@@ -39,6 +39,6 @@ public static partial class PromptRenderer
     /// <summary><paramref name="data"/> with every delimiter-like <c>&lt;</c> written as <c>&amp;lt;</c>.</summary>
     public static string Escape(string data) => DelimiterEscaper.Escape(data);
 
-    [GeneratedRegex(@"\A[a-z][a-z_]{0,31}\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\A[a-z][a-z0-9_]{0,31}\z", RegexOptions.CultureInvariant)]
     private static partial Regex Label();
 }

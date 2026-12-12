@@ -4,34 +4,56 @@ using YamlDotNet.Core;
 namespace Tenet.Checks.RuleFiles;
 
 /// <summary>
-/// The errors of one rule file or rule test file. Each names the file and a position, never a value or a key from the
-/// file, which could be a secret or anything else (R-ERR-5). The id is safe to show: the store checked that it is a slug.
+/// The errors of one rule file, one rule test file or one generated candidate (DECISIONS P3-5 c). Each names the file
+/// (or the candidate) and a position, never a value or a key from the text, which could be a secret or anything else
+/// (R-ERR-5). The id is safe to show: the store checked that it is a slug.
 /// </summary>
 internal sealed class RuleFileLabel
 {
+    private const string RuleFileFormat = "A rule file holds only the fields of SPEC.md §5.3 (FR-19).";
+
+    private readonly ErrorCode code;
+
     /// <summary>The label of the rule file <c>.tenet/rules/&lt;<paramref name="id"/>&gt;.yml</c>.</summary>
     public RuleFileLabel(string id)
-        : this($".tenet/rules/{id}.yml", "A rule file holds only the fields of SPEC.md §5.3 (FR-19).")
+        : this($".tenet/rules/{id}.yml", ErrorCode.ConfigInvalid, RuleFileFormat, "the file", "a rule file")
     {
     }
 
-    private RuleFileLabel(string path, string format)
+    private RuleFileLabel(string path, ErrorCode code, string format, string subject, string document)
     {
         Path = path;
+        this.code = code;
         Format = format;
+        Subject = subject;
+        Document = document;
     }
 
-    /// <summary>The repo-relative path of the file, as shown in every error.</summary>
+    /// <summary>The repo-relative path of the file, or the name of the candidate, as shown in every error.</summary>
     public string Path { get; }
 
-    /// <summary>What the file may hold, said after an unknown key.</summary>
+    /// <summary>What the text may hold, said after an unknown key.</summary>
     public string Format { get; }
 
-    /// <summary>The label of the rule test file <c>.tenet/rules/tests/&lt;<paramref name="id"/>&gt;.test.yml</c> (SPEC.md §5.4).</summary>
-    public static RuleFileLabel ForTests(string id) =>
-        new($".tenet/rules/tests/{id}.test.yml", "A rule test file holds only id, valid and invalid (SPEC.md §5.4, FR-19).");
+    /// <summary>How an error names the text as the subject of a sentence: <c>the file</c> or <c>the generated rule</c>.</summary>
+    public string Subject { get; }
 
-    public Error Invalid(string problem) => new(ErrorCode.ConfigInvalid, $"{Path}: {problem}");
+    /// <summary>How an error names the kind of text after <c>in</c>: <c>a rule file</c> or <c>the generated rule</c>.</summary>
+    public string Document { get; }
+
+    /// <summary>The label of the rule test file <c>.tenet/rules/tests/&lt;<paramref name="id"/>&gt;.test.yml</c> (SPEC.md §5.4).</summary>
+    public static RuleFileLabel ForTests(string id) => new(
+        $".tenet/rules/tests/{id}.test.yml",
+        ErrorCode.ConfigInvalid,
+        "A rule test file holds only id, valid and invalid (SPEC.md §5.4, FR-19).",
+        "the file",
+        "a rule file");
+
+    /// <summary>The label of a generated candidate: its errors are RuleInvalid (SPEC.md §6, <c>ICandidateRuleParser</c>).</summary>
+    public static RuleFileLabel ForCandidate() =>
+        new("the generated rule", ErrorCode.RuleInvalid, RuleFileFormat, "the generated rule", "the generated rule");
+
+    public Error Invalid(string problem) => new(code, $"{Path}: {problem}");
 
     public Error InvalidAt(Mark mark, string problem) =>
         Invalid(FormattableString.Invariant($"line {mark.Line}, column {mark.Column}: {problem}"));

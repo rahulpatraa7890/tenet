@@ -13,9 +13,18 @@ namespace Tenet.Checks.RuleFiles;
 /// </summary>
 internal static class RuleYamlDocument
 {
-    public static Result<YamlMappingNode> Load(string text, RuleFileLabel label)
+    private const string NotOneMapping = "the file must hold exactly one YAML document, a mapping that starts with 'id:'.";
+
+    public static Result<YamlMappingNode> Load(string text, RuleFileLabel label) =>
+        Load(text, label, RuleFileLimits.MaxNestingDepth, NotOneMapping);
+
+    /// <summary>
+    /// The YAML tree of <paramref name="text"/>, nested at most <paramref name="maxDepth"/> levels;
+    /// <paramref name="notOneMapping"/> is the problem when it is not exactly one document whose root is a mapping.
+    /// </summary>
+    public static Result<YamlMappingNode> Load(string text, RuleFileLabel label, int maxDepth, string notOneMapping)
     {
-        if (CheckEvents(text, label) is { } refused)
+        if (CheckEvents(text, label, maxDepth) is { } refused)
         {
             return Result<YamlMappingNode>.Failure(refused);
         }
@@ -27,7 +36,7 @@ internal static class RuleYamlDocument
         }
         catch (YamlException exception)
         {
-            return Result<YamlMappingNode>.Failure(label.InvalidAt(exception.Start, "the file is not valid YAML, or a key appears twice."));
+            return Result<YamlMappingNode>.Failure(label.InvalidAt(exception.Start, $"{label.Subject} is not valid YAML, or a key appears twice."));
         }
         catch (ArgumentException)
         {
@@ -36,10 +45,10 @@ internal static class RuleYamlDocument
 
         return stream.Documents.Count == 1 && stream.Documents[0].RootNode is YamlMappingNode root
             ? Result<YamlMappingNode>.Success(root)
-            : Result<YamlMappingNode>.Failure(label.Invalid("the file must hold exactly one YAML document, a mapping that starts with 'id:'."));
+            : Result<YamlMappingNode>.Failure(label.Invalid(notOneMapping));
     }
 
-    private static Error? CheckEvents(string text, RuleFileLabel label)
+    private static Error? CheckEvents(string text, RuleFileLabel label, int maxDepth)
     {
         var parser = new Parser(new StringReader(text));
         var depth = 0;
@@ -50,17 +59,17 @@ internal static class RuleYamlDocument
                 var current = parser.Current!;
                 if (current is AnchorAlias)
                 {
-                    return label.InvalidAt(current.Start, "an alias is not allowed in a rule file.");
+                    return label.InvalidAt(current.Start, $"an alias is not allowed in {label.Document}.");
                 }
 
                 if (current is NodeEvent node && (!node.Anchor.IsEmpty || !node.Tag.IsEmpty))
                 {
-                    return label.InvalidAt(current.Start, "an anchor or an explicit tag is not allowed in a rule file.");
+                    return label.InvalidAt(current.Start, $"an anchor or an explicit tag is not allowed in {label.Document}.");
                 }
 
-                if (current is MappingStart or SequenceStart && ++depth > RuleFileLimits.MaxNestingDepth)
+                if (current is MappingStart or SequenceStart && ++depth > maxDepth)
                 {
-                    return label.InvalidAt(current.Start, $"the file is nested more than {RuleFileLimits.MaxNestingDepth} levels deep.");
+                    return label.InvalidAt(current.Start, $"{label.Subject} is nested more than {maxDepth} levels deep.");
                 }
 
                 if (current is MappingEnd or SequenceEnd)
@@ -71,7 +80,7 @@ internal static class RuleYamlDocument
         }
         catch (YamlException exception)
         {
-            return label.InvalidAt(exception.Start, "the file is not valid YAML.");
+            return label.InvalidAt(exception.Start, $"{label.Subject} is not valid YAML.");
         }
 
         return null;

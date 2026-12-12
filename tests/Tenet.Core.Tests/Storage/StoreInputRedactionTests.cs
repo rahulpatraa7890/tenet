@@ -83,7 +83,8 @@ public sealed class StoreInputRedactionTests
                 && !method.Name.StartsWith("List", StringComparison.Ordinal))
             .ToList();
 
-        Assert.Equal(10, writes.Count);
+        // T3.5 added IClusterStore.CloseNotExpressibleAsync(clusterId), which takes no text.
+        Assert.Equal(11, writes.Count);
         Assert.All(
             writes.SelectMany(method => method.GetParameters()),
             parameter => Assert.True(

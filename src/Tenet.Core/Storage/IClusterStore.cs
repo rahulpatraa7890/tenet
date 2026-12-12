@@ -37,6 +37,18 @@ public interface IClusterStore
     Task<Result<IReadOnlyList<Cluster>>> ListForClusteringAsync(
         Redacted<string> language, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Closes cluster <paramref name="clusterId"/> with the close reason <c>not_expressible</c> (SPEC.md §7.5 step 4;
+    /// DECISIONS P3-5 b), in one transaction, through <see cref="ClusterLifecycle"/> (R-PAT-8). False, changing nothing,
+    /// when the cluster is not stored or has a rule candidate (such a cluster closes only through
+    /// <c>IRuleCandidateStore.TransitionAsync</c>, DECISIONS P3-4). Fails with TransitionNotAllowed when the cluster is not
+    /// proposed (nothing changes), and with DatabaseBusy.
+    /// </summary>
+    Task<Result<bool>> CloseNotExpressibleAsync(long clusterId, CancellationToken cancellationToken);
+
+    /// <summary>The close reason of a cluster for which no rule could be written (SPEC.md §7.5 step 4).</summary>
+    const string NotExpressible = "not_expressible";
+
     /// <summary>The most clusters C2 is shown (SPEC.md §7.4).</summary>
     const int ClusteringLimit = 50;
 }

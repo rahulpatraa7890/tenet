@@ -220,6 +220,24 @@ public sealed class LlmCallRunnerTests : IAsyncLifetime
         Assert.Equal(ErrorCode.LlmRefused, result.Error.Code);
     }
 
+    // DECISIONS P3-5 (g): for a call that opts in (C3, C4), an empty reply is a failed request, not retried; other calls
+    // keep treating it as invalid output.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnEmptyReply_IsAFailedRequest_OnlyForACallThatSaysSo(bool emptyReplyFails)
+    {
+        llm.Reply("").Reply(" \n").Reply("");
+
+        var result = await Runner().RunAsync(Call with { EmptyReplyFails = emptyReplyFails }, Input(), Token);
+
+        Assert.Equal(emptyReplyFails ? ErrorCode.LlmRequestFailed : ErrorCode.LlmRefused, result.Error.Code);
+        Assert.Equal(emptyReplyFails ? 1 : 3, llm.Requests.Count);
+        Assert.Equal(
+            emptyReplyFails ? ["failed"] : ["invalid", "invalid", "invalid"],
+            await database.RowsAsync("SELECT outcome FROM llm_usage ORDER BY id;"));
+    }
+
     // SPEC.md §9.1 item 5 (DECISIONS P2-18): effort is sent only for providers that support it.
     [Theory]
     [InlineData(true)]

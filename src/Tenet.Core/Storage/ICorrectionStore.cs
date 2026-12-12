@@ -18,4 +18,10 @@ public interface ICorrectionStore
 
     /// <summary>The corrections that are in no cluster yet, oldest first (SPEC.md §7.4); fails with DatabaseBusy.</summary>
     Task<Result<IReadOnlyList<Correction>>> ListUnclusteredAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The corrections in cluster <paramref name="clusterId"/>, oldest first (rule generation, SPEC.md §7.5; DECISIONS
+    /// P3-5 b); none for an unknown cluster. Fails with DatabaseBusy.
+    /// </summary>
+    Task<Result<IReadOnlyList<Correction>>> ListByClusterAsync(long clusterId, CancellationToken cancellationToken);
 }
