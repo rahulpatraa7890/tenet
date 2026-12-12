@@ -34,5 +34,5 @@ public static class C4Call
     }
 
     private static LlmCall<C4Output> Call(ReasoningEffort effort) =>
-        new(CallId, LlmTier.Strong, MaxOutputTokens, effort, C4OutputJsonContext.Default.C4Output, IsValid);
+        new(CallId, LlmTier.Strong, MaxOutputTokens, effort, C4OutputJsonContext.Default.C4Output, IsValid, EmptyReplyFails: true);
 }

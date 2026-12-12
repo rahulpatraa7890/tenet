@@ -32,7 +32,8 @@ public static class C3Call
             MaxOutputTokens,
             ReasoningEffort.Medium,
             C3OutputJsonContext.Default.C3Output,
-            output => IsValid(output, clusterLanguage, parser, redactor));
+            output => IsValid(output, clusterLanguage, parser, redactor),
+            EmptyReplyFails: true);
     }
 
     /// <summary>

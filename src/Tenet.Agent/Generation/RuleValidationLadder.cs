@@ -6,11 +6,15 @@ namespace Tenet.Agent.Generation;
 /// <summary>
 /// The validation of SPEC.md §7.5 step 2, in order (R-LLM-5; DECISIONS P3-5 h): the rule loads against §5.3
 /// (<see cref="ICandidateRuleParser"/>); the check engine accepts it; it hits every invalid example; it hits no valid
-/// example. Each example runs on its own, with only the candidate's rule. A refusal by a step is a failed attempt with a
-/// reason that names the example, never its text; any other engine failure (RuleInvalid aside) stops generation.
+/// example. Each example runs on its own, with only the candidate's rule; within each kind the examples the model saw
+/// run first. A refusal by a step is a failed attempt with a reason of Tenet's own that names a shown example by its
+/// label, never its text, and an example the model did not see by no name; any other engine failure (RuleInvalid
+/// aside) stops generation.
 /// </summary>
 public sealed class RuleValidationLadder
 {
+    private const string EngineRefused = "ast-grep did not accept the rule object.";
+
     private readonly ICandidateRuleParser parser;
     private readonly ICheckEngine engine;
 
@@ -39,7 +43,7 @@ public sealed class RuleValidationLadder
             return Rejected(accepted.Error);
         }
 
-        foreach (var example in examples.Where(example => example.MustHit).Concat(examples.Where(example => !example.MustHit)))
+        foreach (var example in examples.OrderByDescending(example => example.MustHit).ThenByDescending(example => example.Shown))
         {
             var run = await engine.RunOnSnippetAsync([check], example.Code, cancellationToken).ConfigureAwait(false);
             if (!run.IsSuccess)
@@ -50,16 +54,17 @@ public sealed class RuleValidationLadder
             if (run.Value.Count > 0 != example.MustHit)
             {
                 return Result<LadderOutcome>.Success(LadderOutcome.Failed(example.MustHit
-                    ? $"The rule does not match {example.Label}, code it must match."
-                    : $"The rule matches {example.Label}, code it must not match."));
+                    ? $"The rule does not match {example.Name}, code it must match."
+                    : $"The rule matches {example.Name}, code it must not match."));
             }
         }
 
         return Result<LadderOutcome>.Success(LadderOutcome.Passed(check));
     }
 
-    // RuleInvalid is the rule's fault, so a failed attempt; any other engine failure stops generation (DECISIONS P3-5 g).
-    private Result<LadderOutcome> Rejected(Error error) => error.Code == ErrorCode.RuleInvalid
-        ? Result<LadderOutcome>.Success(LadderOutcome.Failed($"{engine.Name} rejected the rule: {error.Message}"))
+    // RuleInvalid is the rule's fault, so a failed attempt with one fixed sentence: the engine's own message never reaches
+    // the model (DECISIONS P3-5 d). Any other engine failure stops generation (DECISIONS P3-5 g).
+    private static Result<LadderOutcome> Rejected(Error error) => error.Code == ErrorCode.RuleInvalid
+        ? Result<LadderOutcome>.Success(LadderOutcome.Failed(EngineRefused))
         : Result<LadderOutcome>.Failure(error);
 }

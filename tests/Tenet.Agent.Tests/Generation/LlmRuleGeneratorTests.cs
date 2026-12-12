@@ -209,7 +209,7 @@ public sealed class LlmRuleGeneratorTests : IAsyncLifetime
     // SPEC.md §7.5 step 2: each step of the ladder that fails makes the attempt fail, with its own reason.
     [Theory]
     [InlineData("not yaml", "the rule object")]
-    [InlineData("pattern: rejected", "ast-grep rejected the rule")]
+    [InlineData("pattern: rejected", "ast-grep did not accept the rule object.")]
     [InlineData("pattern: orders", "after_1")]
     [InlineData("pattern: absent", "before_1")]
     public async Task FR07_EachFailingStep_FailsTheAttempt_WithItsReason(string ruleObject, string reason)
@@ -221,6 +221,20 @@ public sealed class LlmRuleGeneratorTests : IAsyncLifetime
 
         Assert.NotNull(generated.Value.Rule);
         Assert.Contains(reason, Section(llm.Requests[2].Messages[1].Text!, "failure"), StringComparison.Ordinal);
+    }
+
+    // Review of T3.5 (DECISIONS P3-5 d): the failure section holds only Tenet's own reason, never the engine's message.
+    [Fact]
+    public async Task FR07_AnEngineRejection_SendsOnlyTenetsOwnSentence()
+    {
+        await ProposedClusterAsync(Silent(S1));
+        llm.Reply(C3Answer()).Reply(C4Answer("rejected")).Reply(C4Answer("db.query"));
+
+        await Generator().GenerateAsync(cluster, Token);
+
+        var failure = Section(llm.Requests[2].Messages[1].Text!, "failure");
+        Assert.Equal("Attempt 1 failed: ast-grep did not accept the rule object.", failure);
+        Assert.DoesNotContain(FakeCheckEngine.Message, string.Concat(llm.Requests.Select(request => request.Messages[1].Text)), StringComparison.Ordinal);
     }
 
     // DECISIONS P3-5 (g): a C4 output refused three times is one failed attempt with the reason "invalid output".
@@ -368,8 +382,109 @@ public sealed class LlmRuleGeneratorTests : IAsyncLifetime
         var sent = llm.Requests[0].Messages[1].Text!;
         Assert.Contains("before_10", sent, StringComparison.Ordinal);
         Assert.DoesNotContain("before_11", sent, StringComparison.Ordinal);
-        Assert.Contains("before_12", Section(llm.Requests[2].Messages[1].Text!, "failure"), StringComparison.Ordinal);
+        var failure = Section(llm.Requests[2].Messages[1].Text!, "failure");
+        Assert.Equal("Attempt 1 failed: The rule does not match an example not shown to you, code it must match.", failure);
+        Assert.DoesNotContain("12", failure, StringComparison.Ordinal);
         Assert.Equal("""{"pattern":"db."}""", generated.Value.Rule!.Candidate.CheckBody.Value);
+    }
+
+    // Review of T3.5: the examples the model saw are checked first, so a failure names one of them when it can.
+    [Fact]
+    public async Task FR07_TheShownExamplesAreCheckedFirst()
+    {
+        var many = Enumerable.Range(1, 11).Select(i => Silent(S1, before: "db.query(" + i + ");")).ToList();
+        many[2] = Silent(S1, before: "db.exec(3);");
+        many.Add(Silent(S2, before: "db.exec(12);"));
+        await ProposedClusterAsync([.. many]);
+        llm.Reply(C3Answer()).Reply(C4Answer("db.query")).Reply(C4Answer("db."));
+
+        await Generator().GenerateAsync(cluster, Token);
+
+        Assert.Equal(
+            "Attempt 1 failed: The rule does not match before_3, code it must match.",
+            Section(llm.Requests[2].Messages[1].Text!, "failure"));
+    }
+
+    // Review of T3.5: a hidden valid example that is hit is not named either.
+    [Fact]
+    public async Task FR07_AHiddenValidExampleThatIsHit_IsNotNamed()
+    {
+        var many = Enumerable.Range(1, 10).Select(i => Silent(S1)).ToList();
+        many.Add(Silent(S2, after: "db.query(after);"));
+        await ProposedClusterAsync([.. many]);
+        llm.Reply(C3Answer()).Reply(C4Answer("db.query")).Reply(C4Answer("db.query(1"));
+
+        await Generator().GenerateAsync(cluster, Token);
+
+        Assert.Equal(
+            "Attempt 1 failed: The rule matches an example not shown to you, code it must not match.",
+            Section(llm.Requests[2].Messages[1].Text!, "failure"));
+    }
+
+    // Review of T3.5 (as the T2 redaction fix): the whole text is redacted before it is cut, so a secret that straddles
+    // the cut is never sent in part.
+    [Fact]
+    public async Task FR15_ASecretStraddlingTheCut_IsRedactedBeforeItIsCut()
+    {
+        await ProposedClusterAsync(Silent(S1));
+        var before = new string('x', SnippetCut.MaxCharacters - 11) + " " + Key + " db.query(1);";
+        await database.ExecuteAsync($"UPDATE corrections SET \"before\" = '{before}';");
+        llm.Reply(C3Answer()).Reply(C4Answer("db.query"));
+
+        await Generator().GenerateAsync(cluster, Token);
+
+        var sent = Section(llm.Requests[0].Messages[1].Text!, "before_1");
+        Assert.DoesNotContain(Key[..10], sent, StringComparison.Ordinal);
+        Assert.StartsWith(new string('x', SnippetCut.MaxCharacters - 11) + " [REDACT", sent, StringComparison.Ordinal);
+    }
+
+    // Owner, finding 3 (DECISIONS P3-5 h): with no invalid example left, no model is asked, nothing is closed, and the
+    // cluster stays proposed.
+    [Fact]
+    public async Task FR07_WhenEveryInvalidExampleIsTooLarge_NothingIsSent_AndTheClusterStaysProposed()
+    {
+        await ProposedClusterAsync(Silent(S1, before: "db.query(1);" + new string('x', ICheckEngine.MaxSnippetBytes)));
+
+        var generated = await Generator().GenerateAsync(cluster, Token);
+
+        Assert.Equal(ErrorCode.NoInvalidExample, generated.Error.Code);
+        Assert.Empty(llm.Requests);
+        Assert.Equal(ClusterStatus.Proposed, (await ClusterAsync()).Status);
+    }
+
+    [Fact]
+    public async Task FR07_WhenTheClusterHasNoCorrection_NothingIsSent_AndTheClusterStaysProposed()
+    {
+        await ProposedClusterAsync(Silent(S1));
+        await database.ExecuteAsync("UPDATE corrections SET cluster_id = NULL;");
+
+        var generated = await Generator().GenerateAsync(cluster, Token);
+
+        Assert.Equal(ErrorCode.NoInvalidExample, generated.Error.Code);
+        Assert.Empty(llm.Requests);
+        Assert.Equal(ClusterStatus.Proposed, (await ClusterAsync()).Status);
+    }
+
+    // Owner, finding 4 (DECISIONS P3-5 g): an empty reply to C3 or C4 is a failed request, not invalid output: it is not
+    // retried, nothing is closed and the cluster stays proposed.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task FR07_AnEmptyReply_IsAFailedRequest_AndTheClusterStaysProposed(int emptyAt)
+    {
+        await ProposedClusterAsync(Silent(S1));
+        if (emptyAt == 1)
+        {
+            llm.Reply(C3Answer());
+        }
+
+        llm.Reply("  \n ");
+
+        var generated = await Generator().GenerateAsync(cluster, Token);
+
+        Assert.Equal(ErrorCode.LlmRequestFailed, generated.Error.Code);
+        Assert.Equal(emptyAt + 1, llm.Requests.Count);
+        Assert.Equal(ClusterStatus.Proposed, (await ClusterAsync()).Status);
     }
 
     // DECISIONS P2-14, P3-5 (d): before and after are cut to the line and character limits when sent; validation
@@ -446,17 +561,20 @@ public sealed class LlmRuleGeneratorTests : IAsyncLifetime
         Assert.Contains("redaction", Section(llm.Requests[2].Messages[1].Text!, "failure"), StringComparison.Ordinal);
     }
 
-    // R-PAT-10: the null-object client sends nothing, so no rule is generated. `tenet learn` never reaches the
-    // generator with provider none: it reports that learning is off first (SPEC.md §9; DECISIONS P2-32 (c)).
+    // R-PAT-10, owner finding 4: the null-object client's empty reply is a failed request, so nothing is closed and the
+    // cluster stays proposed. `tenet learn` must still not reach the generator with provider none (T3.7 keeps the
+    // learning-off check first; SPEC.md §9; DECISIONS P2-32 (c), P3-5).
     [Fact]
-    public async Task WithTheNullObjectClient_NothingIsSent_AndNoRuleIsGenerated()
+    public async Task WithTheNullObjectClient_NothingIsSent_AndTheClusterStaysProposed()
     {
         await ProposedClusterAsync(Silent(S1));
 
         var generated = await Generator(client: new NoLlmChatClient()).GenerateAsync(cluster, Token);
 
-        Assert.Null(generated.Value.Rule);
+        Assert.Equal(ErrorCode.LlmRequestFailed, generated.Error.Code);
         Assert.Empty(llm.Requests);
+        var stored = await ClusterAsync();
+        Assert.Equal((ClusterStatus.Proposed, (string?)null), (stored.Status, stored.CloseReason));
     }
 
     // SPEC.md §9.1 item 2: a repeated C3 input is answered from the cache.
@@ -597,6 +715,8 @@ public sealed class LlmRuleGeneratorTests : IAsyncLifetime
     // Hits a snippet when it contains the rule's pattern text; refuses the pattern "rejected" as ast-grep would.
     private sealed class FakeCheckEngine : ICheckEngine
     {
+        public const string Message = "ENGINE-OWN-TEXT: Cannot parse rule.";
+
         public string Name => "ast-grep";
 
         public Error? RunFailure { get; set; }
@@ -611,7 +731,7 @@ public sealed class LlmRuleGeneratorTests : IAsyncLifetime
         {
             Validated++;
             return Task.FromResult(Pattern(rule) == "rejected"
-                ? Result.Failure(new Error(ErrorCode.RuleInvalid, "Cannot parse rule."))
+                ? Result.Failure(new Error(ErrorCode.RuleInvalid, Message))
                 : Result.Success());
         }
 

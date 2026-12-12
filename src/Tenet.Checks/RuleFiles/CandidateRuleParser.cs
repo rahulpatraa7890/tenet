@@ -40,6 +40,12 @@ public sealed class CandidateRuleParser : ICandidateRuleParser
             return Result<RuleCheck>.Failure(label.Invalid(problem));
         }
 
+        if (candidate.RuleYaml.Length > RuleFileLimits.MaxRuleObjectLength)
+        {
+            return Result<RuleCheck>.Failure(label.Invalid(FormattableString.Invariant(
+                $"the rule object must be at most {RuleFileLimits.MaxRuleObjectLength} characters.")));
+        }
+
         var document = RuleYamlDocument.Load(candidate.RuleYaml, label, MaxRuleDepth, NotOneMapping);
         if (!document.IsSuccess)
         {

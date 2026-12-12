@@ -102,6 +102,43 @@ public sealed class CandidateRuleParserTests
         Assert.True(parser.Parse(Valid with { RuleYaml = Nested(30) }).IsSuccess);
     }
 
+    // Review of T3.5 (DECISIONS P3-2 h, P3-5 c): the parser itself refuses a rule object over 12,000 characters, without
+    // echoing it.
+    [Fact]
+    public void FR07_ARuleObjectOver12000Characters_IsRefused_WithoutEchoingIt()
+    {
+        var atLimit = "pattern: " + new string('x', 12_000 - "pattern: ".Length);
+        var over = "pattern: " + Secret + new string('x', 12_001 - "pattern: ".Length - Secret.Length);
+
+        Assert.True(parser.Parse(Valid with { RuleYaml = atLimit }).IsSuccess);
+        var refused = parser.Parse(Valid with { RuleYaml = over });
+        Assert.Equal(ErrorCode.RuleInvalid, refused.Error.Code);
+        Assert.Contains("12000", refused.Error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(Secret, refused.Error.Message, StringComparison.Ordinal);
+    }
+
+    // Review of T3.5: a candidate's errors name the generated rule, not a rule file.
+    [Theory]
+    [InlineData("pattern: &a x\nnot:\n  pattern: *a\n")]
+    [InlineData("pattern: !!str x\n")]
+    [InlineData("pattern: [x\n")]
+    public void FR07_ACandidatesYamlErrors_NameTheGeneratedRule(string ruleYaml)
+    {
+        var message = parser.Parse(Valid with { RuleYaml = ruleYaml }).Error.Message;
+
+        Assert.StartsWith("the generated rule:", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("rule file", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("the file", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FR07_ACandidateNestedTooDeep_NamesTheGeneratedRule()
+    {
+        var message = parser.Parse(Valid with { RuleYaml = Nested(31) }).Error.Message;
+
+        Assert.Contains("the generated rule is nested more than 30 levels deep", message, StringComparison.Ordinal);
+    }
+
     // A rule that nests `not` n levels deep: n mappings.
     private static string Nested(int depth)
     {

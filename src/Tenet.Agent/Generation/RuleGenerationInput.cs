@@ -36,10 +36,10 @@ internal static class RuleGenerationInput
                 sections.Add(new(Label("statement", index), redactor.Redact(statement)));
             }
 
-            sections.Add(new(Label("before", index), redactor.Redact(SnippetCut.Cut(correction.Before, maxLines))));
+            sections.Add(new(Label("before", index), Cut(correction.Before, maxLines, redactor)));
             if (correction.After is { } after)
             {
-                sections.Add(new(Label("after", index), redactor.Redact(SnippetCut.Cut(after, maxLines))));
+                sections.Add(new(Label("after", index), Cut(after, maxLines, redactor)));
             }
         }
 
@@ -62,6 +62,11 @@ internal static class RuleGenerationInput
     /// </summary>
     public static PromptSection Failure(int attempt, string reason, IRedactor redactor) =>
         new("failure", redactor.Redact("Attempt " + attempt.ToString(CultureInfo.InvariantCulture) + " failed: " + reason));
+
+    // The whole text is redacted before it is cut, so a secret that straddles the cut is never sent in part; the cut text
+    // is redacted again to get a Redacted value (R-SEC-1).
+    private static Redacted<string> Cut(string text, int maxLines, IRedactor redactor) =>
+        redactor.Redact(SnippetCut.Cut(redactor.Redact(text).Value, maxLines));
 
     /// <summary>The label of correction <paramref name="index"/> (0-based): <c>before_1</c> for the first.</summary>
     public static string Label(string kind, int index) => kind + "_" + (index + 1).ToString(CultureInfo.InvariantCulture);

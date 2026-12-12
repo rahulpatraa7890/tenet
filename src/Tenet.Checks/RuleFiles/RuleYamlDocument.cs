@@ -36,7 +36,7 @@ internal static class RuleYamlDocument
         }
         catch (YamlException exception)
         {
-            return Result<YamlMappingNode>.Failure(label.InvalidAt(exception.Start, "the file is not valid YAML, or a key appears twice."));
+            return Result<YamlMappingNode>.Failure(label.InvalidAt(exception.Start, $"{label.Subject} is not valid YAML, or a key appears twice."));
         }
         catch (ArgumentException)
         {
@@ -59,17 +59,17 @@ internal static class RuleYamlDocument
                 var current = parser.Current!;
                 if (current is AnchorAlias)
                 {
-                    return label.InvalidAt(current.Start, "an alias is not allowed in a rule file.");
+                    return label.InvalidAt(current.Start, $"an alias is not allowed in {label.Document}.");
                 }
 
                 if (current is NodeEvent node && (!node.Anchor.IsEmpty || !node.Tag.IsEmpty))
                 {
-                    return label.InvalidAt(current.Start, "an anchor or an explicit tag is not allowed in a rule file.");
+                    return label.InvalidAt(current.Start, $"an anchor or an explicit tag is not allowed in {label.Document}.");
                 }
 
                 if (current is MappingStart or SequenceStart && ++depth > maxDepth)
                 {
-                    return label.InvalidAt(current.Start, $"the file is nested more than {maxDepth} levels deep.");
+                    return label.InvalidAt(current.Start, $"{label.Subject} is nested more than {maxDepth} levels deep.");
                 }
 
                 if (current is MappingEnd or SequenceEnd)
@@ -80,7 +80,7 @@ internal static class RuleYamlDocument
         }
         catch (YamlException exception)
         {
-            return label.InvalidAt(exception.Start, "the file is not valid YAML.");
+            return label.InvalidAt(exception.Start, $"{label.Subject} is not valid YAML.");
         }
 
         return null;

@@ -15,8 +15,9 @@ namespace Tenet.Agent.Generation;
 /// Generates the rule of one proposed cluster (SPEC.md §7.5, §9; FR-7; DECISIONS P3-5): C3 infers the rule once, then
 /// each attempt asks C4 for the check and runs the validation ladder, sending the last failure back, at most
 /// <c>learning.max_generation_attempts</c> times. After the last failed attempt, or when C3's output is refused, the
-/// cluster closes as <c>not_expressible</c>. A failure that is not the rule's (budget, LLM, database, check engine) stops
-/// generation and leaves the cluster proposed. It stores no candidate and never approves a rule (AGENTS.md rule 12).
+/// cluster closes as <c>not_expressible</c>. A failure that is not the rule's (budget, an LLM request that fails or gets
+/// an empty reply, database, check engine) stops generation and leaves the cluster proposed, as does a cluster with no
+/// invalid example to check a rule against, which sends nothing (DECISIONS P3-5 g, h). It stores no candidate and never approves a rule (AGENTS.md rule 12).
 /// </summary>
 public sealed partial class LlmRuleGenerator : IRuleGenerator
 {
@@ -95,6 +96,14 @@ public sealed partial class LlmRuleGenerator : IRuleGenerator
             return Result<RuleGeneration>.Failure(listed.Error);
         }
 
+        var examples = Examples(clusterId, listed.Value);
+        if (!examples.Any(example => example.MustHit))
+        {
+            return Result<RuleGeneration>.Failure(new Error(
+                ErrorCode.NoInvalidExample,
+                FormattableString.Invariant($"Cluster {clusterId} has no invalid example a rule can be checked against; no rule is generated for it and it stays proposed (DECISIONS P3-5 h).")));
+        }
+
         var clusterSections = RuleGenerationInput.Cluster(cluster, redactor);
         var correctionSections = RuleGenerationInput.Corrections(listed.Value, maxCorrectionLines, redactor);
         var inferred = await runner.RunAsync(
@@ -109,7 +118,6 @@ public sealed partial class LlmRuleGenerator : IRuleGenerator
 
         var fields = StoredFields.Of(inferred.Value, redactor);
         IReadOnlyList<PromptSection> stable = [.. clusterSections, .. correctionSections, .. RuleGenerationInput.Inferred(fields, redactor)];
-        var examples = Examples(clusterId, listed.Value);
         var reason = string.Empty;
         for (var attempt = 1; attempt <= maxGenerationAttempts; attempt++)
         {
@@ -163,16 +171,18 @@ public sealed partial class LlmRuleGenerator : IRuleGenerator
     }
 
     // SPEC.md §7.5: the invalid examples are every correction's before, the valid ones every after; an example over the
-    // engine's snippet limit is left out, with a log line (DECISIONS P3-5 h).
+    // engine's snippet limit is left out, with a log line (DECISIONS P3-5 h). Only the first corrections are shown to the
+    // model, so only their examples are named in a failure reason.
     private List<RuleExample> Examples(long clusterId, IReadOnlyList<Correction> listed)
     {
         var examples = new List<RuleExample>();
         foreach (var (correction, index) in listed.Select((correction, index) => (correction, index)))
         {
-            Add(new RuleExample(RuleGenerationInput.Label("before", index), correction.Before, MustHit: true));
+            var shown = index < RuleGenerationInput.MaxCorrectionsSent;
+            Add(new RuleExample(RuleGenerationInput.Label("before", index), correction.Before, MustHit: true, shown));
             if (correction.After is { } after)
             {
-                Add(new RuleExample(RuleGenerationInput.Label("after", index), after, MustHit: false));
+                Add(new RuleExample(RuleGenerationInput.Label("after", index), after, MustHit: false, shown));
             }
         }
 
