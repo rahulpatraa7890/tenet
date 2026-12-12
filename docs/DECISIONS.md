@@ -6,6 +6,12 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-12 (a linked database in `tenet learn`, branch `fix/linked-db-learn-spec`): G3-a
+
+| # | Decision | Recorded in |
+|---|---|---|
+| G3-a | (owner, 2026-12-12) A database refused as tracked, linked or inside a submodule or nested repository (§5.7) is a config error, so `tenet learn` exits 2, as `tenet sync` already does (SPEC §7.1). No behaviour changes: `TenetFolder.DatabasePath` and `CommittedFileGuard` already report these as `ConfigInvalid`, which both handlers map to exit 2 (the brief that said a linked database gave `PathIsLink` and exit 1 was wrong). SPEC's `tenet learn` exit codes now say so, and regression tests `RSec9_Sync_WithALinkedDatabase_ExitsTwo` and `Learn_WithALinkedDatabase_IsExitTwo` pin it. `tenet backtest` opens no database | SPEC §9 (`tenet learn` exit codes) |
+
 ## Decided by the owner on 2026-12-12 (continuous independent waves): W-b
 
 | # | Decision | Recorded in |
