@@ -48,7 +48,7 @@ before C1 and are never sent.
 your own machine and nothing leaves it. With any other endpoint, including an Ollama host on another machine, the
 inputs go to that host. How a cloud provider keeps or logs the requests it receives is up to that provider, not
 Tenet; check its terms.
-<!-- REQUIREMENTS §5 Privacy ("With Ollama nothing leaves the machine"); SPEC §5.1 default endpoints and base_url (optional for ollama); the provider sentence was added at review (coordinator, T6.6 review) and states only that Tenet does not control it -->
+<!-- REQUIREMENTS §5 Privacy ("With Ollama on its default local endpoint ... nothing leaves the machine; a custom base_url sends the inputs to that host"); ARCHITECTURE §9; DECISIONS P6-6 (2); SPEC §5.1 default endpoints and base_url (optional for ollama); the provider sentence was added at review (coordinator, T6.6 review) and states only that Tenet does not control it -->
 
 
 **Where the requests go is set only by you.** The provider, endpoint, models and API key come only from your user

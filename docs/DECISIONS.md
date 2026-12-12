@@ -6,6 +6,15 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-12 (privacy wording, task T6.6): P6-6
+
+While writing `docs/PRIVACY.md` (T6.6), four questions came up where REQUIREMENTS and ARCHITECTURE said less than
+SPEC §9 and §5.1.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| P6-6 | (owner, 2026-12-12) (1) The REQUIREMENTS §5 Privacy row now lists what SPEC §9 sends, and still means "nothing else". It adds: C2's statements of the open and proposed clusters and a chat correction's C1 statement; C3's and C4's cluster language, cluster statement and chat correction statements; C4's input of C3's output and, on a retry, Tenet's own failure reason; the rule summary (not the whole rule) for C5; and Tenet's fixed instructions for each call. (2) "With Ollama nothing leaves the machine" holds only for Ollama's default local endpoint `http://localhost:11434/v1`; a custom `base_url` sends the inputs to that host. REQUIREMENTS §5 and ARCHITECTURE §9 now say so. (3) No retention limit is intended for `.tenet/tenet.db`; PRIVACY.md makes no retention claim and points to `tenet uninstall --purge`. (4) PRIVACY.md's statement that `learning.auto` is on by default, so `tenet learn` can start from the Stop and post-commit hooks, is approved as written | REQUIREMENTS.md §5 (Privacy), ARCHITECTURE.md §9, `docs/PRIVACY.md` |
+
 ## Decided by the owner on 2026-12-12 (continuous independent waves): W-b
 
 | # | Decision | Recorded in |
