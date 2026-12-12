@@ -455,6 +455,7 @@ public sealed class ChatCorrectionDetectorTests : IAsyncLifetime
         var sent = Assert.Single(llm.Requests).Messages[1].Text;
         Assert.DoesNotContain("ghp_", sent, StringComparison.Ordinal);
         Assert.DoesNotContain("ABCDEF", sent, StringComparison.Ordinal);
+        Assert.Contains("[REDACTED:", sent, StringComparison.Ordinal);
     }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;

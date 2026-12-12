@@ -234,6 +234,7 @@ public sealed class LlmClustererTests : IAsyncLifetime
         var sent = Assert.Single(llm.Requests).Messages[1].Text!;
         Assert.DoesNotContain("ghp_", sent, StringComparison.Ordinal);
         Assert.DoesNotContain("ABCDEF", sent, StringComparison.Ordinal);
+        Assert.Contains("[REDACTED:", sent, StringComparison.Ordinal);
     }
 
     // DECISIONS P2-31 (d): the statement and cluster id rules of C2's output.
