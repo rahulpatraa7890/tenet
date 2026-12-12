@@ -185,6 +185,9 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   git or ast-grep failure or a timeout (60 s per git call and per ast-grep run), 2 for no argument, an unknown rule
   id, a rule file that does not load, no `.tenet/`, an invalid config, or a candidate id (an argument of only digits;
   `tenet: backtest: candidate ids are not supported yet.`).
+- `docs/PRIVACY.md`: one page on what leaves your machine (nothing, except the redacted LLM inputs of `tenet learn`,
+  listed per call), that there is no telemetry, what Tenet reads, where it stores data, what is shared through git,
+  and how to remove it.
 
 ### Changed
 

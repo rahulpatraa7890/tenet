@@ -150,7 +150,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [ ] **T6.3** SHA-256 checksum file published with every release; `THIRD-PARTY-NOTICES` (ast-grep and all NuGet packages); `LICENSE`; `SECURITY.md` with how to report a vulnerability.
 - [ ] **T6.4** winget manifest, Homebrew tap, npm wrapper with one package per platform in `optionalDependencies`.
 - [ ] **T6.5** User documentation: install, `tenet init`, daily use, rule modes, `doctor`, uninstall, exit codes, and the versioning policy (the public contract and the deprecation promise of R-VER-2 … R-VER-5).
-- [ ] **T6.6** `docs/PRIVACY.md`: one page on what leaves the machine (nothing, except the listed LLM inputs during `learn`), no telemetry, where data is stored.
+- [x] **T6.6** `docs/PRIVACY.md`: one page on what leaves the machine (nothing, except the listed LLM inputs during `learn`), no telemetry, where data is stored.
 - [ ] **T6.7** CI recipes: GitHub Action, plus a generic recipe for GitLab, Azure DevOps and others using `tenet check --changed --ci`.
 - [ ] **T6.8** Clean-machine install test on Windows, macOS, glibc Linux and Alpine.
 
