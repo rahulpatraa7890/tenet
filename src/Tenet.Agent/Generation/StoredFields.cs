@@ -24,6 +24,18 @@ internal sealed record StoredFields(
         [.. output.FilesGlobs.Select(redactor.Redact)],
         redactor.Redact(output.Message));
 
+    /// <summary>
+    /// C3's texts of a rule from words, with the confirmed <paramref name="language"/> and <paramref name="files"/>: C3's
+    /// own language and globs are ignored (SPEC.md §7.17 step 4; DECISIONS P3-11 e).
+    /// </summary>
+    public static StoredFields OfWords(C3Output output, string language, IReadOnlyList<Redacted<string>> files, IRedactor redactor) => new(
+        output.Id,
+        redactor.Redact(output.Summary),
+        redactor.Redact(output.Rationale),
+        language,
+        files,
+        redactor.Redact(output.Message));
+
     /// <summary>The fields with <paramref name="ruleYaml"/> as the rule object, for <see cref="ICandidateRuleParser"/>.</summary>
     public CandidateRuleText Candidate(string ruleYaml) => new(
         RuleId, Summary.Value, Rationale.Value, Language, [.. Files.Select(file => file.Value)], ruleYaml, Message.Value);

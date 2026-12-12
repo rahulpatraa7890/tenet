@@ -26,6 +26,10 @@ internal sealed partial class LearnHandler
 
     private static readonly string[] LearnArguments = ["learn"];
 
+    // DECISIONS P3-11 (k): the line of tenet learn --rule until PLAN T3.11b adds the confirmation dialogue.
+    private const string RuleNeedsDialogue =
+        "tenet: learn --rule needs its confirmation dialogue, which comes with PLAN T3.11b; nothing was sent.";
+
     private static readonly HashSet<ErrorCode> ConfigErrors =
         [ErrorCode.ConfigInvalid, ErrorCode.FileNotFound, ErrorCode.DatabaseNewerThanTenet];
 
@@ -55,16 +59,42 @@ internal sealed partial class LearnHandler
 
     public async Task<int> RunAsync(bool detach, CancellationToken cancellationToken)
     {
-        if (TenetFolder.FindRepositoryRoot(workingDirectory()) is not { } repoRoot)
+        if (await FindRepositoryAsync().ConfigureAwait(false) is not { } repoRoot)
         {
-            await error.WriteLineAsync(
-                "tenet: no Tenet repository here: run tenet learn inside a git repository that has a .tenet folder (tenet init).").ConfigureAwait(false);
             return VerbExitCode.UsageOrConfigError;
         }
 
         return detach
             ? await StartInBackgroundAsync(repoRoot).ConfigureAwait(false)
             : await LearnAsync(repoRoot, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// <c>tenet learn --rule</c> (SPEC.md §7.17; DECISIONS P3-11 (a), (k), (l)): the repository is found first; the
+    /// developer's confirmation dialogue comes with PLAN T3.11b, so until then the run stops here with exit 2, before any
+    /// config, database or LLM client is opened.
+    /// </summary>
+    public async Task<int> RunRuleAsync(CancellationToken cancellationToken)
+    {
+        if (await FindRepositoryAsync().ConfigureAwait(false) is null)
+        {
+            return VerbExitCode.UsageOrConfigError;
+        }
+
+        await error.WriteLineAsync(RuleNeedsDialogue.AsMemory(), cancellationToken).ConfigureAwait(false);
+        return VerbExitCode.UsageOrConfigError;
+    }
+
+    private async Task<string?> FindRepositoryAsync()
+    {
+        if (TenetFolder.FindRepositoryRoot(workingDirectory()) is { } repoRoot)
+        {
+            return repoRoot;
+        }
+
+        await error.WriteLineAsync(
+            "tenet: no Tenet repository here: run tenet learn inside a git repository that has a .tenet folder (tenet init).").ConfigureAwait(false);
+        return null;
     }
 
     private async Task<int> StartInBackgroundAsync(string repoRoot)

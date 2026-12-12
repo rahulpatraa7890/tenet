@@ -21,12 +21,7 @@ namespace Tenet.Agent.Generation;
 /// </summary>
 public sealed partial class LlmRuleGenerator : IRuleGenerator
 {
-    private const string InvalidOutput = "Invalid output: the answer was not a valid C4 record (a JSON object with a non-empty RuleObject of at most 12,000 characters).";
-
     private const string C3Refused = "the model's C3 output failed validation three times";
-
-    private const string ChangedByRedaction =
-        "The rule changes under secret redaction, so it cannot be stored as validated; do not write anything that looks like a secret into the rule.";
 
     private readonly ICorrectionStore corrections;
     private readonly IClusterStore clusters;
@@ -118,56 +113,16 @@ public sealed partial class LlmRuleGenerator : IRuleGenerator
 
         var fields = StoredFields.Of(inferred.Value, redactor);
         IReadOnlyList<PromptSection> stable = [.. clusterSections, .. correctionSections, .. RuleGenerationInput.Inferred(fields, redactor)];
-        var reason = string.Empty;
-        for (var attempt = 1; attempt <= maxGenerationAttempts; attempt++)
-        {
-            var input = new LlmInput(stable, attempt == 1 ? [] : [RuleGenerationInput.Failure(attempt - 1, reason, redactor)]);
-            var tried = await AttemptAsync(attempt, input, fields, examples, cancellationToken).ConfigureAwait(false);
-            if (!tried.IsSuccess)
-            {
-                return Result<RuleGeneration>.Failure(tried.Error);
-            }
-
-            if (tried.Value.Rule is { } rule)
-            {
-                return Result<RuleGeneration>.Success(new RuleGeneration(rule));
-            }
-
-            reason = tried.Value.Reason!;
-        }
-
-        return await CloseAsync(clusterId, maxGenerationAttempts, reason, cancellationToken).ConfigureAwait(false);
-    }
-
-    // One attempt: C4, then the validation ladder, then the check body as it is stored (DECISIONS P3-4 g).
-    private async Task<Result<(GeneratedRule? Rule, string? Reason)>> AttemptAsync(
-        int attempt, LlmInput input, StoredFields fields, IReadOnlyList<RuleExample> examples, CancellationToken cancellationToken)
-    {
-        var written = await runner.RunAsync(C4Call.ForAttempt(attempt), input, cancellationToken).ConfigureAwait(false);
+        var written = await CheckAttempts.RunAsync(runner, ladder, redactor, maxGenerationAttempts, stable, fields, examples, cancellationToken)
+            .ConfigureAwait(false);
         if (!written.IsSuccess)
         {
-            return written.Error.Code == ErrorCode.LlmRefused
-                ? Result<(GeneratedRule?, string?)>.Success((null, InvalidOutput))
-                : Result<(GeneratedRule?, string?)>.Failure(written.Error);
+            return Result<RuleGeneration>.Failure(written.Error);
         }
 
-        var ruleYaml = redactor.Redact(written.Value.RuleObject).Value;
-        var validated = await ladder.RunAsync(fields.Candidate(ruleYaml), examples, cancellationToken).ConfigureAwait(false);
-        if (!validated.IsSuccess)
-        {
-            return Result<(GeneratedRule?, string?)>.Failure(validated.Error);
-        }
-
-        if (validated.Value.Check is not { } check)
-        {
-            return Result<(GeneratedRule?, string?)>.Success((null, validated.Value.Reason));
-        }
-
-        var json = check.Rule.GetRawText();
-        var body = redactor.Redact(json);
-        return body.Value == json
-            ? Result<(GeneratedRule?, string?)>.Success((new GeneratedRule(fields.Rule(body), check), null))
-            : Result<(GeneratedRule?, string?)>.Success((null, ChangedByRedaction));
+        return written.Value.Rule is { } rule
+            ? Result<RuleGeneration>.Success(new RuleGeneration(rule))
+            : await CloseAsync(clusterId, maxGenerationAttempts, written.Value.Reason, cancellationToken).ConfigureAwait(false);
     }
 
     // SPEC.md §7.5: the invalid examples are every correction's before, the valid ones every after; an example over the
