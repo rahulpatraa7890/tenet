@@ -104,12 +104,16 @@ internal static class CompositionRoot
 
     /// <summary>
     /// The rule tests of the repository at <paramref name="repositoryRoot"/> (SPEC.md §5.4), run with the ast-grep at
-    /// <paramref name="astGrep"/>, each run limited to 30 s. Reads files only.
+    /// <paramref name="astGrep"/>, each run limited to 30 s; a rule's fix is checked too (SPEC.md §7.19 step 3). Reads files
+    /// only: fixes are applied to the test cases in memory.
     /// </summary>
-    internal static RuleTestSuite CreateRuleTestSuite(string repositoryRoot, AstGrepPaths astGrep) =>
-        new(
+    internal static RuleTestSuite CreateRuleTestSuite(string repositoryRoot, AstGrepPaths astGrep)
+    {
+        var astGrepRunner = new TimeoutProcessRunner(new SystemProcessRunner(), AstGrepTimeout);
+        return new(
             new YamlRuleFileStore(repositoryRoot, new GuardedFiles()),
-            new RuleTester(new AstGrepCheckEngine(new TimeoutProcessRunner(new SystemProcessRunner(), AstGrepTimeout), astGrep)));
+            new RuleTester(new AstGrepCheckEngine(astGrepRunner, astGrep), new AstGrepFixApplier(astGrepRunner, astGrep)));
+    }
 
     /// <summary>
     /// The noise filters of silent corrections, in SPEC.md §7.2's order (R-PAT-6); <paramref name="maxCorrectionLines"/>

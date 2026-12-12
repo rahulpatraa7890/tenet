@@ -216,16 +216,28 @@ public sealed class RuleTestSuiteTests
         Assert.Equal(["foo's own problem.", "a file in .tenet/rules is not named '<id>.yml'."], report.RuleFileProblems);
     }
 
+    // SPEC.md §5.4, §7.19 step 3: the rule tests check the rule's check.fix too.
+    [Fact]
+    public async Task FR24_EachRulesFix_IsPassedToItsTest()
+    {
+        var store = new FakeStore { Rules = [Rule("a-rule", fix: "repo.$METHOD()"), Rule("b-rule")], Tests = [Tests("a-rule"), Tests("b-rule")] };
+        var tester = new FakeTester();
+
+        await new RuleTestSuite(store, tester).RunAsync(null, Token);
+
+        Assert.Equal(["repo.$METHOD()", null], tester.Fixes);
+    }
+
     private static RuleFileFailure RuleFailure(string ruleId, string message) => new(ruleId, Invalid(message));
 
     private static Error Invalid(string message) => new(ErrorCode.ConfigInvalid, message);
 
-    private static RuleFile Rule(string id, RuleMode mode = RuleMode.Warn)
+    private static RuleFile Rule(string id, RuleMode mode = RuleMode.Warn, string? fix = null)
     {
         using var rule = JsonDocument.Parse("""{"pattern":"db.$METHOD($$$)"}""");
         return new RuleFile(
             id, "Summary.", "Rationale.", mode, [new WordsOrigin("you")], new RuleBacktest(0, 0), "you", new DateOnly(2026, 12, 11),
-            new RuleCheck(id, "typescript", ["**/*.ts"], rule.RootElement.Clone()), null, "Message.");
+            new RuleCheck(id, "typescript", ["**/*.ts"], rule.RootElement.Clone()), fix, "Message.");
     }
 
     private static RuleTestFile Tests(string id) => new(id, ["ok();"], ["db.a();"]);
@@ -238,9 +250,12 @@ public sealed class RuleTestSuiteTests
 
         public Error? Failure { get; init; }
 
-        public Task<Result<RuleTestOutcome>> TestAsync(RuleCheck rule, RuleTestFile tests, CancellationToken cancellationToken)
+        public List<string?> Fixes { get; } = [];
+
+        public Task<Result<RuleTestOutcome>> TestAsync(RuleCheck rule, string? fix, RuleTestFile tests, CancellationToken cancellationToken)
         {
             Tested.Add(rule.RuleId);
+            Fixes.Add(fix);
             Assert.Equal(rule.RuleId, tests.Id);
             return Task.FromResult(Failure is { } failure
                 ? Result<RuleTestOutcome>.Failure(failure)

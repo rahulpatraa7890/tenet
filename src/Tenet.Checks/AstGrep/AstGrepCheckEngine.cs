@@ -19,12 +19,9 @@ namespace Tenet.Checks.AstGrep;
 public sealed class AstGrepCheckEngine : ICheckEngine
 {
     // R-SEC-16, DECISIONS P3-2 (c).
-    private const int MaxOutputBytes = 16 * 1024 * 1024;
+    private const int MaxOutputBytes = AstGrepScan.MaxOutputBytes;
     private const int MaxSnippetBytes = ICheckEngine.MaxSnippetBytes;
 
-    // ast-grep's exit code when it cannot parse a rule.
-    private const int RuleParseExitCode = 8;
-    private const string ErrorLinePrefix = "ERROR:";
     private const string EndOfOptions = "--";
     private const string Stdin = "--stdin";
 
@@ -193,41 +190,13 @@ public sealed class AstGrepCheckEngine : ICheckEngine
             : AstGrepCommandLine.RuleGroups(ruleLines);
     }
 
-    private string[] ScanArguments(string inlineRules) =>
-        ["scan", "--config", paths.Config, "--inline-rules", inlineRules, "--json=stream"];
+    private string[] ScanArguments(string inlineRules) => AstGrepScan.Arguments(paths.Config, inlineRules);
 
-    private async Task<Result<IReadOnlyList<Hit>>> ScanAsync(
+    private Task<Result<IReadOnlyList<Hit>>> ScanAsync(
         ProcessRequest request,
         Func<string, Result<IReadOnlyList<Hit>>> readHits,
-        CancellationToken cancellationToken)
-    {
-        var run = await runner.RunAsync(request, cancellationToken).ConfigureAwait(false);
-        if (!run.IsSuccess)
-        {
-            return Result<IReadOnlyList<Hit>>.Failure(run.Error);
-        }
-
-        var output = run.Value;
-        if (output.ExitCode == RuleParseExitCode)
-        {
-            return Failure(ErrorCode.RuleInvalid, FirstLine(output.StandardError) ?? "ast-grep did not accept a rule.");
-        }
-
-        if (output.ExitCode != 0)
-        {
-            return Failure(
-                ErrorCode.CheckEngineFailed,
-                FormattableString.Invariant($"ast-grep failed with exit code {output.ExitCode}: {FirstLine(output.StandardError) ?? "no message"}"));
-        }
-
-        // A file ast-grep could not read is reported on stderr while it still exits 0: that run did not check everything.
-        if (ErrorLine(output.StandardError) is { } errorLine)
-        {
-            return Failure(ErrorCode.CheckEngineFailed, $"ast-grep could not check everything: {errorLine}");
-        }
-
-        return readHits(output.StandardOutput);
-    }
+        CancellationToken cancellationToken) =>
+        AstGrepScan.RunAsync(runner, request, readHits, cancellationToken);
 
     private static Result<IReadOnlyList<Hit>> Sorted(IEnumerable<Hit> hits) =>
         Result<IReadOnlyList<Hit>>.Success([
@@ -239,16 +208,7 @@ public sealed class AstGrepCheckEngine : ICheckEngine
     private static Result<IReadOnlyList<Hit>> Failure(ErrorCode code, string message) =>
         Result<IReadOnlyList<Hit>>.Failure(new Error(code, message));
 
-    private static string? FirstLine(string text) =>
-        Lines(text).FirstOrDefault();
-
-    private static string? ErrorLine(string text) =>
-        Lines(text).FirstOrDefault(line => line.StartsWith(ErrorLinePrefix, StringComparison.Ordinal));
-
-    private static IEnumerable<string> Lines(string text) =>
-        text.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0);
-
-    private static void RequireFullyQualified(string path, string parameterName)
+    internal static void RequireFullyQualified(string path, string parameterName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path, parameterName);
         if (!Path.IsPathFullyQualified(path))

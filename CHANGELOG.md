@@ -176,6 +176,10 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   folder; `tenet` runs them from there, each run limited to 30 s.
 - `tenet doctor` gains the `rule-tests` check: it fails when a rule test fails, a rule has no test file, a test file
   has no rule or does not load, or ast-grep cannot run; with no rules it does not start ast-grep.
+- Rule tests (`tenet rule test`, `tenet doctor`'s `rule-tests` check) also check a rule's `check.fix` (SPEC.md §7.19):
+  the fix is applied in memory to every `invalid` case the rule hits, and the fixed code must no longer be hit
+  (`fail <id>: invalid case 2 is still hit after its fix`). A fix ast-grep does not accept fails the test. No file is
+  written.
 
 ### Changed
 

@@ -98,7 +98,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [ ] **T3.9** `tenet review`: approve / edit / reject per SPEC.md §7.7; approval writes the rule in the initial mode and its test file (FR-9, FR-18).
 - [x] **T3.10** `IAgentsBlockWriter` per SPEC.md §5.5, rewritten only on rule change.
 - [ ] **T3.11** Rule from words: call C6 and `tenet learn --rule` with example confirmation; candidates with origin `words` go through SPEC.md §7.5, §7.6 and §7.7 (FR-22).
-- [ ] **T3.12** Auto-fix generation: C4's `Fix`, the fix validation of SPEC.md §7.19, `check.fix` in rule files, fixes checked by rule tests; `IFixApplier` on snippets (FR-24).
+- [x] **T3.12** Auto-fix generation: C4's `Fix`, the fix validation of SPEC.md §7.19, `check.fix` in rule files, fixes checked by rule tests; `IFixApplier` on snippets (FR-24).
 - [ ] **T3.13** Rule packs: `IRulePackStore`, `tenet rule export` and `tenet rule import` per SPEC.md §5.8 and §7.20; imported rules become candidates; import makes no LLM call; hostile-pack fixtures (FR-25).
 - [ ] **T3.14** `tenet init` offers `tenet sync --history` and `tenet learn` (day-one rules, SPEC.md §7.18 step 4); end-to-end test from history to a proposal (FR-23).
 

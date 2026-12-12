@@ -1,0 +1,183 @@
+using System.Text;
+using System.Text.Json;
+using Tenet.Checks.AstGrep;
+using Tenet.Core.Checks;
+using Tenet.Core.Processes;
+using Tenet.Core.Results;
+
+namespace Tenet.Checks.Tests.AstGrep;
+
+// SPEC.md §7.19 and FR-24: the fix applier asks ast-grep for each hit's concrete replacement and byte range and computes
+// the new text itself (ast-grep's own update mode is never used), on a snippet on standard input, with Tenet's own config.
+public sealed class AstGrepFixApplierTests
+{
+    private const int SixteenMiB = 16 * 1024 * 1024;
+    private static readonly AstGrepPaths Paths = new(Path.GetFullPath("tenet-bin/ast-grep"), Path.GetFullPath("tenet-bin/sgconfig.yml"));
+    private static readonly RuleCheck Rule = PinnedAstGrep.Rule("no-db", """{"pattern": "db.query($A)"}""", language: "javascript");
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    // DECISIONS P3-2 (d): one line of JSON; the fix is one more JSON string, so its line breaks and "---" stay inside it
+    // and cannot add a key or start another rule. Standard input, Tenet's config, no --update-all, 16 MiB of output.
+    [Fact]
+    public async Task FR24_TheFixIsPassedAsOneJsonStringBesideTheRule_OnStandardInput()
+    {
+        var runner = new ScriptedRunner(_ => Output(0, string.Empty));
+        const string hostile = "repo.find($A)\n---\nid: other\nseverity: error";
+
+        await new AstGrepFixApplier(runner, Paths).ApplyToSnippetAsync(Rule, hostile, "db.query(1);\n", Token);
+
+        var request = Assert.Single(runner.Requests);
+        Assert.Equal(Paths.Binary, request.FileName);
+        var inline = request.Arguments[4];
+        Assert.Equal(["scan", "--config", Paths.Config, "--inline-rules", inline, "--json=stream", "--stdin"], request.Arguments);
+        Assert.DoesNotContain('\n', inline);
+        using var rule = JsonDocument.Parse(inline);
+        Assert.Equal(["id", "language", "files", "rule", "fix"], rule.RootElement.EnumerateObject().Select(property => property.Name));
+        Assert.Equal(hostile, rule.RootElement.GetProperty("fix").GetString());
+        Assert.Equal(Encoding.UTF8.GetBytes("db.query(1);\n"), request.StandardInput);
+        Assert.Equal(SixteenMiB, request.MaxOutputBytes);
+        Assert.Null(request.WorkingDirectory);
+    }
+
+    [Fact]
+    public async Task FR24_EveryReplacement_IsSplicedIn_ByByteRange()
+    {
+        // "é" is two bytes in UTF-8: the ranges are byte offsets, not character offsets.
+        const string snippet = "é = db.query(1);\nx(db.query(2));\n";
+        var runner = new ScriptedRunner(_ => Output(0, Replacement(5, 16, "repo.find(1)") + "\n" + Replacement(20, 31, "repo.find(2)") + "\n"));
+
+        var fixedText = await new AstGrepFixApplier(runner, Paths).ApplyToSnippetAsync(Rule, "repo.find($A)", snippet, Token);
+
+        Assert.Equal("é = repo.find(1);\nx(repo.find(2));\n", fixedText.Value);
+    }
+
+    [Fact]
+    public async Task FR24_NoHit_GivesTheSnippetBackUnchanged()
+    {
+        var runner = new ScriptedRunner(_ => Output(0, string.Empty));
+
+        var fixedText = await new AstGrepFixApplier(runner, Paths).ApplyToSnippetAsync(Rule, "repo.find($A)", "ok();\n", Token);
+
+        Assert.Equal("ok();\n", fixedText.Value);
+    }
+
+    // A match inside another match: only the outer one is replaced, as its replacement already holds the inner code.
+    [Fact]
+    public async Task FR24_AReplacementInsideAnEarlierOne_IsLeftOut()
+    {
+        var runner = new ScriptedRunner(_ => Output(0, Replacement(4, 10, "bar(1)") + "\n" + Replacement(0, 11, "bar(foo(1))") + "\n"));
+
+        var fixedText = await new AstGrepFixApplier(runner, Paths).ApplyToSnippetAsync(Rule, "bar($A)", "foo(foo(1));\n", Token);
+
+        Assert.Equal("bar(foo(1));\n", fixedText.Value);
+    }
+
+    // R-PAT-2: output that is not a replacement inside the snippet cannot be trusted.
+    [Theory]
+    [InlineData(-1, 3)]
+    [InlineData(2, 1)]
+    [InlineData(0, 99)]
+    [InlineData(1, 2)]
+    public async Task FR24_AReplacementOutsideTheSnippet_OrInsideACharacter_IsCheckEngineFailed(int start, int end)
+    {
+        var runner = new ScriptedRunner(_ => Output(0, Replacement(start, end, "x") + "\n"));
+
+        var fixedText = await new AstGrepFixApplier(runner, Paths).ApplyToSnippetAsync(Rule, "x", "é;\n", Token);
+
+        Assert.Equal(ErrorCode.CheckEngineFailed, fixedText.Error.Code);
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("""{"ruleId":"no-db","range":{"byteOffset":{"start":0,"end":1}}}""")]
+    [InlineData("""{"ruleId":"other","replacement":"x","replacementOffsets":{"start":0,"end":1}}""")]
+    public async Task FR24_AnOutputLineThatIsNotAReplacementOfTheRule_IsCheckEngineFailed(string line)
+    {
+        var runner = new ScriptedRunner(_ => Output(0, line + "\n"));
+
+        var fixedText = await new AstGrepFixApplier(runner, Paths).ApplyToSnippetAsync(Rule, "x", "abc;\n", Token);
+
+        Assert.Equal(ErrorCode.CheckEngineFailed, fixedText.Error.Code);
+    }
+
+    [Fact]
+    public async Task FR24_ExitEight_IsRuleInvalid_AndAnyOtherFailure_IsCheckEngineFailed()
+    {
+        var rejected = await new AstGrepFixApplier(new ScriptedRunner(_ => Output(8, string.Empty, "Error: Cannot parse rule")), Paths)
+            .ApplyToSnippetAsync(Rule, "x", "abc;\n", Token);
+        var failed = await new AstGrepFixApplier(new ScriptedRunner(_ => Output(2, string.Empty, "boom")), Paths)
+            .ApplyToSnippetAsync(Rule, "x", "abc;\n", Token);
+        var errorLine = await new AstGrepFixApplier(new ScriptedRunner(_ => Output(0, string.Empty, "ERROR: oops")), Paths)
+            .ApplyToSnippetAsync(Rule, "x", "abc;\n", Token);
+        var timeout = await new AstGrepFixApplier(new ScriptedRunner(_ => Result<ProcessOutput>.Failure(new Error(ErrorCode.Timeout, "t"))), Paths)
+            .ApplyToSnippetAsync(Rule, "x", "abc;\n", Token);
+
+        Assert.Equal(
+            [ErrorCode.RuleInvalid, ErrorCode.CheckEngineFailed, ErrorCode.CheckEngineFailed, ErrorCode.Timeout],
+            new[] { rejected, failed, errorLine, timeout }.Select(result => result.Error.Code));
+    }
+
+    // R-SEC-16, DECISIONS P3-2 (c): a snippet is at most 1 MiB; a larger one never reaches ast-grep.
+    [Fact]
+    public async Task FR24_ASnippetOverOneMebibyte_IsRefused_WithoutStartingAstGrep()
+    {
+        var runner = new ScriptedRunner(_ => Output(0, string.Empty));
+
+        var fixedText = await new AstGrepFixApplier(runner, Paths).ApplyToSnippetAsync(Rule, "x", new string('a', (1024 * 1024) + 1), Token);
+
+        Assert.Equal(ErrorCode.CheckEngineFailed, fixedText.Error.Code);
+        Assert.Empty(runner.Requests);
+    }
+
+    // The real pinned ast-grep (R-TEST-6): two hits fixed, a nested hit left to the outer replacement, an undefined meta
+    // variable in the fix rejected.
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task FR24_WithTheRealEngine_TheFixGivesTheExpectedText()
+    {
+        var applier = new AstGrepFixApplier(new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(60)), PinnedAstGrep.Paths);
+
+        var fixedText = await applier.ApplyToSnippetAsync(Rule, "repo.find($A)", "const é = db.query(1);\nfoo(db.query(2))\n", Token);
+        var nested = await applier.ApplyToSnippetAsync(
+            PinnedAstGrep.Rule("foo", """{"pattern": "foo($A)"}""", language: "javascript"), "bar($A)", "foo(foo(1));\n", Token);
+        var rejected = await applier.ApplyToSnippetAsync(Rule, "repo.find($B)", "db.query(1);\n", Token);
+
+        Assert.Equal("const é = repo.find(1);\nfoo(repo.find(2))\n", fixedText.Value);
+        Assert.Equal("bar(foo(1));\n", nested.Value);
+        Assert.Equal(ErrorCode.RuleInvalid, rejected.Error.Code);
+    }
+
+    // SPEC.md §7.19 step 2, "parse with no error nodes": the fix validation runs Tenet's own rule `kind: ERROR` in the
+    // rule's language through the engine; with the pinned ast-grep it hits broken code and not sound code.
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task FR24_WithTheRealEngine_AKindErrorRule_HitsCodeThatDoesNotParse()
+    {
+        var engine = new AstGrepCheckEngine(new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(60)), PinnedAstGrep.Paths);
+        var parseCheck = PinnedAstGrep.Rule("tenet-parse-error", """{"kind": "ERROR"}""", ["**"]);
+
+        var broken = await engine.RunOnSnippetAsync([parseCheck], "const a = (;\n", Token);
+        var sound = await engine.RunOnSnippetAsync([parseCheck], "const a = orders.list(1);\n", Token);
+
+        Assert.NotEmpty(broken.Value);
+        Assert.Empty(sound.Value);
+    }
+
+    private static string Replacement(int start, int end, string replacement) =>
+        $$$"""{"text":"t","range":{"byteOffset":{"start":{{{start}}},"end":{{{end}}}},"start":{"line":0,"column":0},"end":{"line":0,"column":1}},"file":"STDIN","replacement":"{{{replacement}}}","replacementOffsets":{"start":{{{start}}},"end":{{{end}}}},"ruleId":"no-db"}""";
+
+    private static Result<ProcessOutput> Output(int exitCode, string standardOutput, string standardError = "") =>
+        Result<ProcessOutput>.Success(new ProcessOutput(exitCode, standardOutput, standardError));
+
+    private sealed class ScriptedRunner(Func<ProcessRequest, Result<ProcessOutput>> answer) : IProcessRunner
+    {
+        public List<ProcessRequest> Requests { get; } = [];
+
+        public Task<Result<ProcessOutput>> RunAsync(ProcessRequest request, CancellationToken cancellationToken)
+        {
+            Requests.Add(request);
+            return Task.FromResult(answer(request));
+        }
+    }
+}

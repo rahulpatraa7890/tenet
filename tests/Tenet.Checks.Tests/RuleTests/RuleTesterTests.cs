@@ -11,6 +11,7 @@ namespace Tenet.Checks.Tests.RuleTests;
 public sealed class RuleTesterTests
 {
     private static readonly RuleCheck Rule = PinnedAstGrep.Rule("no-db", """{"pattern": "db.$METHOD($$$)"}""");
+    private static readonly IFixApplier NoFixes = new ScriptedFixes(_ => throw new InvalidOperationException("No fix is applied without a fix."));
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -19,7 +20,7 @@ public sealed class RuleTesterTests
     {
         var engine = new ScriptedEngine(snippet => snippet.StartsWith("db.", StringComparison.Ordinal) ? [new Hit("no-db", "", 1)] : []);
 
-        var outcome = (await new RuleTester(engine).TestAsync(Rule, Tests(["ok();"], ["db.a();", "db.b();"]), Token)).Value;
+        var outcome = (await new RuleTester(engine, NoFixes).TestAsync(Rule, null, Tests(["ok();"], ["db.a();", "db.b();"]), Token)).Value;
 
         Assert.True(outcome.Passed);
         Assert.Equal(("no-db", 1, 2), (outcome.RuleId, outcome.ValidCases, outcome.InvalidCases));
@@ -32,7 +33,7 @@ public sealed class RuleTesterTests
     {
         var engine = new ScriptedEngine(snippet => snippet is "db.a();" or "bad();" ? [new Hit("no-db", "", 1)] : []);
 
-        var outcome = (await new RuleTester(engine).TestAsync(Rule, Tests(["ok();", "bad();"], ["db.a();", "db.b();"]), Token)).Value;
+        var outcome = (await new RuleTester(engine, NoFixes).TestAsync(Rule, null, Tests(["ok();", "bad();"], ["db.a();", "db.b();"]), Token)).Value;
 
         Assert.False(outcome.Passed);
         Assert.Equal(["valid case 2 is hit", "invalid case 2 is not hit"], outcome.Problems);
@@ -44,7 +45,7 @@ public sealed class RuleTesterTests
     {
         var engine = new ScriptedEngine(_ => [new Hit("other", "", 1)]);
 
-        var outcome = (await new RuleTester(engine).TestAsync(Rule, Tests(["ok();"], ["db.a();"]), Token)).Value;
+        var outcome = (await new RuleTester(engine, NoFixes).TestAsync(Rule, null, Tests(["ok();"], ["db.a();"]), Token)).Value;
 
         Assert.Equal(["invalid case 1 is not hit"], outcome.Problems);
     }
@@ -54,7 +55,7 @@ public sealed class RuleTesterTests
     {
         var engine = new ScriptedEngine(_ => []) { Validation = Result.Failure(new Error(ErrorCode.RuleInvalid, "Cannot parse rule.")) };
 
-        var outcome = (await new RuleTester(engine).TestAsync(Rule, Tests([], ["db.a();"]), Token)).Value;
+        var outcome = (await new RuleTester(engine, NoFixes).TestAsync(Rule, null, Tests([], ["db.a();"]), Token)).Value;
 
         Assert.Equal(["the check engine rejects the rule: Cannot parse rule."], outcome.Problems);
         Assert.Empty(engine.Snippets);
@@ -65,7 +66,7 @@ public sealed class RuleTesterTests
     {
         var engine = new ScriptedEngine(_ => []) { SnippetFailure = new Error(ErrorCode.Timeout, "ast-grep timed out.") };
 
-        var result = await new RuleTester(engine).TestAsync(Rule, Tests([], ["db.a();"]), Token);
+        var result = await new RuleTester(engine, NoFixes).TestAsync(Rule, null, Tests([], ["db.a();"]), Token);
 
         Assert.False(result.IsSuccess);
         Assert.Equal(ErrorCode.Timeout, result.Error.Code);
@@ -76,7 +77,7 @@ public sealed class RuleTesterTests
     {
         var engine = new ScriptedEngine(_ => []) { Validation = Result.Failure(new Error(ErrorCode.ProcessStartFailed, "Could not start.")) };
 
-        var result = await new RuleTester(engine).TestAsync(Rule, Tests([], ["db.a();"]), Token);
+        var result = await new RuleTester(engine, NoFixes).TestAsync(Rule, null, Tests([], ["db.a();"]), Token);
 
         Assert.Equal(ErrorCode.ProcessStartFailed, result.Error.Code);
     }
@@ -87,18 +88,109 @@ public sealed class RuleTesterTests
     [Trait("Category", "Integration")]
     public async Task FR18_WithTheRealEngine_ARuleEditedToStopMatchingAnInvalidCase_Fails()
     {
-        var tester = new RuleTester(new Tenet.Checks.AstGrep.AstGrepCheckEngine(
-            new Tenet.Core.Processes.TimeoutProcessRunner(new Tenet.Core.Processes.SystemProcessRunner(), TimeSpan.FromSeconds(60)), PinnedAstGrep.Paths));
+        var tester = RealTester();
         var tests = Tests(["orderRepository.list();\n"], ["db.query(1);\n", "db.list();\n"]);
 
-        var before = (await tester.TestAsync(Rule, tests, Token)).Value;
+        var before = (await tester.TestAsync(Rule, null, tests, Token)).Value;
         var edited = PinnedAstGrep.Rule("no-db", """{"pattern": "db.query($$$)"}""");
-        var after = (await tester.TestAsync(edited, tests, Token)).Value;
-        var rejected = (await tester.TestAsync(PinnedAstGrep.Rule("no-db", """{"pattern": "db.query(", "kind": 3}"""), tests, Token)).Value;
+        var after = (await tester.TestAsync(edited, null, tests, Token)).Value;
+        var rejected = (await tester.TestAsync(PinnedAstGrep.Rule("no-db", """{"pattern": "db.query(", "kind": 3}"""), null, tests, Token)).Value;
 
         Assert.True(before.Passed, string.Join("; ", before.Problems));
         Assert.Equal(["invalid case 2 is not hit"], after.Problems);
         Assert.False(rejected.Passed);
+    }
+
+    // SPEC.md §7.19 step 3: the fix is applied to every invalid case, and the fixed code must not be hit.
+    [Fact]
+    public async Task FR24_AFixWhoseFixedCodeIsNoLongerHit_Passes()
+    {
+        var engine = new ScriptedEngine(snippet => snippet.StartsWith("db.", StringComparison.Ordinal) ? [new Hit("no-db", "", 1)] : []);
+        var fixes = new ScriptedFixes(snippet => "repo." + snippet[3..]);
+
+        var outcome = (await new RuleTester(engine, fixes).TestAsync(Rule, "repo.$METHOD()", Tests(["ok();"], ["db.a();", "db.b();"]), Token)).Value;
+
+        Assert.True(outcome.Passed, string.Join("; ", outcome.Problems));
+        Assert.Equal(["db.a();", "db.b();"], fixes.Snippets);
+        Assert.All(fixes.Fixes, fix => Assert.Equal("repo.$METHOD()", fix));
+        Assert.Equal(["ok();", "db.a();", "repo.a();", "db.b();", "repo.b();"], engine.Snippets);
+    }
+
+    [Fact]
+    public async Task FR24_AFixThatLeavesAHit_FailsTheTest_NamingTheCase()
+    {
+        var engine = new ScriptedEngine(snippet => snippet.Contains("db.", StringComparison.Ordinal) ? [new Hit("no-db", "", 1)] : []);
+        var fixes = new ScriptedFixes(snippet => snippet == "db.b();" ? "x(db.b());" : "ok();");
+
+        var outcome = (await new RuleTester(engine, fixes).TestAsync(Rule, "x($$$)", Tests([], ["db.a();", "db.b();"]), Token)).Value;
+
+        Assert.Equal(["invalid case 2 is still hit after its fix"], outcome.Problems);
+    }
+
+    // The fix is applied only to an invalid case the rule hits, and never to a valid case.
+    [Fact]
+    public async Task FR24_TheFixIsNotApplied_ToValidCases_OrToAMissedInvalidCase()
+    {
+        var engine = new ScriptedEngine(snippet => snippet == "db.a();" ? [new Hit("no-db", "", 1)] : []);
+        var fixes = new ScriptedFixes(_ => "ok();");
+
+        var outcome = (await new RuleTester(engine, fixes).TestAsync(Rule, "ok()", Tests(["ok();"], ["db.a();", "db.b();"]), Token)).Value;
+
+        Assert.Equal(["invalid case 2 is not hit"], outcome.Problems);
+        Assert.Equal(["db.a();"], fixes.Snippets);
+    }
+
+    [Fact]
+    public async Task FR24_AFixTheEngineRejects_FailsTheTest_AndAnyOtherFixFailure_IsTheResultsFailure()
+    {
+        var engine = new ScriptedEngine(_ => [new Hit("no-db", "", 1)]);
+
+        var rejected = (await new RuleTester(engine, new ScriptedFixes(_ => "x") { Failure = new Error(ErrorCode.RuleInvalid, "Undefined meta var") })
+            .TestAsync(Rule, "$B", Tests([], ["db.a();"]), Token)).Value;
+        var failed = await new RuleTester(engine, new ScriptedFixes(_ => "x") { Failure = new Error(ErrorCode.Timeout, "t") })
+            .TestAsync(Rule, "x", Tests([], ["db.a();"]), Token);
+
+        Assert.Equal(["the check engine rejects the fix: Undefined meta var"], rejected.Problems);
+        Assert.Equal(ErrorCode.Timeout, failed.Error.Code);
+    }
+
+    // FR-24 with the real pinned ast-grep (R-TEST-6): a fix that turns the code into what the rule no longer matches
+    // passes; one that keeps the matched call fails.
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task FR24_WithTheRealEngine_AFixThatLeavesAHit_FailsTheTest()
+    {
+        var tester = RealTester();
+        var tests = Tests(["orderRepository.list();\n"], ["db.query(1);\n", "db.list();\n"]);
+
+        var good = (await tester.TestAsync(Rule, "orderRepository.$METHOD($$$)", tests, Token)).Value;
+        var bad = (await tester.TestAsync(Rule, "log(db.$METHOD())", tests, Token)).Value;
+
+        Assert.True(good.Passed, string.Join("; ", good.Problems));
+        Assert.Equal(["invalid case 1 is still hit after its fix", "invalid case 2 is still hit after its fix"], bad.Problems);
+    }
+
+    private static RuleTester RealTester()
+    {
+        var runner = new Tenet.Core.Processes.TimeoutProcessRunner(new Tenet.Core.Processes.SystemProcessRunner(), TimeSpan.FromSeconds(60));
+        return new RuleTester(
+            new Tenet.Checks.AstGrep.AstGrepCheckEngine(runner, PinnedAstGrep.Paths), new Tenet.Checks.AstGrep.AstGrepFixApplier(runner, PinnedAstGrep.Paths));
+    }
+
+    private sealed class ScriptedFixes(Func<string, string> fixedCode) : IFixApplier
+    {
+        public Error? Failure { get; init; }
+
+        public List<string> Snippets { get; } = [];
+
+        public List<string> Fixes { get; } = [];
+
+        public Task<Result<string>> ApplyToSnippetAsync(RuleCheck rule, string fix, string snippet, CancellationToken cancellationToken)
+        {
+            Snippets.Add(snippet);
+            Fixes.Add(fix);
+            return Task.FromResult(Failure is { } failure ? Result<string>.Failure(failure) : Result<string>.Success(fixedCode(snippet)));
+        }
     }
 
     private static RuleTestFile Tests(IReadOnlyList<string> valid, IReadOnlyList<string> invalid) => new("no-db", valid, invalid);
