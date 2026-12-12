@@ -206,6 +206,10 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
 - `tenet learn` cut an AI edit's text, and a correction's before and after, to their line and 4,000-character limits
   before it redacted them, so a secret that crossed the cut could lose the end its pattern needs and part of it could
   be sent to the LLM. The text is now redacted first and then cut, so such a secret is replaced whole.
+- The first hook call in a new repository, which creates `.tenet/tenet.db`, could run out of its time budget on a slow
+  disk (seen on Windows) and stop with "hook stopped: it did not finish within ...". The database's migrations now run
+  in one transaction, so creating it writes to disk once instead of once per migration. If a migration fails, the
+  database keeps the schema version it had before the upgrade, instead of the migrations before the failing one.
 
 ### Security
 

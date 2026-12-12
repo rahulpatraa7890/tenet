@@ -6,6 +6,19 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-12 (migrations in one transaction, branch `fix/hookprocess-windows-timeout`): G1-f
+
+The Windows `Category=HookProcess` tests in CI (the AOT `tenet`, G1-e) failed now and then with "tenet: hook stopped:
+it did not finish within 1800 ms", always on the first hook call in a fresh repository. That call creates
+`.tenet/tenet.db`: the migration runner created `schema_version` and then ran each of the eight migrations in its own
+`BEGIN IMMEDIATE` transaction, about ten commits, each one a disk flush, which slow runner disks could not finish
+within the budget (SPEC §3.3). Measured locally: a fresh migration took 105-145 ms, the same SQL in one transaction
+79-90 ms. The id G1-f follows G1-e.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| G1-f | (owner, 2026-12-12) `MigrationRunner` runs all pending migrations, and the creation of `schema_version`, in one `BEGIN IMMEDIATE` transaction, re-reading the schema version inside it once it holds the write lock: a migration another process applied meanwhile is skipped, and a database a newer Tenet migrated meanwhile stops the run (R-VER-5). A fresh database is migrated with one commit instead of about ten. If any migration fails, the whole run is rolled back and the database keeps the version it had before the run (before, the migrations already applied in that run stayed). Not changed: `PRAGMA synchronous`, the hook time budget, retries, and where the database is first created | SPEC §5.7, ARCHITECTURE §5 (Concurrency), `src/Tenet.Core/Storage/MigrationRunner.cs` |
+
 ## Decided by the owner on 2026-12-12 (redact before cut, branch `fix/redact-before-cut`): SEC-a
 
 | # | Decision | Recorded in |
