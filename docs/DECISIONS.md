@@ -6,6 +6,12 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-12 (early phase-4 wave, T4.2 and T4.4): W4-a
+
+| # | Decision | Recorded in |
+|---|---|---|
+| W4-a | (owner, 2026-12-12) T4.2 (`IHitFilter` chain: `ChangedLinesFilter`, `SuppressionFilter`) and T4.4 (failure message renderer, SPEC §4.3) start before Gate 3, as an early phase-4 wave beside the remaining phase-3 tasks, in the way P3-1 started T3.1 and T3.2 before Gate 2. Reason: they depend only on merged work and touch nothing phase 3 is still changing. The rest of phase 4 waits for Gate 3; T4.1 (the next migration) waits at least until T3.7 is merged, so migrations keep their merge-order numbers (P2-1). Each task keeps its own branch, worktree and review (R-REV) | PLAN.md (this file) |
+
 ## Decided by the owner on 2026-12-12 (migrations in one transaction, branch `fix/hookprocess-windows-timeout`): G1-f
 
 The Windows `Category=HookProcess` tests in CI (the AOT `tenet`, G1-e) failed now and then with "tenet: hook stopped:
