@@ -6,6 +6,12 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-12 (ast-grep fetch race, branch `fix/astgrep-fetch-race`): CI-b
+
+| # | Decision | Recorded in |
+|---|---|---|
+| CI-b | The pinned ast-grep binary is fetched and checked by one shared project, `tools/ast-grep/AstGrep.proj` (target `FetchAndVerify`), which `AstGrep.targets` calls through the MSBuild task with only `AstGrepRid` set, so one build runs it once per RID however many projects import the targets. Reason: `Tenet.Cli` and `Tenet.Checks.Tests` both downloaded, unzipped and hashed the same file in a parallel build, and main's ubuntu CI failed with "being used by another process" (run 48778283361). The download, archive SHA-256 and binary SHA-256 checks are moved unchanged and still run on every build; new error TENETAG04 when no RID is known. Known limit: two separate `dotnet build` processes on one clone at the same moment can still collide (CI never does that) | ARCHITECTURE §7 |
+
 ## Decided by the owner on 2026-12-11 (phase-3 wave merge order): W3-a
 
 | # | Decision | Recorded in |
