@@ -6,6 +6,16 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-12 (T3.7, `tenet learn` runs the full chain to stored candidates): P3-7
+
+Before T3.7, SPEC §9 "Run order and output" ended at clustering: the documents did not say which clusters `learn`
+generates and in what order, what happens when one cluster fails, how a rule id clash is resolved (P3-5 (a) left it to
+T3.7), whether `learn` runs the conflict check, what it prints, or how the lease is renewed during a long backtest (S-11).
+
+| # | Decision | Recorded in |
+|---|---|---|
+| P3-7 | (owner, 2026-12-12) (a) **Order.** Per cluster, oldest first by id, every proposed cluster without a candidate (including clusters proposed by earlier runs): generate → backtest → C5 labels → store; a budget stop keeps the candidates already stored. (b) **Failures.** Any failure other than `NoInvalidExample` stops the run (exit 1, work kept); `NoInvalidExample` is logged and the cluster skipped (it stays proposed); `not_expressible` is counted and the run goes on. (c) **Rule id.** Tenet makes a clashing id unique itself with `-2`, `-3`, … within 64 characters, checked against the rule files and the proposed candidates; the LLM is not asked again. (d) **No conflict check in `learn`**; `tenet review` (T3.9) runs it. (e) **Output.** After the summary line and before the cost line: `tenet: learn: <g> candidate(s) proposed, <n> cluster(s) closed as not expressible.` (also logged); a skipped cluster is logged only. (f) **Lease.** A renewing decorator over `IRuleCandidateStore.AddAsync` (R-PAT-7, as P2-32 (f)), and a renewal through `LearnLease` before each cluster's backtest. (g) T3.6b (`tenet backtest <candidate-id>`) runs in parallel with T3.7: T3.7 does not use it. **Proposed, agent's choices waiting for the owner:** corrections refused by C2 do not stop generation (they only make the run exit 1 at the end, P2-32 (c)); a run stopped by the budget during clustering runs no generation (P2-32 (c) "no later step"); the ids in use are those of `IRuleFileStore.LoadAllAsync` (rules that load, and failures that carry a rule id) and of `IRuleCandidateStore.ListProposedAsync`, read again for each cluster; a failure of the rules folder itself stops the run like any other `learn` failure; a suffixed id's base is cut to `64 - suffix length` characters and a dash it then ends with is dropped; a candidate the store does not add because its cluster is no longer proposed (it returns null) is logged and skipped; the clusters awaiting generation come from a new read member `IClusterStore.ListAwaitingGenerationAsync` (no schema change, no migration); the chain is one class, `CandidateProposer` in `Tenet.Agent/Learning`, run by `LearnService` after clustering; the backtest's git calls and ast-grep runs in `learn` have the 60 s limit of `tenet backtest` (P3-6 (m)) | SPEC §9 |
+
 ## Decided by the owner on 2026-12-12 (early phase-4 wave, T4.2 and T4.4): W4-a
 
 | # | Decision | Recorded in |
