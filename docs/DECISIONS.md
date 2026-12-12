@@ -6,6 +6,16 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-12 (T3.6b, `tenet backtest <candidate-id>`): P3-6b
+
+T3.6b (P3-6 (a)) re-runs a candidate's backtest and stores `backtest_json`, but the documents did not say what
+happens to the C5 labels `tenet learn` stored (`tenet backtest` makes no LLM call, P3-6 (h)), which candidate statuses
+may be backtested, how the store writes the evidence, or what the verb prints (S-11).
+
+| # | Decision | Recorded in |
+|---|---|---|
+| P3-6b | (owner, 2026-12-12) (a) **Labels.** The new evidence is stored unlabelled and replaces the stored evidence; C5 labels written by `tenet learn` are not carried over (they described a working tree that may have changed). No LLM call. (b) **Statuses.** Only a `proposed` candidate is backtested. An approved candidate exits 2 with `tenet: backtest failed: candidate <id> is approved: use its rule id (tenet backtest <rule-id>).`; a rejected one exits 2 with `tenet: backtest failed: candidate <id> is rejected: only a proposed candidate is backtested.`; an id no candidate has exits 2, like an unknown rule id. (c) **Store.** `IRuleCandidateStore.UpdateBacktestAsync(id, backtestJson)` (P3-4 (d)): one `BEGIN IMMEDIATE` transaction that re-reads the status inside it; false when no such candidate is stored; `TransitionNotAllowed` when it is not proposed (nothing changes; exit 2); `DatabaseBusy` (exit 1). The JSON is `BacktestEvidenceJson` version 1, redacted. (d) **Output.** The lines of `tenet backtest <rule-id>` with the candidate id in place of the rule id, then `tenet: backtest <candidate-id>: evidence stored.`. Exit codes: 0 stored; 1 a git or check engine failure, a timeout or a busy database; 2 no argument, an unknown candidate id, a candidate that is not proposed, no `.tenet/`, an invalid config, or a stored check that no longer passes the candidate field checks (`RuleInvalid`, like a rule file that does not load); 3 internal. (e) No learn lease (P2-32) is taken: the single-transaction update is enough. Agent's choices, waiting for the owner's review: the check is rebuilt from the stored columns through `ICandidateRuleParser` (check_body is JSON, which is YAML), in a new `CandidateBacktestService` (Tenet.Agent) beside `RuleBacktestService`; the approved message names the rule id read from the database, escaped for the terminal like every printed line (R-SEC-9) | SPEC §2, §7.6 |
+
 ## Decided by the owner on 2026-12-12 (early phase-4 wave, T4.2 and T4.4): W4-a
 
 | # | Decision | Recorded in |
