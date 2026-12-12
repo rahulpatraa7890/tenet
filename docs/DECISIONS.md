@@ -6,6 +6,12 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-12 (T4.2 hit filters, branch `task/T4.2`): W4-b
+
+| # | Decision | Recorded in |
+|---|---|---|
+| W4-b | (owner, 2026-12-12, on the T4.2 agent's S-11 report: the documents named no comment syntax, no reason rule, no file source for suppressions and nothing for untracked files) (a) A suppression is a comment on line N−1 of a hit on line N whose line starts, after leading whitespace, with one leader of the fixed list `//`, `#`, `--`, `/*`, `<!--`, `;`, then `tenet-ignore:`. A leader list per language, and "anywhere on the line", were not chosen (the latter would let a string literal suppress a check). (b) One rule id per comment, ordinal match; the reason is the rest of the line after trimming a trailing `*/` or `-->` and must hold a non-whitespace character; a reasonless match keeps the hit and adds the notice `suppression for <rule-id> has no reason; not honoured`, defined in T4.2. (c) The file is read from the working tree through `IGuardedFiles`, at most 1 MiB; missing, over the limit or unreadable keeps the hits, with a warning. (d) A target file absent from the diff and not tracked by git counts as wholly changed; renames are wholly changed (`--no-renames`); a removal-only hunk covers no line | SPEC.md §7.8 step 3 |
+
 ## Decided by the owner on 2026-12-12 (early phase-4 wave, T4.2 and T4.4): W4-a
 
 | # | Decision | Recorded in |
