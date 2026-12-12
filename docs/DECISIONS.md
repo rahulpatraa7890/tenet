@@ -6,6 +6,12 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-12 (redact before cut, branch `fix/redact-before-cut`): SEC-a
+
+| # | Decision | Recorded in |
+|---|---|---|
+| SEC-a | Text sent to the LLM is redacted first, then cut to its line and 4,000-character limits, then redacted again: C1's `ai_edit` section and C2's `before` and `after` sections. Reason: they were cut before they were redacted, so a secret across the cut could keep a prefix too short for its pattern and reach the LLM (R-SEC-1, R-SEC-3). A cut can leave a partial `[REDACTED:` marker; it leaks nothing. Tests `FR15_ASecretAcrossTheCut_*` also assert that the marker is present. Open: SPEC §9 does not say whether the cut applies before or after redaction; not changed without the owner | this file |
+
 ## Decided by the owner on 2026-12-12 (ast-grep fetch race, branch `fix/astgrep-fetch-race`): CI-b
 
 | # | Decision | Recorded in |
