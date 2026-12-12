@@ -15,7 +15,7 @@ internal static class GitCommandLine
     private static readonly string[] DiffOptions =
     [
         "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--no-renames",
-        "--diff-algorithm=myers",
+        "--diff-algorithm=myers", "--inter-hunk-context=0",
     ];
 
     /// <summary>
