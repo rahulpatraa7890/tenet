@@ -173,6 +173,10 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   to. Links are followed and refused exactly where they were before. On Windows, a user config link whose target does
   not exist is now reported as missing (`tenet doctor` warns that there is no user config) instead of invalid, and a transcript link
   whose target does not exist is a missing transcript instead of a replaced, empty one (its read offset is kept).
+- The first hook call in a new repository, which creates `.tenet/tenet.db`, could run out of its time budget on a slow
+  disk (seen on Windows) and stop with "hook stopped: it did not finish within ...". The database's migrations now run
+  in one transaction, so creating it writes to disk once instead of once per migration. If a migration fails, the
+  database keeps the schema version it had before the upgrade, instead of the migrations before the failing one.
 
 ### Security
 
