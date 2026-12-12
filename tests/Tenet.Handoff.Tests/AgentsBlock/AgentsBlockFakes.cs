@@ -11,7 +11,7 @@ internal sealed class FakeRuleFileStore : IRuleFileStore
 {
     public List<RuleFile> Rules { get; } = [];
 
-    public List<Error> FileFailures { get; } = [];
+    public List<RuleFileFailure> FileFailures { get; } = [];
 
     public Error? Failure { get; set; }
 
@@ -21,6 +21,19 @@ internal sealed class FakeRuleFileStore : IRuleFileStore
             : Result<RuleFileSet>.Success(new RuleFileSet(Rules.ToList(), FileFailures.ToList())));
 
     public Task<Result> SaveAsync(RuleFile rule, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task<Result<RuleTestFile?>> LoadTestsAsync(string ruleId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("the AGENTS.md block reads only rule files");
+
+    public Task<Result<RuleTestFileSet>> LoadAllTestsAsync(CancellationToken cancellationToken) =>
+        throw new NotSupportedException("the AGENTS.md block reads only rule files");
+
+    public Task<Result> SaveTestsAsync(
+        string ruleId,
+        IReadOnlyList<Tenet.Core.Redaction.Redacted<string>> valid,
+        IReadOnlyList<Tenet.Core.Redaction.Redacted<string>> invalid,
+        CancellationToken cancellationToken) =>
+        throw new NotSupportedException("the AGENTS.md block only reads");
 
     public static RuleFile Rule(string id, RuleMode mode, string summary = "Do it right.") => new(
         id,

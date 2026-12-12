@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using Tenet.Checks.AstGrep;
 using Tenet.Cli.Doctor;
 using Tenet.Cli.Tests.Init;
 using Tenet.Core.Config;
@@ -12,10 +14,23 @@ internal sealed record DoctorRun(int ExitCode, string Output, string WorkingDire
 {
     public static Task<DoctorRun> RunAsync(TempRepository repository) => RunAsync(repository, repository.Root);
 
-    public static async Task<DoctorRun> RunAsync(TempRepository repository, string workingDirectory, DoctorFormat format = DoctorFormat.Text)
+    /// <summary>The pinned ast-grep that the build fetched and checked, and Tenet's own config beside it.</summary>
+    public static AstGrepPaths PinnedAstGrep
+    {
+        get
+        {
+            var tools = Path.Combine(RepositoryRoot.Find(), "tools", "ast-grep");
+            return new AstGrepPaths(
+                Path.Combine(tools, RuntimeInformation.RuntimeIdentifier, OperatingSystem.IsWindows() ? "ast-grep.exe" : "ast-grep"),
+                Path.Combine(tools, "sgconfig.yml"));
+        }
+    }
+
+    public static async Task<DoctorRun> RunAsync(
+        TempRepository repository, string workingDirectory, DoctorFormat format = DoctorFormat.Text, AstGrepPaths? astGrep = null)
     {
         var folders = new ConfigFolders(OperatingSystem.IsWindows(), repository.ConfigHome, repository.ConfigHome, repository.ConfigHome);
-        var diagnostics = CompositionRoot.CreateDiagnostics(workingDirectory, folders);
+        var diagnostics = CompositionRoot.CreateDiagnostics(workingDirectory, folders, astGrep);
         using var output = new StringWriter();
         var exitCode = await new DoctorHandler(new DoctorService(diagnostics), output).RunAsync(format, TestContext.Current.CancellationToken);
         return new DoctorRun(exitCode, output.ToString(), workingDirectory);

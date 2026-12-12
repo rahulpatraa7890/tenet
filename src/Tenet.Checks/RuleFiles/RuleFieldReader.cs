@@ -45,7 +45,7 @@ internal sealed class RuleFieldReader(RuleFileLabel label)
         {
             if (key is not YamlScalarNode { Value: { } name } || !allowed.Contains(name))
             {
-                Fail(key.Start, $"unknown key in '{what}'. A rule file holds only the fields of SPEC.md §5.3 (FR-19).");
+                Fail(key.Start, $"unknown key in '{what}'. {label.Format}");
                 return fields;
             }
 

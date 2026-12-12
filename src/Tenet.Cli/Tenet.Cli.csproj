@@ -32,4 +32,23 @@
 
   <Import Project="../../tools/ast-grep/AstGrep.targets" />
 
+  <!--
+    DECISIONS P3-3 (d): the pinned ast-grep of the RID being built and Tenet's fixed config ship beside tenet, in the
+    build output and the publish folder; the CLI runs them from there (SPEC.md §7.13). The binary is the one
+    AstGrep.targets fetched and checked; its check runs before the build and before publish (also when publish skips the build), so the file exists and is checked when it is copied.
+  -->
+  <PropertyGroup>
+    <_TenetAstGrepFile Condition="$(AstGrepRid.StartsWith('win-'))">ast-grep.exe</_TenetAstGrepFile>
+    <_TenetAstGrepFile Condition="'$(_TenetAstGrepFile)' == ''">ast-grep</_TenetAstGrepFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="../../tools/ast-grep/$(AstGrepRid)/$(_TenetAstGrepFile)" Link="$(_TenetAstGrepFile)" Visible="false"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../tools/ast-grep/sgconfig.yml" Link="sgconfig.yml" Visible="false"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="VerifyAstGrepBeforeCopy" BeforeTargets="BeforeBuild;PrepareForPublish" DependsOnTargets="VerifyAstGrep" />
+
 </Project>

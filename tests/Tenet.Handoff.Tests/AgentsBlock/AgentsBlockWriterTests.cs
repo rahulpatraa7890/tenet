@@ -191,7 +191,7 @@ public sealed class AgentsBlockWriterTests
     public async Task FR19_ARuleFileThatDoesNotLoad_IsNotListed()
     {
         rules.Rules.Add(FakeRuleFileStore.Rule("good", RuleMode.Warn, "Good."));
-        rules.FileFailures.Add(new Error(ErrorCode.ConfigInvalid, ".tenet/rules/bad.yml is not a valid rule file."));
+        rules.FileFailures.Add(new Tenet.Core.Checks.RuleFileFailure("bad", new Error(ErrorCode.ConfigInvalid, ".tenet/rules/bad.yml is not a valid rule file.")));
         files.Texts[AgentsPath] = $"{Begin}\n{End}\n";
 
         var written = await Writer().UpdateAsync(Token);

@@ -162,6 +162,20 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   the rules folder cannot be read as a whole (a link, too many files) AGENTS.md is left as it is and init reports it.
   AGENTS.md is written only when the block's text changes, and only the text between the markers changes; its line
   breaks and a byte order mark are kept. A block on the first line after a byte order mark is now found.
+- Rule test files `.tenet/rules/tests/<id>.test.yml` (SPEC.md §5.4): `id`, `valid` (code the rule must not hit, 0–100
+  cases) and `invalid` (code it must hit, 1–100 cases), read as data only: at most 256 KiB per file and 64 KiB per
+  case, no other keys, no anchors, aliases or tags, no control characters other than line feed, carriage return and
+  tab; links, more than 500 test files or more than 5,000 entries in the folder load no test file.
+- `tenet rule test [<rule-id>]` runs the rule tests of every rule (also rules in mode `off`), or of one rule, with the
+  bundled ast-grep: each case on its own, on standard input. It prints `pass <id>: <n> valid, <m> invalid cases` or
+  `fail <id>: invalid case 2 is not hit; …` (cases are named by list and number, never shown), one `fail` line per rule
+  file or test file that does not load, per rule without a test file and per test file without a rule, then a
+  summary. Exit 0 when everything passes, 1 for a failure or an unknown id, 2 for an id that is not a slug, 3 when
+  ast-grep cannot run. It writes nothing and opens no database.
+- The pinned ast-grep and Tenet's `sgconfig.yml` are now copied beside `tenet` in the build output and the publish
+  folder; `tenet` runs them from there, each run limited to 30 s.
+- `tenet doctor` gains the `rule-tests` check: it fails when a rule test fails, a rule has no test file, a test file
+  has no rule or does not load, or ast-grep cannot run; with no rules it does not start ast-grep.
 
 ### Changed
 

@@ -17,7 +17,7 @@ public sealed class DoctorTests : IAsyncLifetime
     private const string PreCommitLine = "tenet hook git pre-commit || exit $? # tenet";
 
     private static readonly string[] RepositoryChecks =
-        ["git", "repository", "tenet-folder", "user-config", "repo-config", "claude-code-hooks", "git-hooks", "database", "rule-files"];
+        ["git", "repository", "tenet-folder", "user-config", "repo-config", "claude-code-hooks", "git-hooks", "database", "rule-files", "rule-tests"];
 
     private TempRepository repository = null!;
 
@@ -55,6 +55,45 @@ public sealed class DoctorTests : IAsyncLifetime
         Assert.Equal(1, run.ExitCode);
         Assert.Equal("fail", run.Check("rule-files").Status);
         Assert.Contains(".tenet/rules/no-db.yml", run.Check("rule-files").Text, StringComparison.Ordinal);
+    }
+
+    // SPEC.md §7.14 "every rule test passes" (DECISIONS T1.16-a, P3-3 g), with the real pinned ast-grep: a rule whose
+    // test passes is ok; a rule edited to stop matching its invalid case fails, by rule and case.
+    [Fact]
+    public async Task FR20_AFailingRuleTest_FailsTheRuleTestsCheck()
+    {
+        await InitAsync();
+        repository.Write(".tenet/rules/a-rule.yml", RuleFiles.YamlRuleFileStoreTests.RuleText("a-rule"));
+        repository.Write(".tenet/rules/tests/a-rule.test.yml", RuleFiles.RuleTestFileStoreTests.TestText("a-rule"));
+
+        var passing = await DoctorRun.RunAsync(repository, repository.Root, astGrep: DoctorRun.PinnedAstGrep);
+        repository.Write(
+            ".tenet/rules/a-rule.yml",
+            RuleFiles.YamlRuleFileStoreTests.RuleText("a-rule").Replace("db.$METHOD($$$)", "db.insert($$$)", StringComparison.Ordinal));
+        var failing = await DoctorRun.RunAsync(repository, repository.Root, astGrep: DoctorRun.PinnedAstGrep);
+
+        Assert.Equal("ok", passing.Check("rule-tests").Status);
+        Assert.Equal(1, failing.ExitCode);
+        Assert.Equal("fail", failing.Check("rule-tests").Status);
+        Assert.Contains("a-rule: invalid case 1 is not hit", failing.Check("rule-tests").Text, StringComparison.Ordinal);
+    }
+
+    // P3-3 (g): ast-grep that cannot run fails the check with a message naming it; with no rule it is not needed.
+    [Fact]
+    public async Task FR20_AMissingAstGrep_FailsTheRuleTestsCheck_OnlyWhenThereIsSomethingToTest()
+    {
+        await InitAsync();
+        var nowhere = Path.Combine(repository.Outside, "no-install");
+        var missing = new Tenet.Checks.AstGrep.AstGrepPaths(Path.Combine(nowhere, "ast-grep.exe"), Path.Combine(nowhere, "sgconfig.yml"));
+
+        var empty = await DoctorRun.RunAsync(repository, repository.Root, astGrep: missing);
+        repository.Write(".tenet/rules/a-rule.yml", RuleFiles.YamlRuleFileStoreTests.RuleText("a-rule"));
+        repository.Write(".tenet/rules/tests/a-rule.test.yml", RuleFiles.RuleTestFileStoreTests.TestText("a-rule"));
+        var withRule = await DoctorRun.RunAsync(repository, repository.Root, astGrep: missing);
+
+        Assert.Equal("ok", empty.Check("rule-tests").Status);
+        Assert.Equal("fail", withRule.Check("rule-tests").Status);
+        Assert.Contains("ast-grep", withRule.Check("rule-tests").Text, StringComparison.Ordinal);
     }
 
     [Fact]

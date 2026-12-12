@@ -48,6 +48,20 @@ cat hook.err >&2
 "$publish/$exe" doctor
 "$publish/$exe" doctor | grep -q '^ok   database:' || fail "doctor did not open the database"
 
+# 1b. The ast-grep copied beside tenet really runs from the publish folder (DECISIONS P3-3 d): one rule and its test
+# file pass `tenet rule test` (exit 3 would mean ast-grep is missing or cannot start, for example without its execute bit).
+mkdir -p "$work/rules-repo/.tenet/rules/tests"
+cd "$work/rules-repo"
+git init -q
+printf '%s\n' 'id: no-db' 'summary: No direct database calls.' 'rationale: Keeps queries in one place.' 'mode: warn' \
+  'learned_from:' '  - kind: words' '    by: smoke' 'backtest:' '  past_catches: 0' '  current_hits: 0' \
+  'approved_by: smoke' 'approved_at: 2026-12-11' 'check:' '  engine: ast-grep' '  language: typescript' \
+  '  files: ["src/**/*.ts"]' '  rule:' '    pattern: db.$METHOD($$$)' 'message: Use the repository.' > .tenet/rules/no-db.yml
+printf '%s\n' 'id: no-db' 'valid: ["orders.list();"]' 'invalid: ["db.query(1);"]' > .tenet/rules/tests/no-db.test.yml
+status=0
+"$publish/$exe" rule test || status=$?
+[ "$status" = 0 ] || fail "tenet rule test exited $status from the publish folder"
+
 # 2. The executable alone, without the native SQLite library beside it (SPEC.md §2, §4.2, §7.14). The hook still fails
 # open (Claude Code: exit 1) with a warning naming the library. Doctor, run where a database exists, reports a failed
 # database check naming the library, still prints the other checks, and exits 1.
