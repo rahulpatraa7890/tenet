@@ -806,4 +806,21 @@ public sealed class UninstallHostileTests : IAsyncLifetime
         Assert.Equal("db", repository.Read(".tenet/tenet.db"));
         Assert.NotNull(new DirectoryInfo(repository.PathOf(Path.Combine(".tenet", "logs"))).LinkTarget);
     }
+
+    // DECISIONS P3-10 (b): uninstall, like init, refuses a file in which a marker starts more than one line, or that
+    // has a bare carriage return, behind which a block would be missed (T3.10 review).
+    [Theory]
+    [InlineData("<!-- tenet:begin (generated; do not edit by hand) -->\na\n<!-- tenet:end -->\n<!-- tenet:begin (generated; do not edit by hand) -->\nb\n<!-- tenet:end -->\n")]
+    [InlineData("<!-- tenet:begin (generated; do not edit by hand) -->\n<!-- tenet:begin (generated; do not edit by hand) -->\na\n<!-- tenet:end -->\n")]
+    [InlineData("top\r<!-- tenet:begin (generated; do not edit by hand) -->\rold\r<!-- tenet:end -->\r")]
+    public async Task FR20_AgentsFileWithARepeatedMarkerOrABareCarriageReturn_IsLeftAloneAndReported(string broken)
+    {
+        repository.Write("AGENTS.md", broken);
+
+        var run = await UninstallRun.RunAsync(repository);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Contains("by hand", run.Error, StringComparison.Ordinal);
+        Assert.Equal(broken, repository.Read("AGENTS.md"));
+    }
 }

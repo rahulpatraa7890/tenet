@@ -6,6 +6,16 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-11 (T3.10, the AGENTS.md block writer): P3-10
+
+Before T3.10 the documents did not say what the block writer does when AGENTS.md or its block is missing, when a
+marker is repeated, how large an AGENTS.md it reads outside `init`, whether summaries are redacted or escaped, what a
+failed rules folder means for the block, or whether a local demotion shows in it (S-11).
+
+| # | Decision | Recorded in |
+|---|---|---|
+| P3-10 | (owner, 2026-12-11) (a) Only `tenet init` creates AGENTS.md or appends the block. The writer called from approve, edit and `tenet rule mode` only updates an existing block; with no file or no block it writes nothing and returns an outcome the caller reports as a note to run `tenet init`. (b) A file in which either marker starts more than one line is refused (`FileNotEditable`, fix by hand) by `init`, `uninstall` and the writer alike. (c) AGENTS.md is read with the 4 MiB limit of §7.11 by every reader. (d) Each summary goes through `IRedactor` before it is rendered. (e) Summaries are written verbatim: P3-1 makes them one line with no control or format character, and markers are recognised only at the start of a line, so a summary cannot end or fake the block; hostile-summary tests prove the block still parses and round-trips. (f) A failure of the rules folder as a whole leaves AGENTS.md untouched and is returned; a single rule file that does not load is just not listed. (g) The block uses the mode in the rule file, never a local demotion (§7.12). Settled by the documents and confirmed: only `warn` and `block` rules are listed, ordinal by rule id (R-CODE-12); only the text between the markers changes; nothing is written when the text is unchanged; the file's line break is kept (CRLF when it has one, else LF). `IAgentsBlockWriter` is in `Tenet.Core`, implemented in `Tenet.Handoff` over `IRuleFileStore` and `IGuardedFiles`, wired in `CompositionRoot`; `init` lists approved rules from T3.10 on (T1.15-g). (h) After the T3.10 security review (2026-12-11, approved with comments): the begin marker counts only as `<!-- tenet:begin` followed by a space or `-->`, and the end marker only as exactly `<!-- tenet:end -->`, so a line such as `<!-- tenet:beginners -->` is user text; the "appear more than once" refusal names the 1-based lines of the repeated markers and no text from the file; a file holding a carriage return not followed by a line feed is refused by `init`, `uninstall` and the writer (a CR-only AGENTS.md hid its block, so init appended a second one); the writer reports how many rule files did not load and `init` prints one note with that number and no names; `InstallAsync` never reports "not installed", and init treats it as a bug | SPEC §5.5 |
+
 ## Decided by the owner on 2026-12-11 (T3.4, the `rule_candidates` table and its store): P3-4
 
 ARCHITECTURE §5 listed `rule_candidates` with no column for the rule id, rationale, language, globs or message that

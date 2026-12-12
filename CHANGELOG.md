@@ -13,7 +13,7 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
 
 - `tenet --version` prints the version, `0.1.0`.
 - `tenet init [--no-hooks]` sets up a repository: `.tenet/config.yml` with the default settings, `.gitignore`
-  entries for Tenet's local files, the AGENTS.md block (no rules yet), the `@AGENTS.md` line in CLAUDE.md, the
+  entries for Tenet's local files, the AGENTS.md block (listing the approved rules), the `@AGENTS.md` line in CLAUDE.md, the
   Claude Code hooks in `.claude/settings.json` (`tenet hook claude-code session-start|model-switch|post-tool-use|stop`,
   each with `"timeout": 2`) and the git pre-commit and post-commit hooks, and a user config with `provider: none` when
   there is none. It adds to what is there and never replaces it: husky, lefthook, the pre-commit framework and a
@@ -155,6 +155,22 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   AI tool and git do not wait for it; a start that fails, or a hook already out of time, is logged and the hook goes
   on as before.
 - The database gains the `leases` table (migration 007), which keeps one `tenet learn` running at a time.
+- The AGENTS.md block lists the approved rules in `warn` or `block` mode, ordinal by id, as `- [<id>] <summary>`,
+  using the mode in each rule file (a rule in `off` or `shadow` mode is not listed). Summaries are redacted with the
+  built-in secret kinds and `redaction.extra_patterns`. `tenet init` lists them from now on; a rule file that does not
+  load is not listed (init adds the note `<n> rule file(s) did not load; run tenet doctor.`, without names), and when
+  the rules folder cannot be read as a whole (a link, too many files) AGENTS.md is left as it is and init reports it.
+  AGENTS.md is written only when the block's text changes, and only the text between the markers changes; its line
+  breaks and a byte order mark are kept. A block on the first line after a byte order mark is now found.
+
+### Changed
+
+- `tenet init` and `tenet uninstall` leave AGENTS.md unchanged, and report it (exit 1), when either Tenet marker
+  starts more than one line (the message names the lines): Tenet cannot tell which block is its own. Fix the markers
+  by hand. Before, the first begin and end markers were used and a second block was left in place. The same holds for
+  an AGENTS.md with a carriage return not followed by a line feed, behind which a block could be missed.
+- The begin marker is recognised only as `<!-- tenet:begin` followed by a space or `-->`; a line such as
+  `<!-- tenet:beginners -->` is now left alone as your own text.
 
 ### Fixed
 

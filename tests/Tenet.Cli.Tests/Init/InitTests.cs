@@ -1,5 +1,10 @@
 using System.Text.Json;
+using Tenet.Cli.Init;
+using Tenet.Cli.Tests.RuleFiles;
 using Tenet.Core.Config;
+using Tenet.Core.Handoff;
+using Tenet.Core.Init;
+using Tenet.Core.Results;
 
 namespace Tenet.Cli.Tests.Init;
 
@@ -256,5 +261,74 @@ public sealed class InitTests : IAsyncLifetime
             Assert.Equal(command, handler.GetProperty("command").GetString());
             Assert.Equal(2, handler.GetProperty("timeout").GetInt32());
         }
+    }
+
+    // T1.15-g, SPEC.md §5.5: from T3.10 init lists the approved rules in warn or block mode.
+    [Fact]
+    public async Task FR16_ApprovedRules_AreListedInTheAgentsBlock()
+    {
+        repository.Write(".tenet/rules/a-rule.yml", YamlRuleFileStoreTests.RuleText("a-rule"));
+        repository.Write(".tenet/rules/off-rule.yml", YamlRuleFileStoreTests.RuleText("off-rule").Replace("mode: warn", "mode: off", StringComparison.Ordinal));
+
+        var run = await InitRun.RunAsync(repository);
+
+        Assert.True(run.ExitCode == 0, run.ToString());
+        var agents = repository.Read("AGENTS.md");
+        Assert.Contains("## Project rules (enforced by Tenet)\n- [a-rule] No direct database calls in routes.\n\nMessages", agents, StringComparison.Ordinal);
+        Assert.DoesNotContain("off-rule", agents, StringComparison.Ordinal);
+    }
+
+    // T3.10 review: rule files that did not load are counted in one note, without their names (repository text).
+    [Fact]
+    public async Task FR16_RuleFilesThatDoNotLoad_AreCountedInANote()
+    {
+        repository.Write(".tenet/rules/a-rule.yml", YamlRuleFileStoreTests.RuleText("a-rule"));
+        repository.Write(".tenet/rules/broken-one.yml", "id: broken-one\n");
+        repository.Write(".tenet/rules/broken-two.yml", "id: broken-two\n");
+
+        var run = await InitRun.RunAsync(repository);
+
+        Assert.True(run.ExitCode == 0, run.ToString());
+        Assert.Contains("tenet init: note: 2 rule file(s) did not load; run `tenet doctor`.", run.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("broken", run.Output + run.Error, StringComparison.Ordinal);
+        Assert.Contains("- [a-rule] ", repository.Read("AGENTS.md"), StringComparison.Ordinal);
+    }
+
+    // InstallAsync never reports NotInstalled; the step treats it as a bug rather than as "already has the block".
+    [Fact]
+    public async Task AgentsBlockStep_NotInstalledFromInstall_Throws()
+    {
+        await InitRun.RunAsync(repository);
+        var step = new AgentsBlockStep(_ => Result<IAgentsBlockWriter>.Success(new NotInstalledWriter()));
+        var context = new InitContext(repository.Root, new YamlRepoConfig(repository.Root).Load().Value, NoHooks: false);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => step.RunAsync(context, TestContext.Current.CancellationToken));
+    }
+
+    private sealed class NotInstalledWriter : IAgentsBlockWriter
+    {
+        private static readonly Task<Result<AgentsBlockWrite>> NotInstalled =
+            Task.FromResult(Result<AgentsBlockWrite>.Success(new AgentsBlockWrite(AgentsBlockOutcome.NotInstalled, 0)));
+
+        public Task<Result<AgentsBlockWrite>> UpdateAsync(CancellationToken cancellationToken) => NotInstalled;
+
+        public Task<Result<AgentsBlockWrite>> InstallAsync(CancellationToken cancellationToken) => NotInstalled;
+    }
+
+    // DECISIONS P3-10 (b): a repeated marker leaves Tenet unable to tell which block is its own.
+    [Theory]
+    [InlineData("<!-- tenet:begin (generated; do not edit by hand) -->\na\n<!-- tenet:end -->\n<!-- tenet:begin (generated; do not edit by hand) -->\nb\n<!-- tenet:end -->\n")]
+    [InlineData("<!-- tenet:begin (generated; do not edit by hand) -->\na\n<!-- tenet:end -->\n<!-- tenet:end -->\n")]
+    [InlineData("top\r<!-- tenet:begin (generated; do not edit by hand) -->\rold\r<!-- tenet:end -->\r")]
+    [InlineData("Our rules\rUse tabs.\r")]
+    public async Task FR16_AgentsFileWithARepeatedMarkerOrABareCarriageReturn_IsLeftAloneAndReported(string broken)
+    {
+        repository.Write("AGENTS.md", broken);
+
+        var run = await InitRun.RunAsync(repository);
+
+        Assert.Equal(1, run.ExitCode);
+        Assert.Contains("by hand", run.Error, StringComparison.Ordinal);
+        Assert.Equal(broken, repository.Read("AGENTS.md"));
     }
 }
