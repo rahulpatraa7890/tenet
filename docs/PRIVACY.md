@@ -2,8 +2,8 @@
 
 Tenet runs on your machine. It has no telemetry, no crash reporting and no update check. It sends nothing anywhere,
 with one exception: while `tenet learn` runs, it sends the redacted inputs listed below to the LLM provider that
-you choose in your user config.
-<!-- REQUIREMENTS §5 Network, Privacy; FR-19; SPEC §7.13 "No network"; RULES R-SEC-3, R-SEC-14 -->
+you choose in your user config, with your API key as the request's credential.
+<!-- REQUIREMENTS §5 Network, Privacy; FR-19; SPEC §7.13 "No network"; SPEC §5.1 (provider, endpoint, key variable); RULES R-SEC-3, R-SEC-14 -->
 
 ## What leaves your machine
 
@@ -12,15 +12,16 @@ command and every hook works offline: `check`, the hooks, `doctor`, `review`, `i
 `rule import`, `sync --history` and `profiles --scorecard`.
 <!-- REQUIREMENTS §5 Network; SPEC §7.13 "No network"; RULES R-SEC-14 -->
 
-Tenet's own git calls cannot be made to open a connection: they turn off lazy fetch from a promisor remote, so a
-repository's `core.sshCommand` is never used.
-<!-- SPEC §7.13 "Git calls" (--no-lazy-fetch; hostile-repository tests) -->
+Tenet's git calls turn off lazy fetch from a promisor remote, so a repository setting such as `core.sshCommand`
+cannot be used to make them reach the network.
+<!-- SPEC §7.13 "Git calls" (--no-lazy-fetch: "no fetch from a promisor remote, so no core.sshCommand and no network") -->
 
 **`tenet learn` can start without you typing it.** When `learning.auto` is on (the default), the Claude Code Stop
 hook and the git post-commit hook start `tenet learn` in the background. To keep it from starting, set
 `learning.auto: false` in `.tenet/config.yml`. To turn learning off completely, set `llm.provider: none` in your user
-config; `tenet learn` then reports that learning is off and makes no call.
-<!-- SPEC §3.1 (stop, post-commit rows); SPEC §5.2 learning.auto; SPEC §9 ("With llm.provider: none ...") -->
+config; `tenet learn` then reports that learning is off and makes no call. With no user config at all, the
+provider counts as `none`, so nothing is sent until you configure a provider.
+<!-- SPEC §3.1 (stop, post-commit rows); SPEC §5.2 learning.auto; SPEC §9 ("With llm.provider: none ..."; "Run order and output": "no user config at all counts as none") -->
 
 ### What `tenet learn` sends to the LLM
 
@@ -44,17 +45,21 @@ before C1 and are never sent.
 <!-- SPEC §9.1 item 1 -->
 
 **With a local model** (`provider: ollama` and its default endpoint `http://localhost:11434/v1`), the requests go to
-your own machine and nothing leaves it.
-<!-- REQUIREMENTS §5 Privacy ("With Ollama nothing leaves the machine"); SPEC §5.1 default endpoints -->
+your own machine and nothing leaves it. With any other endpoint, including an Ollama host on another machine, the
+inputs go to that host. How a cloud provider keeps or logs the requests it receives is up to that provider, not
+Tenet; check its terms.
+<!-- REQUIREMENTS §5 Privacy ("With Ollama nothing leaves the machine"); SPEC §5.1 default endpoints and base_url (optional for ollama); the provider sentence was added at review (coordinator, T6.6 review) and states only that Tenet does not control it -->
+
 
 **Where the requests go is set only by you.** The provider, endpoint, models and API key come only from your user
 config and environment; a repository cannot change them. A proxy is used only when `HTTPS_PROXY` (or
 `https_proxy`) is set.
 <!-- SPEC §5.1; SPEC §7.13 "LLM settings"; REQUIREMENTS FR-19 -->
 
-**Your API key** is read only from an environment variable. Tenet never writes it to a config file, a log, the
+**Your API key** is read only from an environment variable and is sent to the configured endpoint as the request's
+credential; the provider sees each request as it would from any HTTPS client. Tenet never writes it to a config file, a log, the
 database, a test fixture or a rule file, and `tenet doctor` never prints it.
-<!-- SPEC §5.1 (keys from environment variables); SPEC §7.14 ("never printed"); RULES R-SEC-2 -->
+<!-- SPEC §5.1 (keys from environment variables, sent to the provider's endpoint; code: src/Tenet.Agent/Llm/AnthropicChatClient.cs x-api-key header); SPEC §7.14 ("never printed"); RULES R-SEC-2 -->
 
 ## Secrets
 
@@ -81,12 +86,12 @@ an unquoted plain word assigned to `password` in code is kept.
 | `.tenet/HANDOFF.md` | One section per active session: your latest request, progress, files not yet committed; a session is dropped 7 days after its last update | No, unless `handoff.commit: true` |
 | `.tenet/installed.yml` | Yes/no flags for what `tenet init` created | No (git-ignored) |
 | `.tenet/config.yml` | Repository settings; never an LLM setting or a key | Yes |
-| `.tenet/rules/` | Approved rules. A rule records who approved it, the commit ids or session id it was learned from, and for a rule stated in words, the git user name of who stated it | Yes |
+| `.tenet/rules/` | Approved rules. A rule records who approved it, the commit ids or session id it was learned from, for a rule stated in words, the git user name of who stated it, and for an imported rule, the pack name and the source rule id | Yes |
 | `.tenet/rules/tests/` | Code examples each rule must or must not match, taken from the corrections it was learned from; redacted | Yes |
 | `AGENTS.md`, `CLAUDE.md` | The block that lists approved rules; one include line | Yes |
 | Hook configs, `.git/hooks`, `.gitignore` | Tenet's hook commands and ignore entries | Depends on your setup |
 | User config: `%APPDATA%\tenet\config.yml` (Windows), `$XDG_CONFIG_HOME/tenet/config.yml` or `~/.config/tenet/config.yml` | Your LLM provider, endpoint, models, the name of the key variable and the call budget; never the key | No (outside the repository) |
-<!-- SPEC §5.1-§5.7, §5.9, §7.11 (.gitignore entries, installed.yml); ARCHITECTURE §5, §6; RULES R-SEC-6 -->
+<!-- SPEC §5.1-§5.7, §5.9, §7.17 step 5 and §7.20 step 5 (learned_from), §7.11 (.gitignore entries, installed.yml); ARCHITECTURE §5, §6; RULES R-SEC-6 -->
 
 Tenet also writes, only when you run the command: the source files changed by `tenet fix`, and the pack file you name
 with `tenet rule export --out`.
