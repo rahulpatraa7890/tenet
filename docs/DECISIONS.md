@@ -6,6 +6,16 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-12 (rule ids of only digits, branch `fix/digit-only-rule-id`): G3-b
+
+`tenet backtest <arg>` reads an argument made only of digits as a candidate id (P3-6 (b)), but a rule id was any slug
+(SPEC §5.3), so a rule with the id `2024` could be loaded yet never be backtested by its id. The id G3-b was given by
+the owner; no G3-a is recorded on main.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| G3-b | (owner, 2026-12-12) A rule id made only of digits (`^[0-9]+$`, such as `2024`) is refused; an id that holds a letter or a dash as well (`2024-2`, `v2`) stays valid. The check is made in one place, `RuleId.IsValid`, so it holds wherever a rule id is checked: rule file names and saves, rule test files, `tenet rule test <id>`, candidate rules (call C3's validation), the `learned_from` `source_rule`, the database keys and the rule index. Each refusal names the rule ("not only digits") without echoing the value. Before 1.0 this format change is allowed in a minor version (R-VER-3); it is listed under Changed in CHANGELOG.md. Agent's choice, for review: `RuleId.IsValid` is also the check for pack names (`learned_from` `pack`, a candidate's source pack, SPEC §5.8 `name`), which SPEC §5.3 already defines "as `id`", so a pack name of only digits is refused as well; no pack file has been written by a released Tenet. | SPEC §2, §5.3, §5.8; CHANGELOG.md |
+
 ## Decided by the owner on 2026-12-12 (early phase-4 wave, T4.2 and T4.4): W4-a
 
 | # | Decision | Recorded in |
