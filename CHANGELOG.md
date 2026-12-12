@@ -183,8 +183,12 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   tracked files as they are now. Commits are shown by their first 12 characters, never as a URL. A commit or file
   version too large to read is skipped and counted. A repository with more than 200,000 tracked files, or a folder whose index listing is over 1 MiB, gives incomplete current hits, and the output says so. File names and messages are escaped for the terminal. Exit 0 when done (also in a repository with no commit), 1 for a
   git or ast-grep failure or a timeout (60 s per git call and per ast-grep run), 2 for no argument, an unknown rule
-  id, a rule file that does not load, no `.tenet/`, an invalid config, or a candidate id (an argument of only digits;
-  `tenet: backtest: candidate ids are not supported yet.`).
+  id, a rule file that does not load, no `.tenet/` or an invalid config.
+- `tenet backtest <candidate-id>` (an argument of only digits) re-runs the backtest of a proposed rule candidate, prints
+  it like a rule's, stores the new evidence in the candidate (unlabelled: labels from `tenet learn` are not kept; no LLM
+  call) and ends with `tenet: backtest <candidate-id>: evidence stored.`. An approved candidate exits 2 and names its
+  rule id to use instead; a rejected one, an unknown candidate id or a stored check that no longer passes the rule
+  field checks exits 2; a busy database exits 1.
 
 ### Changed
 

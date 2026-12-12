@@ -242,7 +242,7 @@ internal static class CompositionRoot
     /// <summary>
     /// The objects of <c>tenet backtest</c> for the repository at <paramref name="repositoryRoot"/> (SPEC.md §7.6; DECISIONS
     /// P3-6): its repo config and log, the rule files, hardened git and the bundled ast-grep, each process with a 60 s limit
-    /// (P3-6 (m)). No database and no LLM. <paramref name="astGrep"/> is the ast-grep beside tenet (P3-3 (d)).
+    /// (P3-6 (m)). No LLM; the database only for a candidate (P3-6b). <paramref name="astGrep"/> is the ast-grep beside tenet (P3-3 (d)).
     /// </summary>
     internal static Result<BacktestGraph> OpenBacktest(string repositoryRoot, AstGrepPaths astGrep)
     {
@@ -271,7 +271,21 @@ internal static class CompositionRoot
             loggers.CreateLogger<Backtester>(),
             BacktestLimits.Default);
         var service = new RuleBacktestService(new YamlRuleFileStore(repositoryRoot, new GuardedFiles()), backtester);
-        return Result<BacktestGraph>.Success(new BacktestGraph(service, loggers));
+
+        // DECISIONS P3-6b: a candidate's backtest opens the database (checked and migrated like sync and learn) and stores
+        // the evidence; a rule's does not open it.
+        async Task<Result<CandidateBacktestService>> Candidates(CancellationToken cancellationToken)
+        {
+            var database = await RepositoryDatabase.OpenAsync(
+                repositoryRoot, SqliteConnectionFactory.DefaultBusyTimeout, gitRunner, checkTracked: true, new SystemClock(), cancellationToken)
+                .ConfigureAwait(false);
+            return database.IsSuccess
+                ? Result<CandidateBacktestService>.Success(new CandidateBacktestService(
+                    new SqliteRuleCandidateStore(database.Value), new CandidateRuleParser(), backtester, redactor.Value))
+                : Result<CandidateBacktestService>.Failure(database.Error);
+        }
+
+        return Result<BacktestGraph>.Success(new BacktestGraph(service, Candidates, loggers));
     }
 
     private static GitClient CreateGitClient(string repositoryRoot) => new(GitRunner(), repositoryRoot);
