@@ -1,0 +1,197 @@
+using Tenet.Cli.Tests.Capture;
+using Tenet.Cli.Tests.Doctor;
+using Tenet.Cli.Tests.Learn;
+using Tenet.Core.Capture;
+using Tenet.Core.Config;
+
+namespace Tenet.Cli.Tests.Backtest;
+
+/// <summary>
+/// <c>tenet backtest &lt;rule-id&gt;</c> through the CLI's composition root (SPEC.md §2, §7.6; DECISIONS P3-6 (k), (l)),
+/// on a real repository with the pinned ast-grep the build fetched and checked: one test per exit code.
+/// </summary>
+[Trait("Category", "Integration")]
+public sealed class BacktestVerbTests : IDisposable
+{
+    private const string NoConsole = """
+        id: no-console
+        summary: No console.log in src.
+        rationale: Logs go through the logger.
+        mode: warn
+        learned_from:
+          - kind: words
+            by: you
+        backtest:
+          past_catches: 0
+          current_hits: 0
+        approved_by: you
+        approved_at: 2026-12-11
+        check:
+          engine: ast-grep
+          language: typescript
+          files: ["src/**"]
+          rule:
+            pattern: console.log($$$)
+        message: Use the logger.
+
+        """;
+
+    private readonly CaptureRepository repository = CaptureRepository.Create();
+    private readonly string configFolder = Directory.CreateTempSubdirectory("tenet-tests-user-config-").FullName;
+
+    public void Dispose()
+    {
+        repository.Dispose();
+        Directory.Delete(configFolder, recursive: true);
+    }
+
+    [Fact]
+    public void FR08_Backtest_PrintsTheCountsCatchesAndHits_WritesNothing_AndExitsZero()
+    {
+        WriteRule("no-console", NoConsole);
+        Directory.CreateDirectory(Path.Combine(repository.Root, "src"));
+        var added = repository.Commit("src/a.ts", "console.log(1);\n", "add a log");
+        var fixedBy = repository.Commit("src/a.ts", "logger.info(1);\n", "use the logger");
+        repository.Commit("src/b.ts", "x();\nconsole.log(2);\n", "another log");
+        var rule = File.ReadAllText(RulePath("no-console"));
+
+        var (exitCode, stdout, stderr) = Backtest("no-console");
+
+        Assert.Equal((0, ""), (exitCode, stderr));
+        Assert.Equal(
+            "tenet: backtest no-console: 1 past catch(es) in the last 3 commit(s) touching its files; 1 current hit(s).\n"
+            + $"past catch   {added[..12]}  src/a.ts:1  (fixed in {fixedBy[..12]})\n"
+            + "current hit  src/b.ts:2\n",
+            stdout);
+        Assert.Equal(rule, File.ReadAllText(RulePath("no-console")));
+        Assert.False(File.Exists(repository.DatabasePath));
+    }
+
+    [Fact]
+    public void FR08_Backtest_InARepositoryWithNoCommit_ExitsZero()
+    {
+        using var empty = CaptureRepository.Create(withCommit: false);
+        Directory.CreateDirectory(Path.Combine(empty.Root, ".tenet", "rules"));
+        File.WriteAllText(Path.Combine(empty.Root, ".tenet", "rules", "no-console.yml"), NoConsole.ReplaceLineEndings("\n"));
+
+        var (exitCode, stdout, _) = Backtest("no-console", empty.Root);
+
+        Assert.Equal(0, exitCode);
+        Assert.StartsWith("tenet: backtest no-console: 0 past catch(es) in the last 0 commit(s)", stdout, StringComparison.Ordinal);
+    }
+
+    // R-SEC-9: a file name with an escape sequence is printed escaped. Windows refuses control characters in names.
+    [Fact]
+    public void FR08_AFileNameWithAnEscapeSequence_IsPrintedEscaped()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows refuses a control character in a file name.");
+        WriteRule("no-console", NoConsole);
+        Directory.CreateDirectory(Path.Combine(repository.Root, "src"));
+        repository.Commit("src/\u001b[31m.ts", "console.log(1);\n", "a log in an odd name");
+
+        var (exitCode, stdout, _) = Backtest("no-console");
+
+        Assert.Equal(0, exitCode);
+        Assert.DoesNotContain('\u001b', stdout);
+        Assert.Contains("current hit  src/\\x1B[31m.ts:1", stdout, StringComparison.Ordinal);
+    }
+
+    // DECISIONS P3-6 (b): candidate ids come with PLAN T3.6b.
+    [Fact]
+    public void FR08_ACandidateId_ExitsTwo_UntilT36b()
+    {
+        var (exitCode, stdout, stderr) = Backtest("42");
+
+        Assert.Equal((2, "", "tenet: backtest: candidate ids are not supported yet.\n"), (exitCode, stdout, stderr));
+    }
+
+    [Fact]
+    public void FR08_AnUnknownRuleId_ExitsTwo()
+    {
+        WriteRule("no-console", NoConsole);
+
+        var (exitCode, _, stderr) = Backtest("no-such-rule");
+
+        Assert.Equal(2, exitCode);
+        Assert.StartsWith("tenet: backtest failed: no approved rule has this id", stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FR08_ARuleFileThatDoesNotLoad_ExitsTwo_WithItsReason()
+    {
+        WriteRule("no-console", NoConsole.Replace("mode: warn", "mode: loud", StringComparison.Ordinal));
+
+        var (exitCode, _, stderr) = Backtest("no-console");
+
+        Assert.Equal(2, exitCode);
+        Assert.StartsWith("tenet: backtest failed: .tenet/rules/no-console.yml:", stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FR08_NoArgument_ExitsTwo()
+    {
+        var (exitCode, _, _) = Run(repository.Root, "backtest");
+
+        Assert.Equal(2, exitCode);
+    }
+
+    [Fact]
+    public void FR08_OutsideATenetRepository_ExitsTwo()
+    {
+        using var bare = CaptureRepository.Create(config: null);
+
+        var (exitCode, _, stderr) = Backtest("no-console", bare.Root);
+
+        Assert.Equal(2, exitCode);
+        Assert.StartsWith("tenet: no Tenet repository here", stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FR08_AnInvalidRepoConfig_ExitsTwo()
+    {
+        using var broken = CaptureRepository.Create(config: "version: 1\nnot_a_key: 1\n");
+
+        var (exitCode, _, stderr) = Backtest("no-console", broken.Root);
+
+        Assert.Equal(2, exitCode);
+        Assert.StartsWith("tenet: backtest failed: ", stderr, StringComparison.Ordinal);
+    }
+
+    // A rule ast-grep rejects is a check engine failure: exit 1.
+    [Fact]
+    public void FR08_ACheckEngineFailure_ExitsOne()
+    {
+        WriteRule("no-console", NoConsole.Replace("pattern: console.log($$$)", "kind: no_such_kind", StringComparison.Ordinal));
+        Directory.CreateDirectory(Path.Combine(repository.Root, "src"));
+        repository.Commit("src/a.ts", "console.log(1);\n", "add a log");
+
+        var (exitCode, stdout, stderr) = Backtest("no-console");
+
+        Assert.Equal((1, ""), (exitCode, stdout));
+        Assert.StartsWith("tenet: backtest failed: ", stderr, StringComparison.Ordinal);
+    }
+
+    private string RulePath(string id) => Path.Combine(repository.Root, ".tenet", "rules", id + ".yml");
+
+    private void WriteRule(string id, string text)
+    {
+        Directory.CreateDirectory(Path.Combine(repository.Root, ".tenet", "rules"));
+        File.WriteAllText(RulePath(id), text.ReplaceLineEndings("\n"));
+    }
+
+    private (int ExitCode, string Stdout, string Stderr) Backtest(string id, string? workingDirectory = null) =>
+        Run(workingDirectory ?? repository.Root, "backtest", id);
+
+    private (int ExitCode, string Stdout, string Stderr) Run(string workingDirectory, params string[] args)
+    {
+        using var stdout = new StringWriter { NewLine = "\n" };
+        using var stderr = new StringWriter { NewLine = "\n" };
+        var folders = new ConfigFolders(OperatingSystem.IsWindows(), configFolder, configFolder, configFolder);
+        var environment = new CliEnvironment(stdout, stderr, workingDirectory, folders, new ClaudeHome(repository.ClaudeFolder, null))
+        {
+            AstGrep = DoctorRun.PinnedAstGrep,
+        };
+        var exitCode = CompositionRoot.Run(args, environment, new ScriptedLearnLlm(), new RecordingStarter());
+        return (exitCode, stdout.ToString(), stderr.ToString());
+    }
+}

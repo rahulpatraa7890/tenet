@@ -10,4 +10,7 @@
     <EmbeddedResource Include="Llm/Prompts/*.md" LogicalName="Tenet.Agent.Tests.Prompts.%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <!-- The backtest tests run the pinned ast-grep: fetch and check it before this project builds (DECISIONS P3-2 f). -->
+  <Import Project="../../tools/ast-grep/AstGrep.targets" />
+
 </Project>

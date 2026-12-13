@@ -9,7 +9,7 @@ namespace Tenet.Core.Git;
 /// <see cref="GitClient"/> (<see cref="HardenedGit"/>, SPEC.md §7.13). The runner it is given carries the time limit
 /// (R-PERF-4); the repository root comes from Tenet, never from repository content.
 /// </summary>
-public sealed partial class GitIndex : IGitIndex
+public sealed partial class GitIndex : IGitIndex, IGitIndexListing
 {
     // The index mode of a gitlink: a submodule's commit recorded in place of a folder.
     private const string GitlinkMode = "160000 ";
@@ -20,9 +20,14 @@ public sealed partial class GitIndex : IGitIndex
     public GitIndex(IProcessRunner runner, string repositoryRoot) => git = new HardenedGit(runner, repositoryRoot);
 
     /// <inheritdoc />
-    public async Task<Result<IReadOnlyList<GitIndexEntry>>> EntriesAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken)
+    public Task<Result<IReadOnlyList<GitIndexEntry>>> EntriesAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken) =>
+        ListAsync(paths, GitOutputLimits.IndexListing, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<Result<IReadOnlyList<GitIndexEntry>>> ListAsync(IReadOnlyList<string> paths, int maxOutputBytes, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(paths);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxOutputBytes, 1);
         if (paths.Count == 0)
         {
             return Result<IReadOnlyList<GitIndexEntry>>.Success([]);
@@ -38,7 +43,7 @@ public sealed partial class GitIndex : IGitIndex
         // committed as `.Tenet/TENET.db`, which a case-insensitive file system checks out as the same file.
         var listed = await git.RunAsync(
             GitCommandLine.Plain(
-                safety.Value, "ls-files", ["-z", "--stage", "--", .. paths.Select(path => ":(literal,icase)" + path)], GitOutputLimits.IndexListing),
+                safety.Value, "ls-files", ["-z", "--stage", "--", .. paths.Select(path => ":(literal,icase)" + path)], maxOutputBytes),
             cancellationToken).ConfigureAwait(false);
         return listed.IsSuccess ? Entries(listed.Value.StandardOutput) : Result<IReadOnlyList<GitIndexEntry>>.Failure(listed.Error);
     }
