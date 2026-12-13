@@ -23,6 +23,38 @@ pinned [ast-grep](https://ast-grep.github.io/) binary beside it.
    confirmed on a live Cursor before release), at git pre-commit and in CI, in under
    two seconds, with no LLM call. Failures go straight back to the model with the fix.
 
+```mermaid
+flowchart LR
+    subgraph IN["What Tenet reads"]
+        CC["Claude Code sessions<br/>(transcripts, via hooks)"]
+        GIT["Git history<br/>(commits, via post-commit hook)"]
+    end
+
+    DB[("Local store<br/>.tenet/tenet.db<br/>secrets redacted")]
+    LEARN["tenet learn<br/>(the only LLM step)<br/>find corrections → cluster →<br/>write ast-grep rule → validate → backtest"]
+    CAND["Candidate rules<br/>+ backtest evidence"]
+    DEV(["Developer<br/>tenet review:<br/>approve / edit / reject"])
+    RULES[".tenet/rules/*.yml<br/>+ AGENTS.md block<br/>(committed, reviewed in PRs)"]
+
+    subgraph ENF["Enforced checks: plain code, no LLM, under 2 s"]
+        HOOK["AI tool hooks<br/>(Claude Code, Cursor)"]
+        PRE["git pre-commit"]
+        CI["CI<br/>tenet check --changed --ci"]
+    end
+
+    CC --> DB
+    GIT --> DB
+    DB --> LEARN --> CAND --> DEV
+    DEV -- "approve" --> RULES
+    RULES --> HOOK
+    RULES --> PRE
+    RULES --> CI
+    HOOK -- "rule broken: rule, file:line, fix<br/>back to the model" --> MODEL["AI model"]
+```
+
+Nothing reaches `.tenet/rules/` without a developer's approval. A developer marks a false alarm with `tenet wrong`;
+a rule with too many false alarms is demoted on that developer's machine only. Tenet never promotes a rule by itself.
+
 ## Repository map
 
 | Path | What is there |
@@ -36,6 +68,7 @@ pinned [ast-grep](https://ast-grep.github.io/) binary beside it.
 | [`docs/proposals/`](docs/proposals) | Design proposals and their approval status |
 | [`docs/research/`](docs/research) | Background research |
 | [`docs/agents/`](docs/agents) | The prompt that starts or resumes an AI coding session |
+| [`docs/demo/`](docs/demo) | Demo video preparation: storyboard, narration script, VHS tapes, assets list |
 | [`spikes/`](spikes) | Throw-away Phase 0 experiments |
 | [`AGENTS.md`](AGENTS.md) | Rules every AI agent working in this repository must follow |
 
