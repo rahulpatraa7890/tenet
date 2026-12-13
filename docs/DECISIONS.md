@@ -6,6 +6,12 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-12 (continuous independent waves): W-b
+
+| # | Decision | Recorded in |
+|---|---|---|
+| W-b | (owner, 2026-12-12) Agents keep working all day on every PLAN task whose dependencies are merged, across phases, instead of waiting for each gate. First wave beside the running lanes: T4.7 (bypass guard), T4.13 (cross-platform hook tests), T5.3 (handoffs migration and state builder), T6.3 (checksums, notices, LICENSE, SECURITY.md) and T6.6 (PRIVACY.md). Later tasks start as soon as what they need is merged; for example, T4.1 after T3.7, and T4.3 after T4.1 and T4.2. Not started without the owner: work needing the owner's accounts, certificates or live tools (T4.8 Cursor payloads, T6.2 signing, T6.4 package channels, T6.8 clean machines), anything outward-facing (releases, publishing). Gates are unchanged: a phase closes only when its gate passes, and each task keeps its own branch, worktree and review (R-REV); security-sensitive tasks (R-REV-4) still need the owner's review. Migrations keep merge-order numbers (P2-1) | PLAN.md (this file) |
+
 ## Decided by the owner on 2026-12-12 (T3.6b, `tenet backtest <candidate-id>`): P3-6b
 
 T3.6b (P3-6 (a)) re-runs a candidate's backtest and stores `backtest_json`, but the documents did not say what
