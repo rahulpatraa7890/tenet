@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Tenet.Agent.Learning;
 using Tenet.Agent.Tests.Llm;
+using Tenet.Checks.RuleFiles;
 using Tenet.Core.Backtests;
 using Tenet.Core.Checks;
 using Tenet.Core.Domain;
@@ -145,6 +146,31 @@ public sealed class WordsRuleServiceTests : IAsyncLifetime
         Assert.Equal((WordsRuleOutcome.Failed, ErrorCode.ExampleInvalid), (run.Outcome, run.Failure?.Code));
         Assert.Equal(["write", "confirm"], steps);
         Assert.Empty((await candidates.ListProposedAsync(Token)).Value);
+    }
+
+    public static TheoryData<string, string[]> BrokenScopes() => new()
+    {
+        { "cobol", ["src/routes/**/*.ts"] },
+        { "typescript", ["/etc/passwd"] },
+        { "typescript", ["../x.ts"] },
+        { "typescript", [] },
+    };
+
+    // DECISIONS P3-11 (t): the confirmed language and globs are checked again as for C6's output; a confirmation that
+    // fails is refused before any generation (so before any C3 call), and nothing is stored.
+    [Theory]
+    [MemberData(nameof(BrokenScopes))]
+    public async Task FR22_AConfirmedLanguageOrGlobThatIsNotValid_IsRefused_BeforeGeneration(string language, string[] globs)
+    {
+        confirmation.Answer = proposed => proposed with { Language = language, Files = [.. globs.Select(Redact)] };
+
+        var run = await Service().RunAsync(Request(), Token);
+
+        Assert.Equal((WordsRuleOutcome.Failed, ErrorCode.ExampleInvalid), (run.Outcome, run.Failure?.Code));
+        Assert.Equal(["write", "confirm"], steps);
+        Assert.Null(generator.Confirmed);
+        Assert.Empty((await candidates.ListProposedAsync(Token)).Value);
+        Assert.Null(await fixture.RowAsync());
     }
 
     // SPEC.md §7.17, DECISIONS P3-11 (m): no rule after the last attempt is a result with its reason; nothing stored.
@@ -351,6 +377,7 @@ public sealed class WordsRuleServiceTests : IAsyncLifetime
         judge,
         candidates,
         fixture.Database.Redactor,
+        new CandidateRuleParser(),
         new LlmUsageTally(fixture.Database.Usage),
         NullLogger<WordsRuleService>.Instance,
         MaxLines);

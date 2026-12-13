@@ -51,8 +51,7 @@ public static class C6Call
         ArgumentNullException.ThrowIfNull(parser);
         ArgumentNullException.ThrowIfNull(redactor);
         if (output is not { Language: not null, FilesGlobs: not null, Invalid: not null, Valid: not null }
-            || output.FilesGlobs.Any(glob => glob is null)
-            || !AstGrepLanguages.Names.Contains(output.Language, StringComparer.Ordinal))
+            || output.FilesGlobs.Any(glob => glob is null))
         {
             return false;
         }
@@ -61,9 +60,21 @@ public static class C6Call
             && Snippets(output.Valid, maxLines, redactor)
             && output.Invalid.Count + developerInvalid > 0
             && output.Valid.Count + developerValid > 0
-            && parser.Parse(new CandidateRuleText(
-                FieldsRuleId, FieldsText, FieldsText, output.Language, [.. output.FilesGlobs.Select(glob => redactor.Redact(glob).Value)], FieldsRule, FieldsText))
-                .IsSuccess;
+            && IsValidScope(output.Language, [.. output.FilesGlobs.Select(glob => redactor.Redact(glob).Value)], parser);
+    }
+
+    /// <summary>
+    /// True when <paramref name="language"/> is a canonical ast-grep name and the already redacted
+    /// <paramref name="redactedGlobs"/> pass the rules of a rule file (SPEC.md §5.3); also used for the confirmed values
+    /// (DECISIONS P3-11 t).
+    /// </summary>
+    public static bool IsValidScope(string language, IReadOnlyList<string> redactedGlobs, ICandidateRuleParser parser)
+    {
+        ArgumentNullException.ThrowIfNull(language);
+        ArgumentNullException.ThrowIfNull(redactedGlobs);
+        ArgumentNullException.ThrowIfNull(parser);
+        return AstGrepLanguages.Names.Contains(language, StringComparer.Ordinal)
+            && parser.Parse(new CandidateRuleText(FieldsRuleId, FieldsText, FieldsText, language, redactedGlobs, FieldsRule, FieldsText)).IsSuccess;
     }
 
     private static bool Snippets(IReadOnlyList<string> snippets, int maxLines, IRedactor redactor) =>

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Tenet.Agent.Generation;
 using Tenet.Core.Backtests;
+using Tenet.Core.Checks;
 using Tenet.Core.Generation;
 using Tenet.Core.Redaction;
 using Tenet.Core.Results;
@@ -25,6 +26,7 @@ public sealed partial class WordsRuleService
     private readonly IBacktestJudge judge;
     private readonly IRuleCandidateStore candidates;
     private readonly IRedactor redactor;
+    private readonly ICandidateRuleParser parser;
     private readonly LlmUsageTally usage;
     private readonly ILogger<WordsRuleService> logger;
     private readonly int maxCorrectionLines;
@@ -42,6 +44,7 @@ public sealed partial class WordsRuleService
         IBacktestJudge judge,
         IRuleCandidateStore candidates,
         IRedactor redactor,
+        ICandidateRuleParser parser,
         LlmUsageTally usage,
         ILogger<WordsRuleService> logger,
         int maxCorrectionLines)
@@ -54,6 +57,7 @@ public sealed partial class WordsRuleService
         ArgumentNullException.ThrowIfNull(judge);
         ArgumentNullException.ThrowIfNull(candidates);
         ArgumentNullException.ThrowIfNull(redactor);
+        ArgumentNullException.ThrowIfNull(parser);
         ArgumentNullException.ThrowIfNull(usage);
         ArgumentNullException.ThrowIfNull(logger);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxCorrectionLines, 1);
@@ -65,6 +69,7 @@ public sealed partial class WordsRuleService
         this.judge = judge;
         this.candidates = candidates;
         this.redactor = redactor;
+        this.parser = parser;
         this.usage = usage;
         this.logger = logger;
         this.maxCorrectionLines = maxCorrectionLines;
@@ -137,6 +142,14 @@ public sealed partial class WordsRuleService
             return Stop(new Error(
                 ErrorCode.ExampleInvalid,
                 "the confirmed examples need at least one invalid and one valid example, each not blank and within the snippet limits; nothing was stored."));
+        }
+
+        // DECISIONS P3-11 (t): the confirmed language and globs are checked again as C6's own output is.
+        if (!C6Call.IsValidScope(examples.Language, [.. examples.Files.Select(glob => glob.Value)], parser))
+        {
+            return Stop(new Error(
+                ErrorCode.ExampleInvalid,
+                "the confirmed language must be a canonical ast-grep name and the globs valid file globs (SPEC.md §5.3); nothing was stored."));
         }
 
         var generated = await generator.GenerateAsync(request.Statement, examples, cancellationToken).ConfigureAwait(false);
