@@ -18,6 +18,12 @@ owner's approval before merge.
 |---|---|---|
 | W4-b | (owner, 2026-12-12, on the T4.2 agent's S-11 report: the documents named no comment syntax, no reason rule, no file source for suppressions and nothing for untracked files) (a) A suppression is a comment on line N−1 of a hit on line N whose line starts, after leading whitespace, with one leader of the fixed list `//`, `#`, `--`, `/*`, `<!--`, `;`, then `tenet-ignore:`. A leader list per language, and "anywhere on the line", were not chosen (the latter would let a string literal suppress a check). (b) One rule id per comment, ordinal match; the reason is the rest of the line after trimming a trailing `*/` or `-->` and must hold a non-whitespace character; a reasonless match keeps the hit and adds the notice `suppression for <rule-id> has no reason; not honoured`, defined in T4.2. (c) The file is read from the working tree through `IGuardedFiles`, at most 1 MiB; missing, over the limit or unreadable keeps the hits, with a warning. (d) A target file absent from the diff and not tracked by git counts as wholly changed; renames are wholly changed (`--no-renames`); a removal-only hunk covers no line | SPEC.md §7.8 step 3 |
 
+## Decided by the owner on 2026-12-12 (continuous independent waves): W-b
+
+| # | Decision | Recorded in |
+|---|---|---|
+| W-b | (owner, 2026-12-12) Agents keep working all day on every PLAN task whose dependencies are merged, across phases, instead of waiting for each gate. First wave beside the running lanes: T4.7 (bypass guard), T4.13 (cross-platform hook tests), T5.3 (handoffs migration and state builder), T6.3 (checksums, notices, LICENSE, SECURITY.md) and T6.6 (PRIVACY.md). Later tasks start as soon as what they need is merged; for example, T4.1 after T3.7, and T4.3 after T4.1 and T4.2. Not started without the owner: work needing the owner's accounts, certificates or live tools (T4.8 Cursor payloads, T6.2 signing, T6.4 package channels, T6.8 clean machines), anything outward-facing (releases, publishing). Gates are unchanged: a phase closes only when its gate passes, and each task keeps its own branch, worktree and review (R-REV); security-sensitive tasks (R-REV-4) still need the owner's review. Migrations keep merge-order numbers (P2-1) | PLAN.md (this file) |
+
 ## Decided by the owner on 2026-12-12 (early phase-4 wave, T4.2 and T4.4): W4-a
 
 | # | Decision | Recorded in |
