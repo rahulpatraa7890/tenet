@@ -81,33 +81,15 @@ internal sealed class RepositoryGraph : IDisposable
             return Result<RepositoryGraph>.Failure(redactor.Error);
         }
 
-        var database = TenetFolder.DatabasePath(repoRoot);
-        if (!database.IsSuccess)
-        {
-            return Result<RepositoryGraph>.Failure(database.Error);
-        }
-
-        // SPEC.md §5.7: a database a repository committed, or one in a submodule or nested repository at .tenet, is refused
-        // before any connection opens it.
-        var git = new GitClient(gitRunner, repoRoot);
-        if (checkTracked)
-        {
-            var committed = await new CommittedFileGuard(new GitIndex(gitRunner, repoRoot), new Win32ShortNames(), repoRoot)
-                .CheckAsync(TenetFolder.DatabaseFiles, cancellationToken).ConfigureAwait(false);
-            if (!committed.IsSuccess)
-            {
-                return Result<RepositoryGraph>.Failure(committed.Error);
-            }
-        }
-
         IClock clock = new SystemClock();
-        var connections = new SqliteConnectionFactory(database.Value, busyTimeout);
-        var migrated = await new MigrationRunner(connections, clock, TenetMigrations.CreateReader().Read())
-            .MigrateAsync(cancellationToken).ConfigureAwait(false);
-        if (!migrated.IsSuccess)
+        var opened = await RepositoryDatabase.OpenAsync(repoRoot, busyTimeout, gitRunner, checkTracked, clock, cancellationToken).ConfigureAwait(false);
+        if (!opened.IsSuccess)
         {
-            return Result<RepositoryGraph>.Failure(migrated.Error);
+            return Result<RepositoryGraph>.Failure(opened.Error);
         }
+
+        var connections = opened.Value;
+        var git = new GitClient(gitRunner, repoRoot);
 
         var loggers = CompositionRoot.CreateLoggerFactory(repoRoot, redactor.Value, clock);
         var sessions = new SqliteSessionStore(connections);

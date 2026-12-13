@@ -201,6 +201,13 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   characters; the rest are counted in `… and <N> more (run tenet check)`. File names are escaped for the terminal,
   file and message are redacted, and trailing line feeds of a message (as in `message: |`) are dropped. No verb or
   hook shows it yet; `tenet check` and the hooks use it from T4.5 and T4.6.
+  id, a rule file that does not load, no `.tenet/` or an invalid config.
+- `tenet backtest <candidate-id>` (an argument of only digits) re-runs the backtest of a proposed rule candidate, prints
+  it like a rule's, stores the new evidence in the candidate (unlabelled: labels from `tenet learn` are not kept; no LLM
+  call) and ends with `tenet: backtest <candidate-id>: evidence stored.`. An approved candidate exits 2 and names its
+  rule id to use instead; a rejected one, an unknown candidate id, a stored check that no longer passes the rule field
+  checks, a database newer than Tenet, or a database that is tracked by git, a link or inside a submodule exits 2; a
+  busy database exits 1.
 
 ### Changed
 
