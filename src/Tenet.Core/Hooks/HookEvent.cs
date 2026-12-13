@@ -9,6 +9,9 @@ public enum HookEvent
     /// <summary>The session switched model (Claude Code PostModelSwitch).</summary>
     ModelSwitch,
 
+    /// <summary>An AI tool call is about to run (Claude Code PreToolUse); the hook may deny it (SPEC.md §7.16).</summary>
+    PreToolUse,
+
     /// <summary>An AI tool call finished (Claude Code PostToolUse).</summary>
     PostToolUse,
 

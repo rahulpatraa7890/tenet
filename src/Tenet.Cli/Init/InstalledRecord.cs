@@ -157,6 +157,9 @@ internal sealed class InstalledRecord(GuardedFiles files)
             case InstalledItem.ClaudePostModelSwitchList:
                 document.ClaudePostModelSwitchList = value;
                 break;
+            case InstalledItem.ClaudePreToolUseList:
+                document.ClaudePreToolUseList = value;
+                break;
             case InstalledItem.ClaudePostToolUseList:
                 document.ClaudePostToolUseList = value;
                 break;
@@ -180,6 +183,7 @@ internal sealed class InstalledRecord(GuardedFiles files)
         InstalledItem.ClaudeHooksObject => document.ClaudeHooksObject,
         InstalledItem.ClaudeSessionStartList => document.ClaudeSessionStartList,
         InstalledItem.ClaudePostModelSwitchList => document.ClaudePostModelSwitchList,
+        InstalledItem.ClaudePreToolUseList => document.ClaudePreToolUseList,
         InstalledItem.ClaudePostToolUseList => document.ClaudePostToolUseList,
         InstalledItem.ClaudeStopList => document.ClaudeStopList,
         _ => throw new ArgumentOutOfRangeException(nameof(item), item, "Unknown installed item."),

@@ -15,7 +15,7 @@ public sealed class UninstallMissingItemTests : IAsyncLifetime
     private static readonly string[] ClaudeFlags =
     [
         "claude_settings_file", "claude_folder", "claude_hooks_object", "claude_session_start_list",
-        "claude_post_model_switch_list", "claude_post_tool_use_list", "claude_stop_list",
+        "claude_post_model_switch_list", "claude_pre_tool_use_list", "claude_post_tool_use_list", "claude_stop_list",
     ];
 
     private TempRepository repository = null!;

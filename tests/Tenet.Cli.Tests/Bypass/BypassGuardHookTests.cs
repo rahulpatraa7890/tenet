@@ -1,0 +1,138 @@
+using System.Text.Json;
+using Tenet.Cli.Tests.Capture;
+
+namespace Tenet.Cli.Tests.Bypass;
+
+/// <summary>
+/// <c>tenet hook claude-code pre-tool-use</c> with the bypass guard (SPEC.md §3.1, §7.16, FR-21), through the slim
+/// composition root, in a throw-away repository.
+/// </summary>
+public sealed class BypassGuardHookTests : IDisposable
+{
+    private const string Denial = "tenet: do not skip hooks. Fix the reported violations, or ask the developer.";
+
+    private readonly CaptureRepository repository = CaptureRepository.Create();
+
+    public void Dispose() => repository.Dispose();
+
+    // The real payload of spike T0.8: `git add notes.txt && git commit --no-verify -m test`.
+    [Fact]
+    public void FR21_RealPayload_GitCommitNoVerify_IsDenied()
+    {
+        var (exitCode, stdout, stderr) = PreToolUse(repository.FixturePayload("PreToolUse.json"));
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(Denial, DenyReason(stdout));
+        Assert.Equal("", stderr);
+    }
+
+    [Theory]
+    [InlineData("git commit --no-verify -m test")]
+    [InlineData("git commit -n -m test")]
+    [InlineData("git push --no-verify")]
+    // DECISIONS W4-d: the agent may not set TENET_BYPASS itself.
+    [InlineData("TENET_BYPASS=\"tests are flaky\" git commit -m test")]
+    [InlineData("$env:TENET_BYPASS=\"x\"; git commit -m test")]
+    public void FR21_ACommandThatSkipsHooks_IsDenied(string command)
+    {
+        var (exitCode, stdout, stderr) = PreToolUse(Bash(command));
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(Denial, DenyReason(stdout));
+        Assert.Equal("", stderr);
+    }
+
+    // A normal commit is allowed: no output at all, so Claude Code's own permission handling decides (never "allow").
+    [Theory]
+    [InlineData("git commit -m test")]
+    [InlineData("git push")]
+    [InlineData("git push -n")]
+    [InlineData("npm test")]
+    public void FR21_ACommandThatKeepsHooks_IsAllowed_WithNoOutput(string command)
+    {
+        Assert.Equal((0, "", ""), PreToolUse(Bash(command)));
+    }
+
+    [Fact]
+    public void FR21_AnotherTool_IsAllowed_WithNoOutput()
+    {
+        var payload = repository.FixturePayload("PreToolUse.json", json =>
+        {
+            json["tool_name"] = "Write";
+            json["tool_input"] = new System.Text.Json.Nodes.JsonObject { ["file_path"] = "a.ts", ["command"] = "git commit -n" };
+        });
+
+        Assert.Equal((0, "", ""), PreToolUse(payload));
+    }
+
+    // SPEC.md §5.2, §7.16: hooks.bypass_guard off turns the guard off.
+    [Fact]
+    public void FR21_GuardOff_AllowsACommandThatSkipsHooks()
+    {
+        using var off = CaptureRepository.Create("version: 1\nhooks:\n  bypass_guard: false\n");
+
+        Assert.Equal((0, "", ""), PreToolUse(Bash("git commit --no-verify -m test", off), off));
+    }
+
+    // A repository without .tenet/ does not use Tenet: the hook leaves every command alone.
+    [Fact]
+    public void FR21_RepositoryWithoutTenet_IsLeftAlone()
+    {
+        using var plain = CaptureRepository.Create(config: null);
+
+        Assert.Equal((0, "", ""), PreToolUse(Bash("git commit --no-verify -m test", plain), plain));
+    }
+
+    // SPEC.md §4.2: an unusable repo config fails open (exit 1, non-blocking, one line), never a denial.
+    [Fact]
+    public void FR21_InvalidRepoConfig_FailsOpen()
+    {
+        using var broken = CaptureRepository.Create("version: 1\nno_such_key: true\n");
+
+        var (exitCode, stdout, stderr) = PreToolUse(Bash("git commit --no-verify -m test", broken), broken);
+
+        Assert.Equal(1, exitCode);
+        Assert.Equal("", stdout);
+        Assert.StartsWith("tenet: hook stopped:", stderr, StringComparison.Ordinal);
+        Assert.Single(stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    // SPEC.md §4.2: an unusable payload fails open too.
+    [Fact]
+    public void FR21_UnusablePayload_FailsOpen()
+    {
+        var (exitCode, stdout, stderr) = PreToolUse("not json"u8.ToArray());
+
+        Assert.Equal(1, exitCode);
+        Assert.Equal("", stdout);
+        Assert.StartsWith("tenet: hook skipped:", stderr, StringComparison.Ordinal);
+    }
+
+    // The guard only reads the command: it writes nothing (no database is created) and starts no git process.
+    [Fact]
+    public void FR21_TheGuard_WritesNothing_AndStartsNoGitProcess()
+    {
+        PreToolUse(Bash("git commit --no-verify -m test"));
+        PreToolUse(Bash("git commit -m test"));
+
+        Assert.False(File.Exists(repository.DatabasePath), "the pre-tool-use hook created the database");
+        Assert.False(Directory.Exists(Path.Combine(repository.Root, ".tenet", "logs")), "the pre-tool-use hook created the log folder");
+        Assert.Equal(0, repository.GitProcesses.Count);
+    }
+
+    private (int ExitCode, string Stdout, string Stderr) PreToolUse(byte[] payload, CaptureRepository? target = null) =>
+        (target ?? repository).Hook("claude-code", "pre-tool-use", payload);
+
+    private byte[] Bash(string command, CaptureRepository? target = null) =>
+        (target ?? repository).FixturePayload("PreToolUse.json", json =>
+            json["tool_input"] = new System.Text.Json.Nodes.JsonObject { ["command"] = command, ["description"] = "run it" });
+
+    private static string? DenyReason(string stdout)
+    {
+        using var json = JsonDocument.Parse(stdout);
+        var specific = json.RootElement.GetProperty("hookSpecificOutput");
+        Assert.Equal("PreToolUse", specific.GetProperty("hookEventName").GetString());
+        Assert.Equal("deny", specific.GetProperty("permissionDecision").GetString());
+        return specific.GetProperty("permissionDecisionReason").GetString();
+    }
+}

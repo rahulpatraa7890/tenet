@@ -9,6 +9,7 @@ Real payloads from Claude Code on Windows, redacted before they were committed, 
 | File | Event | Notes |
 |---|---|---|
 | `SessionStart.json` | SessionStart | `source: "startup"`, no `model` |
+| `PreToolUse.json` | PreToolUse | `Bash` call `git add notes.txt && git commit --no-verify -m test`; also `tool_input.description`, `tool_use_id` |
 | `PostToolUse.json` | PostToolUse | `Write` of one file; also `tool_response`, `duration_ms` |
 | `Stop.json` | Stop | `stop_hook_active`, `last_assistant_message`, `background_tasks`, `session_crons` |
 

@@ -38,6 +38,7 @@ public sealed class InstalledRecordTests : IAsyncLifetime
                 ["claude_hooks_object"] = "true",
                 ["claude_session_start_list"] = "true",
                 ["claude_post_model_switch_list"] = "true",
+                ["claude_pre_tool_use_list"] = "true",
                 ["claude_post_tool_use_list"] = "true",
                 ["claude_stop_list"] = "true",
             },

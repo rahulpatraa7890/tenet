@@ -146,6 +146,7 @@ public sealed class ClaudeCodeSettingsTests : IAsyncLifetime
     [InlineData("{\"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"tenet hook claude-code stop\", \"timeout\": \"2\"}]}]}}", "Stop")]
     [InlineData("{\"hooks\": {\"PostToolUse\": [{\"matcher\": \"Write\", \"hooks\": [{\"type\": \"command\", \"command\": \"tenet hook claude-code post-tool-use\", \"timeout\": 2}]}]}}", "PostToolUse")]
     [InlineData("{\"hooks\": {\"Stop\": [{\"matcher\": \"\", \"hooks\": [{\"type\": \"command\", \"command\": \"tenet hook claude-code stop\", \"timeout\": 2}]}]}}", "Stop")]
+    [InlineData("{\"hooks\": {\"PreToolUse\": [{\"matcher\": \"Bash|Edit|Write\", \"hooks\": [{\"type\": \"command\", \"command\": \"tenet hook claude-code pre-tool-use\", \"timeout\": 2}]}]}}", "PreToolUse")]
     public async Task FR16_TenetEntryThatDiffersFromWhatTenetWrites_IsReportedNotEditedOrDuplicated(string existing, string hookEvent)
     {
         repository.Write(SettingsPath, existing);
@@ -161,7 +162,7 @@ public sealed class ClaudeCodeSettingsTests : IAsyncLifetime
         Assert.Equal(
             before.RootElement.GetProperty("hooks").GetProperty(hookEvent).GetRawText(),
             after.RootElement.GetProperty("hooks").GetProperty(hookEvent).GetRawText());
-        Assert.Equal(4, after.RootElement.GetProperty("hooks").EnumerateObject().Count());
+        Assert.Equal(5, after.RootElement.GetProperty("hooks").EnumerateObject().Count());
     }
 
     [Fact]
@@ -218,6 +219,7 @@ public sealed class ClaudeCodeSettingsTests : IAsyncLifetime
         foreach (var (name, command) in new[]
                  {
                      ("SessionStart", "tenet hook claude-code session-start"), ("PostModelSwitch", "tenet hook claude-code model-switch"),
+                     ("PreToolUse", "tenet hook claude-code pre-tool-use"),
                      ("PostToolUse", "tenet hook claude-code post-tool-use"), ("Stop", "tenet hook claude-code stop"),
                  })
         {

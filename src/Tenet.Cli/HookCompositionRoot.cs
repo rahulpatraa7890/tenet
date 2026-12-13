@@ -1,10 +1,12 @@
 using System.Collections.Frozen;
 using System.Diagnostics;
+using Tenet.Core.Config;
 using Tenet.Core.Hooks;
 using Tenet.Core.Processes;
 using Tenet.Core.Repository;
 using Tenet.Core.Results;
 using Tenet.Hooks;
+using Tenet.Hooks.Bypass;
 using Tenet.Hooks.ClaudeCode;
 using Tenet.Hooks.Git;
 
@@ -41,6 +43,10 @@ internal static class HookCompositionRoot
     // SPEC.md §5.7 (owner decision 2026-11-26): the git-tracked database check starts git processes, so among the hooks
     // only session-start and post-commit run it; post-tool-use, stop and model-switch keep the link check only.
     private static readonly FrozenSet<HookEvent> TrackedCheckEvents = new[] { HookEvent.SessionStart, HookEvent.PostCommit }.ToFrozenSet();
+
+    // Events whose work needs only the repo config: they open no database or log and start no git process, so a command
+    // about to run is judged in milliseconds and nothing is written (SPEC.md §7.16).
+    private static readonly FrozenSet<HookEvent> ConfigOnlyEvents = new[] { HookEvent.PreToolUse }.ToFrozenSet();
 
     /// <summary>True when <paramref name="args"/> is a <c>tenet hook</c> call.</summary>
     public static bool Handles(IReadOnlyList<string> args) => args.Count > 0 && args[0] == Verb;
@@ -178,13 +184,23 @@ internal static class HookCompositionRoot
 
     /// <summary>
     /// The work of every hook call (SPEC.md §3.1, §7.1): find the repository from the call's folder (one without
-    /// <c>.tenet/</c> is left alone), build its graph, and run the event's work within <c>checks.timeout_ms</c>.
+    /// <c>.tenet/</c> is left alone), build its graph, and run the event's work within <c>checks.timeout_ms</c>. An event
+    /// whose work needs only the repo config (<see cref="ConfigOnlyEvents"/>) opens no database, log or git process.
     /// </summary>
     private static async Task<Result<HookResponse>> CaptureAsync(HookRequest request, HookSettings settings, CancellationToken cancellationToken)
     {
         if (TenetFolder.FindRepositoryRoot(request.WorkingDirectory) is not { } repoRoot)
         {
             return Result<HookResponse>.Success(HookResponse.Nothing);
+        }
+
+        if (ConfigOnlyEvents.Contains(request.Event))
+        {
+            var config = new YamlRepoConfig(repoRoot).Load();
+            return config.IsSuccess
+                ? await WithinConfiguredBudgetAsync(request, ConfigOnlyRouter(config.Value), config.Value.Checks.TimeoutMs, settings, cancellationToken)
+                    .ConfigureAwait(false)
+                : Result<HookResponse>.Failure(config.Error);
         }
 
         var opened = await RepositoryGraph.OpenAsync(
@@ -195,7 +211,14 @@ internal static class HookCompositionRoot
         }
 
         using var graph = opened.Value;
-        var timeoutMs = graph.Config.Checks.TimeoutMs;
+        return await WithinConfiguredBudgetAsync(request, Router(graph, settings.LearnStarter), graph.Config.Checks.TimeoutMs, settings, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Runs <paramref name="router"/>'s work for <paramref name="request"/> within <c>checks.timeout_ms</c> (SPEC.md §3.3, §5.2).</summary>
+    private static async Task<Result<HookResponse>> WithinConfiguredBudgetAsync(
+        HookRequest request, HookEventRouter router, int timeoutMs, HookSettings settings, CancellationToken cancellationToken)
+    {
         using var configured = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         if (timeoutMs < DefaultTimeoutMs)
         {
@@ -212,7 +235,7 @@ internal static class HookCompositionRoot
 
         try
         {
-            return await Router(graph, settings.LearnStarter).RunAsync(request, configured.Token).ConfigureAwait(false);
+            return await router.RunAsync(request, configured.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (configured.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
@@ -246,6 +269,13 @@ internal static class HookCompositionRoot
             [HookEvent.PostCommit] = postCommit,
         });
     }
+
+    // SPEC.md §7.16: pre-tool-use only reads the shell command and the repo config's hooks.bypass_guard.
+    private static HookEventRouter ConfigOnlyRouter(RepoConfig config) =>
+        new(new Dictionary<HookEvent, HookWork>
+        {
+            [HookEvent.PreToolUse] = new BypassGuard(config.Hooks.BypassGuard).RunAsync,
+        });
 
     private static async Task<int> WriteAsync(HookOutput result, TextWriter output, TextWriter error)
     {

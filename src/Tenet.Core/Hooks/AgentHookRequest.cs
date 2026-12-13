@@ -16,4 +16,11 @@ public sealed record AgentHookRequest(
     string SessionId,
     string? TranscriptPath,
     string? Model)
-    : HookRequest(Event, WorkingDirectory);
+    : HookRequest(Event, WorkingDirectory)
+{
+    /// <summary>
+    /// The shell command a tool call is about to run (Claude Code's <c>Bash</c> at PreToolUse), for the bypass guard
+    /// (SPEC.md §7.16); null at every other event and for every other tool. It is untrusted text: only read, never run.
+    /// </summary>
+    public string? ShellCommand { get; init; }
+}

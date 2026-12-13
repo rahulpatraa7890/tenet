@@ -11,6 +11,7 @@ public sealed class ClaudeCodeHookAdapterContractTests : IHookAdapterContractTes
     {
         ["session-start"] = HookEvent.SessionStart,
         ["model-switch"] = HookEvent.ModelSwitch,
+        ["pre-tool-use"] = HookEvent.PreToolUse,
         ["post-tool-use"] = HookEvent.PostToolUse,
         ["stop"] = HookEvent.Stop,
     };
@@ -20,6 +21,9 @@ public sealed class ClaudeCodeHookAdapterContractTests : IHookAdapterContractTes
 
     // SPEC.md §4.2: only PostToolUse reports violations to the model; at the other events exit 2 would block Claude Code.
     protected override IReadOnlySet<HookEvent> ReportingEvents { get; } = new HashSet<HookEvent> { HookEvent.PostToolUse };
+
+    // SPEC.md §3.2, §7.16: only PreToolUse can deny a tool call.
+    protected override IReadOnlySet<HookEvent> DenyingEvents { get; } = new HashSet<HookEvent> { HookEvent.PreToolUse };
 
     // SPEC.md §3.2, §4.2: exit 2 shows stderr to the model, for warn and block violations alike.
     protected override int ExpectedViolationExitCode(bool block) => 2;

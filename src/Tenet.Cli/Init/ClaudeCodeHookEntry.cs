@@ -11,14 +11,14 @@ namespace Tenet.Cli.Init;
 internal sealed record ClaudeCodeHookEntry(string Event, string? Matcher, string HookEvent, InstalledItem List)
 {
     /// <summary>
-    /// The entries for the events this build of Tenet handles. PreToolUse (<c>pre-tool-use</c>, matcher <c>Bash</c>)
-    /// is added by T4.7 with the bypass guard, and widened to <c>Bash|Edit|Write</c> by T4.16; writing it before Tenet
-    /// handles it would make every shell command show a hook error.
+    /// The entries for the events this build of Tenet handles. PreToolUse matches only <c>Bash</c> for the bypass guard
+    /// (SPEC.md §7.16); T4.16 widens it to <c>Bash|Edit|Write</c> for the pre-edit warnings.
     /// </summary>
     public static IReadOnlyList<ClaudeCodeHookEntry> All { get; } =
     [
         new("SessionStart", null, "session-start", InstalledItem.ClaudeSessionStartList),
         new("PostModelSwitch", null, "model-switch", InstalledItem.ClaudePostModelSwitchList),
+        new("PreToolUse", "Bash", "pre-tool-use", InstalledItem.ClaudePreToolUseList),
         new("PostToolUse", "Edit|Write", "post-tool-use", InstalledItem.ClaudePostToolUseList),
         new("Stop", null, "stop", InstalledItem.ClaudeStopList),
     ];
