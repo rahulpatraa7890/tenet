@@ -193,6 +193,30 @@ public sealed class LearnVerbTests : IDisposable
         Assert.Contains("tenet learn failed: " + stderr["tenet: learn failed: ".Length..].TrimEnd(), ReadLogs(), StringComparison.Ordinal);
     }
 
+    // Owner decision 2026-12-12 (DECISIONS G3-a): a database that is a link is refused, exit 2, and nothing is written
+    // through it (a junction on Windows, a symbolic link elsewhere).
+    [Fact]
+    public void Learn_WithALinkedDatabase_IsExitTwo()
+    {
+        UserConfig(OllamaConfig);
+        var outside = Directory.CreateDirectory(Path.Combine(Directory.GetParent(repository.Root)!.FullName, "outside")).FullName;
+        Init.TestLinks.Directory(repository.DatabasePath, outside);
+        try
+        {
+            var (exitCode, stdout, stderr) = Learn();
+
+            Assert.Equal((2, ""), (exitCode, stdout));
+            Assert.StartsWith("tenet: learn failed: ", stderr, StringComparison.Ordinal);
+            Assert.Contains("is a link", stderr, StringComparison.Ordinal);
+            Assert.Empty(Directory.EnumerateFileSystemEntries(outside));
+        }
+        finally
+        {
+            // Removes the link itself, never its target, even when an assertion above failed.
+            Directory.Delete(repository.DatabasePath);
+        }
+    }
+
     // DECISIONS P2-32 (f): a run whose lease another learn took over (as stale) stops at its next renewal, exit 1, and
     // still ends with the cost line.
     [Fact]

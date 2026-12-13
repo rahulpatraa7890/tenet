@@ -35,6 +35,11 @@ Still open: none.
 | # | Decision | Recorded in |
 |---|---|---|
 | W4-b | (owner, 2026-12-12, on the T4.2 agent's S-11 report: the documents named no comment syntax, no reason rule, no file source for suppressions and nothing for untracked files) (a) A suppression is a comment on line N−1 of a hit on line N whose line starts, after leading whitespace, with one leader of the fixed list `//`, `#`, `--`, `/*`, `<!--`, `;`, then `tenet-ignore:`. A leader list per language, and "anywhere on the line", were not chosen (the latter would let a string literal suppress a check). (b) One rule id per comment, ordinal match; the reason is the rest of the line after trimming a trailing `*/` or `-->` and must hold a non-whitespace character; a reasonless match keeps the hit and adds the notice `suppression for <rule-id> has no reason; not honoured`, defined in T4.2. (c) The file is read from the working tree through `IGuardedFiles`, at most 1 MiB; missing, over the limit or unreadable keeps the hits, with a warning. (d) A target file absent from the diff and not tracked by git counts as wholly changed; renames are wholly changed (`--no-renames`); a removal-only hunk covers no line | SPEC.md §7.8 step 3 |
+## Decided by the owner on 2026-12-12 (a linked database in `tenet learn`, branch `fix/linked-db-learn-spec`): G3-a
+
+| # | Decision | Recorded in |
+|---|---|---|
+| G3-a | (owner, 2026-12-12) A database refused as tracked, linked or inside a submodule or nested repository (§5.7) is a config error, so `tenet learn` exits 2, as `tenet sync` already does (SPEC §7.1). No behaviour changes: `TenetFolder.DatabasePath` and `CommittedFileGuard` already report these as `ConfigInvalid`, which both handlers map to exit 2 (the brief that said a linked database gave `PathIsLink` and exit 1 was wrong). SPEC's `tenet learn` exit codes now say so, and regression tests `RSec9_Sync_WithALinkedDatabase_ExitsTwo` and `Learn_WithALinkedDatabase_IsExitTwo` pin it. `tenet backtest` opens no database | SPEC §9 (`tenet learn` exit codes) |
 
 ## Decided by the owner on 2026-12-12 (continuous independent waves): W-b
 
