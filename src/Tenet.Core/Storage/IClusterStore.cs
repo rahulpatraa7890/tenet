@@ -38,6 +38,12 @@ public interface IClusterStore
         Redacted<string> language, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The proposed clusters that have no rule candidate, oldest first by id: the clusters <c>tenet learn</c> generates a
+    /// rule for (SPEC.md §9 "Rule generation in learn"; DECISIONS P3-7 (a)). Fails with DatabaseBusy.
+    /// </summary>
+    Task<Result<IReadOnlyList<Cluster>>> ListAwaitingGenerationAsync(CancellationToken cancellationToken);
+
+    /// <summary>
     /// Closes cluster <paramref name="clusterId"/> with the close reason <c>not_expressible</c> (SPEC.md §7.5 step 4;
     /// DECISIONS P3-5 b), in one transaction, through <see cref="ClusterLifecycle"/> (R-PAT-8). False, changing nothing,
     /// when the cluster is not stored or has a rule candidate (such a cluster closes only through

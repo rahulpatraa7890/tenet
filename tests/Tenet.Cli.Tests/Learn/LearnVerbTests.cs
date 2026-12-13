@@ -1,5 +1,6 @@
 using Tenet.Agent.Learning;
 using Tenet.Cli.Tests.Capture;
+using Tenet.Cli.Tests.Doctor;
 using Tenet.Core.Capture;
 using Tenet.Core.Config;
 using Tenet.Core.Results;
@@ -17,6 +18,15 @@ public sealed class LearnVerbTests : IDisposable
 
     private const string C1Yes = "{\"isCorrection\":true,\"ruleStatement\":\"Use const or let, never var.\",\"confidence\":0.9}";
     private const string C2New = "{\"RuleStatement\":\"Use const or let, never var.\",\"ClusterId\":null}";
+
+    private const string C3NoVar =
+        "{\"Id\":\"no-var\",\"Summary\":\"Declare variables with const or let.\",\"Rationale\":\"var is function scoped.\","
+        + "\"Language\":\"typescript\",\"FilesGlobs\":[\"**/*.ts\"],\"Message\":\"Use const or let.\"}";
+
+    // In tree-sitter-typescript a var declaration is a variable_declaration; let and const are lexical_declaration.
+    private const string C4VariableDeclaration = "{\"RuleObject\":\"kind: variable_declaration\"}";
+
+    private const string C4NeverHits = "{\"RuleObject\":\"kind: class_declaration\"}";
 
     private readonly CaptureRepository repository = CaptureRepository.Create();
     private readonly string configFolder = Directory.CreateTempSubdirectory("tenet-tests-user-config-").FullName;
@@ -56,12 +66,64 @@ public sealed class LearnVerbTests : IDisposable
         Assert.Equal((0, ""), (exitCode, stderr));
         Assert.Equal(
             "tenet: learn: 0 silent and 1 chat correction(s) found; 1 clustered, 0 cluster(s) proposed.\n"
+            + "tenet: learn: 0 candidate(s) proposed, 0 cluster(s) closed as not expressible.\n"
             + "tenet: LLM usage: 2 call(s) made, 0 answered from the cache; tokens: 320 input, 0 cache read, 0 cache write, 50 output.\n",
             stdout);
         Assert.Equal(1L, await repository.ScalarAsync("SELECT COUNT(*) FROM corrections WHERE source = 'chat' AND cluster_id IS NOT NULL;"));
         Assert.Equal(1L, await repository.ScalarAsync("SELECT COUNT(*) FROM clusters WHERE status = 'open';"));
         Assert.Equal(0L, await repository.ScalarAsync("SELECT COUNT(*) FROM leases;"));
         Assert.Contains(LearnMessages.CostLine(new LlmUsageTotals(2, 0, new(320, 0, 0, 50))), ReadLogs(), StringComparison.Ordinal);
+    }
+
+    // SPEC.md §9 "Rule generation in learn" (FR-7, FR-8; DECISIONS P3-7) through the verb: a proposed cluster without a
+    // candidate is generated (C3, C4, validated by the pinned ast-grep), backtested over the repository, its current hit
+    // labelled (C5) and stored as a proposed candidate with the evidence JSON; the candidates line comes after the summary
+    // and before the cost line.
+    [Fact]
+    public async Task FR07_Learn_GeneratesBacktestsLabelsAndStoresTheCandidateOfAProposedCluster()
+    {
+        UserConfig(OllamaConfig);
+        await CaptureFixtureSessionAsync();
+        llm.Reply(C1Yes).Reply(C2New);
+        Assert.Equal(0, Learn().ExitCode);
+        await ExecuteAsync("UPDATE clusters SET status = 'proposed', language = 'typescript';");
+        await ExecuteAsync("UPDATE corrections SET language = 'typescript', \"before\" = 'var count = 1;', \"after\" = 'let count = 1;';");
+        repository.Commit("old.ts", "var total = 2;\n", "Add old code");
+        llm.Reply(C3NoVar).Reply(C4VariableDeclaration).Reply("""{"likelyReal": true, "reason": "A var declaration."}""");
+
+        var (exitCode, stdout, stderr) = Learn();
+
+        Assert.Equal((0, ""), (exitCode, stderr));
+        Assert.Equal("no-var", await repository.ScalarAsync("SELECT rule_id FROM rule_candidates WHERE status = 'proposed';"));
+        var evidence = (string)(await repository.ScalarAsync("SELECT backtest_json FROM rule_candidates;"))!;
+        Assert.Contains("\"current_hits\":[{\"file\":\"old.ts\",\"line\":1,\"label\":{\"likely_real\":true", evidence, StringComparison.Ordinal);
+        Assert.Equal(
+            "tenet: learn: 0 silent and 0 chat correction(s) found; 0 clustered, 0 cluster(s) proposed.\n"
+            + "tenet: learn: 1 candidate(s) proposed, 0 cluster(s) closed as not expressible.\n"
+            + "tenet: LLM usage: 3 call(s) made, 0 answered from the cache; tokens: 0 input, 0 cache read, 0 cache write, 0 output.\n",
+            stdout);
+        Assert.Equal(0L, await repository.ScalarAsync("SELECT COUNT(*) FROM leases;"));
+        Assert.Contains("tenet: learn: 1 candidate(s) proposed", ReadLogs(), StringComparison.Ordinal);
+    }
+
+    // DECISIONS P3-7 (b): a cluster whose rule cannot be written is closed as not expressible and counted; exit 0.
+    [Fact]
+    public async Task FR07_Learn_CountsAClusterClosedAsNotExpressible()
+    {
+        UserConfig(OllamaConfig.Replace("call_budget: 10", "call_budget: 20", StringComparison.Ordinal));
+        await CaptureFixtureSessionAsync();
+        llm.Reply(C1Yes).Reply(C2New);
+        Assert.Equal(0, Learn().ExitCode);
+        await ExecuteAsync("UPDATE clusters SET status = 'proposed', language = 'typescript';");
+        await ExecuteAsync("UPDATE corrections SET language = 'typescript', \"before\" = 'var count = 1;', \"after\" = 'let count = 1;';");
+        llm.Reply(C3NoVar).Reply(C4NeverHits).Reply(C4NeverHits).Reply(C4NeverHits);
+
+        var (exitCode, stdout, stderr) = Learn();
+
+        Assert.Equal((0, ""), (exitCode, stderr));
+        Assert.Contains("tenet: learn: 0 candidate(s) proposed, 1 cluster(s) closed as not expressible.\n", stdout, StringComparison.Ordinal);
+        Assert.Equal("not_expressible", await repository.ScalarAsync("SELECT close_reason FROM clusters;"));
+        Assert.Equal(0L, await repository.ScalarAsync("SELECT COUNT(*) FROM rule_candidates;"));
     }
 
     // R-LLM-6, DECISIONS P2-23: a used-up budget is a clean stop (exit 0); clustering does not run; the cost line ends it.
@@ -300,7 +362,10 @@ public sealed class LearnVerbTests : IDisposable
         using var stdout = new StringWriter { NewLine = "\n" };
         using var stderr = new StringWriter { NewLine = "\n" };
         var folders = new ConfigFolders(OperatingSystem.IsWindows(), configFolder, configFolder, configFolder);
-        var environment = new CliEnvironment(stdout, stderr, workingDirectory ?? repository.Root, folders, new ClaudeHome(repository.ClaudeFolder, null));
+        var environment = new CliEnvironment(stdout, stderr, workingDirectory ?? repository.Root, folders, new ClaudeHome(repository.ClaudeFolder, null))
+        {
+            AstGrep = DoctorRun.PinnedAstGrep,
+        };
         var exitCode = CompositionRoot.Run(["learn", .. options], environment, llm, starter);
         return (exitCode, stdout.ToString(), stderr.ToString());
     }

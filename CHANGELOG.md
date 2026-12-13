@@ -133,7 +133,7 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   database gains the `rules` index (migration 006), rebuilt from the rule files that load.
 - The database's `events` table gains `chat_scanned_at` (migration 005), set once a user message has been judged
   for chat corrections, so `tenet learn` (from T2.8) never sends a message to the LLM twice.
-- `tenet learn` finds corrections and clusters them (generating rules comes later). With `llm.provider: none`, or
+- `tenet learn` finds corrections and clusters them. With `llm.provider: none`, or
   with no user config at all, it prints `tenet: learning is off (llm.provider: none in your user config).` and exits
   0. Otherwise it takes the `learn` lease (one run at a time per repository; a second run prints `tenet: learn is
   already running in this repository.` and exits 0), then finds silent corrections in recorded commits, chat corrections in recorded sessions
@@ -185,6 +185,16 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   git or ast-grep failure or a timeout (60 s per git call and per ast-grep run), 2 for no argument, an unknown rule
   id, a rule file that does not load, no `.tenet/`, an invalid config, or a candidate id (an argument of only digits;
   `tenet: backtest: candidate ids are not supported yet.`).
+- `tenet learn` now also generates rules. After clustering, it takes every proposed cluster that has no rule candidate
+  yet (also clusters proposed by earlier runs), oldest first, and for each one writes a rule (LLM calls C3 and C4,
+  checked with the bundled ast-grep against the cluster's corrections), backtests it, labels up to 5 current hits (C5)
+  and stores it as a proposed rule candidate with its backtest evidence. Nothing is approved or written to
+  `.tenet/rules/`. A cluster whose rule cannot be written is closed as not expressible; a cluster with no example to
+  check a rule against is skipped and stays proposed (logged). A rule id already used by a rule file or a proposed
+  candidate gets `-2`, `-3`, … added. After its summary line the run prints `tenet: learn: <g> candidate(s) proposed,
+  <n> cluster(s) closed as not expressible.` (also logged). Running out of `llm.call_budget` stops it cleanly (exit 0,
+  candidates already stored are kept); any other failure while generating, backtesting, labelling or storing stops it
+  with exit 1, keeping the candidates already stored. Its git calls and ast-grep runs each have a 60 s limit.
 
 ### Changed
 
