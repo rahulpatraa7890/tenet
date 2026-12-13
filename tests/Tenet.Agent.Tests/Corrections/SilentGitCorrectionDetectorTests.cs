@@ -503,6 +503,8 @@ public sealed class SilentGitCorrectionDetectorTests
 
         public Task<Result<bool>> HasHeadCommitAsync(CancellationToken cancellationToken) =>
             throw new InvalidOperationException("The detector reads stored commits.");
+
+        public Task<Result<string?>> UserNameAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("Not used here.");
     }
 
     private sealed class ScanComparer : IEqualityComparer<(string Sha, DateTimeOffset At, IReadOnlyList<long> Matched)>

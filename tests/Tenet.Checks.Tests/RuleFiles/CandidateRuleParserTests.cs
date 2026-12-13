@@ -34,6 +34,18 @@ public sealed class CandidateRuleParserTests
             check.Rule);
     }
 
+    // SPEC.md §7.7 (DECISIONS P3-9 (q)): approval parses the stored check body, which is the validated rule object as JSON
+    // text; it reads back as the same rule, scalar types kept.
+    [Fact]
+    public void FR09_AStoredJsonCheckBody_ParsesAsTheSameRule()
+    {
+        var stored = parser.Parse(Valid).Value.Rule.GetRawText();
+
+        var again = parser.Parse(Valid with { RuleYaml = stored }).Value;
+
+        Assert.Equal(stored, again.Rule.GetRawText());
+    }
+
     // SPEC.md §7.5: a candidate that passes loads as a rule file with the same check once a developer approves it.
     [Fact]
     public void FR07_AValidCandidate_WrittenAsARuleFile_LoadsWithTheSameCheck()

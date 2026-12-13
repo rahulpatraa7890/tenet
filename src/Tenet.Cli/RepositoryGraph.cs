@@ -1,13 +1,21 @@
 using Microsoft.Extensions.Logging;
 using Tenet.Agent.Clustering;
 using Tenet.Agent.Corrections;
+using Tenet.Agent.Generation;
 using Tenet.Agent.Learning;
 using Tenet.Agent.Llm;
+using Tenet.Agent.Review;
 using Tenet.Capture.ClaudeCode;
 using Tenet.Capture.Commits;
 using Tenet.Capture.History;
 using Tenet.Capture.Ingest;
 using Tenet.Capture.Sync;
+using Tenet.Checks.AstGrep;
+using Tenet.Checks.Conflicts;
+using Tenet.Checks.RuleFiles;
+using Tenet.Checks.RuleTests;
+using Tenet.Cli.Editing;
+using Tenet.Cli.Init;
 using Tenet.Core.Capture;
 using Tenet.Core.Config;
 using Tenet.Core.Git;
@@ -17,6 +25,7 @@ using Tenet.Core.Repository;
 using Tenet.Core.Results;
 using Tenet.Core.Storage;
 using Tenet.Core.Time;
+using Tenet.Handoff.AgentsBlock;
 using Tenet.Hooks.Capture;
 using Tenet.Hooks.Learning;
 using Tenet.Profiles.Models;
@@ -186,6 +195,42 @@ internal sealed class RepositoryGraph : IDisposable
     /// </summary>
     public DetachedLearnStart LearnStart(IDetachedTenetStarter starter) =>
         new(starter, parts.RepoRoot, Config.Learning.Auto, loggers.CreateLogger<DetachedLearnStart>());
+
+    /// <summary>
+    /// <c>tenet review</c> of the repository (SPEC.md §7.7; DECISIONS P3-9): the rule files, the ast-grep at
+    /// <paramref name="astGrep"/> (each run limited to <paramref name="astGrepTimeout"/>), the hardened git client for
+    /// <c>user.name</c>, the database, the AGENTS.md block writer, and <c>$EDITOR</c> read from
+    /// <paramref name="variables"/> and run through <paramref name="interactive"/>. No LLM.
+    /// </summary>
+    public ReviewService Review(AstGrepPaths astGrep, TimeSpan astGrepTimeout, IEnvironmentVariables variables, IInteractiveProcessRunner interactive)
+    {
+        var (repoRoot, connections, redactor, git, clock) = parts;
+        var files = new GuardedFiles();
+        var ruleFiles = new YamlRuleFileStore(repoRoot, files);
+        var engine = new AstGrepCheckEngine(new TimeoutProcessRunner(new SystemProcessRunner(), astGrepTimeout), astGrep);
+        var parser = new CandidateRuleParser();
+        var candidates = new SqliteRuleCandidateStore(connections);
+        var materials = new ReviewMaterials(new SqliteCorrectionStore(connections));
+        var conflicts = new RuleConflictChecker(ruleFiles, engine);
+        var approval = new RuleApproval(
+            candidates,
+            materials,
+            new ApprovalDraft(git, ruleFiles, parser, clock, Config.Rules.InitialMode),
+            conflicts,
+            new RuleTester(engine),
+            ruleFiles,
+            new ApprovedRulesRefresh(ruleFiles, new SqliteRuleIndex(connections), new AgentsBlockWriter(repoRoot, ruleFiles, files, redactor), redactor),
+            redactor);
+        var editing = new CandidateEditing(
+            candidates,
+            materials,
+            new ExternalTextEditor(repoRoot, variables, interactive, files, new GuardedDeletions()),
+            new CandidateEditDocument(),
+            new RuleValidationLadder(parser, engine),
+            conflicts,
+            redactor);
+        return new ReviewService(candidates, materials, conflicts, approval, editing, redactor);
+    }
 
     /// <summary>A logger writing to this repository's redacted log (SPEC.md §5.9).</summary>
     public ILogger<T> CreateLogger<T>() => loggers.CreateLogger<T>();

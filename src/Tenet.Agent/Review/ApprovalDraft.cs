@@ -1,0 +1,116 @@
+using Tenet.Checks.RuleFiles;
+using Tenet.Core.Backtests;
+using Tenet.Core.Checks;
+using Tenet.Core.Domain;
+using Tenet.Core.Git;
+using Tenet.Core.Results;
+using Tenet.Core.Time;
+
+namespace Tenet.Agent.Review;
+
+/// <summary>
+/// The checks made before any step of an approval runs, in the decided order, and the rule file the approval would write
+/// (SPEC.md §7.7; DECISIONS P3-9 (c), (d), (e), (o), (q)): <c>approved_by</c> from git's <c>user.name</c>; no rule file
+/// with the candidate's id, loaded or not; backtest evidence that reads; an invalid example; a stored rule that parses as
+/// a rule file's check. A refusal is in Tenet's own words; a git failure is the result's failure.
+/// </summary>
+public sealed class ApprovalDraft
+{
+    private const string NoUserName =
+        "approval refused: git's user.name is not set, or is not one line of at most 200 characters without control or "
+        + "format characters; set it (git config user.name \"Your Name\") and approve again.";
+
+    private readonly IGitClient git;
+    private readonly IRuleFileStore ruleFiles;
+    private readonly ICandidateRuleParser parser;
+    private readonly IClock clock;
+    private readonly RuleMode initialMode;
+
+    /// <summary>A draft that writes new rules in <paramref name="initialMode"/> (the repo config's <c>rules.initial_mode</c>).</summary>
+    public ApprovalDraft(IGitClient git, IRuleFileStore ruleFiles, ICandidateRuleParser parser, IClock clock, RuleMode initialMode)
+    {
+        ArgumentNullException.ThrowIfNull(git);
+        ArgumentNullException.ThrowIfNull(ruleFiles);
+        ArgumentNullException.ThrowIfNull(parser);
+        ArgumentNullException.ThrowIfNull(clock);
+        this.git = git;
+        this.ruleFiles = ruleFiles;
+        this.parser = parser;
+        this.clock = clock;
+        this.initialMode = initialMode;
+    }
+
+    /// <summary>The rule file for <paramref name="candidate"/>, or the reason approval is refused.</summary>
+    internal async Task<Result<Drafted>> DraftAsync(RuleCandidate candidate, ReviewMaterial material, CancellationToken cancellationToken)
+    {
+        var name = await git.UserNameAsync(cancellationToken).ConfigureAwait(false);
+        if (!name.IsSuccess)
+        {
+            return Result<Drafted>.Failure(name.Error);
+        }
+
+        if (name.Value is not { } approvedBy || !ApprovedByName.IsValid(approvedBy))
+        {
+            return Refused(NoUserName);
+        }
+
+        if (await IdInUseAsync(candidate.RuleId, cancellationToken).ConfigureAwait(false) is { } used)
+        {
+            return Refused(used);
+        }
+
+        var evidence = BacktestEvidenceJson.Parse(candidate.BacktestJson);
+        if (!evidence.IsSuccess)
+        {
+            return Refused("approval refused: the candidate's backtest evidence is unreadable, so the rule file's backtest numbers are unknown (SPEC.md §7.6).");
+        }
+
+        if (material.Examples.Invalid.Count == 0)
+        {
+            return Refused("approval refused: the candidate has no invalid example of at most 64 KiB, so its rule cannot be tested (SPEC.md §5.4).");
+        }
+
+        var check = parser.Parse(new CandidateRuleText(
+            candidate.RuleId, candidate.Summary, candidate.Rationale, candidate.Language, candidate.Files, candidate.CheckBody, candidate.Message));
+        if (!check.IsSuccess)
+        {
+            return Refused("approval refused: the stored rule does not load as a rule file's check: " + check.Error.Message);
+        }
+
+        return Result<Drafted>.Success(new Drafted(
+            new RuleFile(
+                candidate.RuleId,
+                candidate.Summary,
+                candidate.Rationale,
+                initialMode,
+                LearnedFrom.Of(candidate, material.Corrections, approvedBy),
+                new RuleBacktest(evidence.Value.PastCatchCount, evidence.Value.CurrentHitCount),
+                approvedBy,
+                DateOnly.FromDateTime(clock.UtcNow.UtcDateTime),
+                check.Value,
+                Fix: null,
+                candidate.Message),
+            null));
+    }
+
+    // DECISIONS P3-9 (d), (q): a rule file of that id, or one of that id that does not load, is never overwritten; a
+    // failure of the rules folder refuses too.
+    private async Task<string?> IdInUseAsync(string ruleId, CancellationToken cancellationToken)
+    {
+        var loaded = await ruleFiles.LoadAllAsync(cancellationToken).ConfigureAwait(false);
+        if (!loaded.IsSuccess)
+        {
+            return "approval refused: the rule files cannot be read: " + loaded.Error.Message;
+        }
+
+        return loaded.Value.Rules.Any(rule => string.Equals(rule.Id, ruleId, StringComparison.Ordinal))
+            || loaded.Value.Failures.Any(failure => string.Equals(failure.RuleId, ruleId, StringComparison.Ordinal))
+            ? $"approval refused: a rule file .tenet/rules/{ruleId}.yml already exists and is never overwritten; edit or remove that rule file, or reject this candidate."
+            : null;
+    }
+
+    private static Result<Drafted> Refused(string reason) => Result<Drafted>.Success(new Drafted(null, reason));
+}
+
+/// <summary>The rule file an approval would write, or the reason it is refused.</summary>
+internal sealed record Drafted(RuleFile? Rule, string? Refusal);

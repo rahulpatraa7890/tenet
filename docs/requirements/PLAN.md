@@ -96,7 +96,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [ ] **T3.6b** `tenet backtest <candidate-id>`: load the candidate, re-run the backtest and store `backtest_json` (needs T3.4; owner decision 2026-12-11, DECISIONS P3-6 (a)).
 - [ ] **T3.7** `tenet learn` runs the full chain to stored candidates.
 - [x] **T3.8** `IRuleConflictChecker` per SPEC.md §7.7.
-- [ ] **T3.9** `tenet review`: approve / edit / reject per SPEC.md §7.7; approval writes the rule in the initial mode and its test file (FR-9, FR-18).
+- [x] **T3.9** `tenet review`: approve / edit / reject per SPEC.md §7.7; approval writes the rule in the initial mode and its test file (FR-9, FR-18).
 - [x] **T3.10** `IAgentsBlockWriter` per SPEC.md §5.5, rewritten only on rule change.
 - [ ] **T3.11** Rule from words: call C6 and `tenet learn --rule` with example confirmation; candidates with origin `words` go through SPEC.md §7.5, §7.6 and §7.7 (FR-22).
 - [ ] **T3.12** Auto-fix generation: C4's `Fix`, the fix validation of SPEC.md §7.19, `check.fix` in rule files, fixes checked by rule tests; `IFixApplier` on snippets (FR-24).

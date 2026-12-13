@@ -292,7 +292,58 @@ public sealed class SqliteRuleCandidateStoreTests : IAsyncLifetime
         Assert.False(moved.Value);
     }
 
+    // SPEC.md §7.7, DECISIONS P3-9 (b): an edit replaces the editable fields only; id, language, origin, examples,
+    // backtest and status stay.
+    [Fact]
+    public async Task FR09_UpdateRule_ReplacesTheEditedFields_AndKeepsTheRest()
+    {
+        var id = await AddWordsAsync("db-via-repository");
+        var update = new CandidateRuleUpdate(
+            Database.Redact("Call the repository."),
+            Database.Redact("One place for queries."),
+            [Database.Redact("src/**/*.ts")],
+            Database.Redact("""{"pattern":"db.query($$$)"}"""),
+            Database.Redact("Use orderRepository."));
+
+        var updated = await store.UpdateRuleAsync(id, update, Token);
+
+        Assert.True(updated.IsSuccess, updated.IsSuccess ? null : updated.Error.Message);
+        Assert.True(updated.Value);
+        var candidate = (await store.GetAsync(id, Token)).Value!;
+        Assert.Equal(
+            ("Call the repository.", "One place for queries.", """{"pattern":"db.query($$$)"}""", "Use orderRepository."),
+            (candidate.Summary, candidate.Rationale, candidate.CheckBody, candidate.Message));
+        Assert.Equal(["src/**/*.ts"], candidate.Files);
+        Assert.Equal(
+            ("db-via-repository", "typescript", RuleCandidateOrigin.Words, Backtest, RuleCandidateStatus.Proposed, 2),
+            (candidate.RuleId, candidate.Language, candidate.Origin, candidate.BacktestJson, candidate.Status, candidate.Examples.Count));
+    }
+
+    [Fact]
+    public async Task FR09_UpdateRule_OfADecidedCandidate_IsTransitionNotAllowed_AndChangesNothing()
+    {
+        var id = await AddWordsAsync("db-via-repository");
+        await store.TransitionAsync(id, RuleCandidateStatus.Rejected, Token);
+
+        var updated = await store.UpdateRuleAsync(id, Update(), Token);
+
+        Assert.Equal(ErrorCode.TransitionNotAllowed, updated.Error.Code);
+        Assert.Equal("Use the repository layer.", (await store.GetAsync(id, Token)).Value!.Summary);
+    }
+
+    [Fact]
+    public async Task FR09_UpdateRule_OfAnUnknownCandidate_ReturnsFalse()
+    {
+        var updated = await store.UpdateRuleAsync(7, Update(), Token);
+
+        Assert.True(updated.IsSuccess);
+        Assert.False(updated.Value);
+    }
+
     private static CancellationToken Token => StoreDatabase.Token;
+
+    private CandidateRuleUpdate Update() => new(
+        Database.Redact("s"), Database.Redact("r"), [Database.Redact("src/*.ts")], Database.Redact(CheckBody), Database.Redact("m"));
 
     private NewCandidateRule Rule(string ruleId) => new(
         ruleId,

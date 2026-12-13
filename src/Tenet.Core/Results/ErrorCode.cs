@@ -83,4 +83,10 @@ public enum ErrorCode
 
     /// <summary>A proposed cluster has no invalid example a rule can be checked against, so no rule is generated for it (DECISIONS P3-5 h).</summary>
     NoInvalidExample,
+
+    /// <summary>The <c>EDITOR</c> environment variable is not set or is blank, so nothing can be edited (SPEC.md §7.7; DECISIONS P3-9 b).</summary>
+    EditorUnavailable,
+
+    /// <summary>The editor did not start or exited with a code other than 0; nothing was changed (SPEC.md §7.7; DECISIONS P3-9).</summary>
+    EditorFailed,
 }

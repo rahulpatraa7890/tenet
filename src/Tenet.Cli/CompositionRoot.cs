@@ -10,6 +10,7 @@ using Tenet.Cli.Doctor;
 using Tenet.Cli.Init;
 using Tenet.Cli.Learn;
 using Tenet.Cli.Logging;
+using Tenet.Cli.Review;
 using Tenet.Cli.RuleTest;
 using Tenet.Cli.Sync;
 using Tenet.Cli.Uninstall;
@@ -103,6 +104,12 @@ internal static class CompositionRoot
         root.Subcommands.Add(DoctorCommand.Create((format, cancellationToken) => RunDoctorAsync(environment, format, cancellationToken)));
         root.Subcommands.Add(BacktestCommand.Create(new BacktestHandler(
             environment.Output, environment.Error, () => environment.WorkingDirectory, repositoryRoot => OpenBacktest(repositoryRoot, environment.AstGrep))));
+        root.Subcommands.Add(ReviewCommand.Create(new ReviewHandler(
+            environment.Input,
+            environment.Output,
+            environment.Error,
+            () => environment.WorkingDirectory,
+            (repositoryRoot, cancellationToken) => OpenReviewAsync(repositoryRoot, environment, cancellationToken))));
         var rule = new Command("rule", "Work with the approved rules in .tenet/rules.");
         rule.Subcommands.Add(RuleTestCommand.Create((ruleId, cancellationToken) => RunRuleTestAsync(environment, ruleId, cancellationToken)));
         root.Subcommands.Add(rule);
@@ -272,6 +279,24 @@ internal static class CompositionRoot
             BacktestLimits.Default);
         var service = new RuleBacktestService(new YamlRuleFileStore(repositoryRoot, new GuardedFiles()), backtester);
         return Result<BacktestGraph>.Success(new BacktestGraph(service, loggers));
+    }
+
+    /// <summary>
+    /// The objects of <c>tenet review</c> for the repository at <paramref name="repositoryRoot"/> (SPEC.md §7.7; DECISIONS
+    /// P3-9): the repository graph (config, database refused when committed, hardened git, log), each git call and each
+    /// ast-grep run limited to 30 s, and <c>$EDITOR</c> from the environment's variables. No LLM (R-SEC-14).
+    /// </summary>
+    internal static async Task<Result<ReviewGraph>> OpenReviewAsync(string repositoryRoot, CliEnvironment environment, CancellationToken cancellationToken)
+    {
+        var opened = await RepositoryGraph.OpenAsync(
+            repositoryRoot, SqliteConnectionFactory.DefaultBusyTimeout, GitRunner(), checkTracked: true, cancellationToken).ConfigureAwait(false);
+        if (!opened.IsSuccess)
+        {
+            return Result<ReviewGraph>.Failure(opened.Error);
+        }
+
+        var service = opened.Value.Review(environment.AstGrep, AstGrepTimeout, environment.Variables, new SystemProcessRunner());
+        return Result<ReviewGraph>.Success(new ReviewGraph(service, opened.Value));
     }
 
     private static GitClient CreateGitClient(string repositoryRoot) => new(GitRunner(), repositoryRoot);

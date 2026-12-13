@@ -51,6 +51,13 @@ public sealed class SqliteRuleCandidateStore : IRuleCandidateStore
 
     private const string UpdateStatus = "UPDATE rule_candidates SET status = $status WHERE id = $id;";
 
+    private const string UpdateRule =
+        """
+        UPDATE rule_candidates
+        SET summary = $summary, rationale = $rationale, files_json = $files_json, check_body = $check_body, message = $message
+        WHERE id = $id;
+        """;
+
     private static readonly Error RuleIdInUse = new(
         ErrorCode.RuleIdInUse, "Another proposed rule candidate already has this rule id. Nothing was stored.");
 
@@ -146,6 +153,45 @@ public sealed class SqliteRuleCandidateStore : IRuleCandidateStore
                 return Result<bool>.Success(true);
             },
             cancellationToken);
+
+    /// <inheritdoc />
+    public Task<Result<bool>> UpdateRuleAsync(long id, CandidateRuleUpdate update, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(update);
+        return SqliteStatements.InTransactionAsync(
+            connections,
+            async transaction =>
+            {
+                if (await SqliteStatements.ScalarAsync(transaction, SelectStatus, [("$id", id)], cancellationToken).ConfigureAwait(false)
+                    is not string status)
+                {
+                    return Result<bool>.Success(false);
+                }
+
+                if (ColumnValues.RuleCandidateStatus.FromText(status) != RuleCandidateStatus.Proposed)
+                {
+                    return Result<bool>.Failure(new Error(
+                        ErrorCode.TransitionNotAllowed,
+                        FormattableString.Invariant($"Rule candidate {id} is no longer proposed, so it cannot be edited; nothing was changed.")));
+                }
+
+                await SqliteStatements.ExecuteAsync(
+                    transaction,
+                    UpdateRule,
+                    [
+                        ("$summary", update.Summary.Value),
+                        ("$rationale", update.Rationale.Value),
+                        ("$files_json", JsonSerializer.Serialize([.. update.Files.Select(file => file.Value)], StorageJsonContext.Default.StringArray)),
+                        ("$check_body", update.CheckBody.Value),
+                        ("$message", update.Message.Value),
+                        ("$id", id),
+                    ],
+                    cancellationToken).ConfigureAwait(false);
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                return Result<bool>.Success(true);
+            },
+            cancellationToken);
+    }
 
     // DECISIONS P3-4 c: deciding a learned candidate closes its cluster, through the cluster's own lifecycle, with the
     // decision's close reason (CloseReasons) as the cluster's close reason. Other origins have no
