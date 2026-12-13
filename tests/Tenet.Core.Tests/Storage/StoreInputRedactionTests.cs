@@ -1,5 +1,6 @@
 using System.Reflection;
 using Tenet.Core.Domain;
+using Tenet.Core.Handoff;
 using Tenet.Core.Redaction;
 using Tenet.Core.Storage;
 
@@ -13,7 +14,7 @@ namespace Tenet.Core.Tests.Storage;
 public sealed class StoreInputRedactionTests
 {
     private static readonly Type[] InputRecords =
-        [typeof(NewSession), typeof(NewEvent), typeof(NewAiEdit), typeof(NewCommit), typeof(CaptureBatch), typeof(NewCorrection), typeof(NewCluster)];
+        [typeof(NewSession), typeof(NewEvent), typeof(NewAiEdit), typeof(NewCommit), typeof(CaptureBatch), typeof(NewCorrection), typeof(NewCluster), typeof(HandoffState)];
 
     // SPEC.md §6 (IRedactor row): commit sha, patch id, session id and content hashes, plus the transcript path, which
     // tenet sync reopens (owner decision); all checked by format.
@@ -30,6 +31,7 @@ public sealed class StoreInputRedactionTests
         "EvidenceRef.SessionId",
         "EvidenceRef.CommitSha",
         "EvidenceRef.Value",
+        "HandoffState.SessionId",
     ];
 
     [Fact]
@@ -45,9 +47,10 @@ public sealed class StoreInputRedactionTests
             .. typeof(NewCorrection).GetProperties(),
             .. typeof(NewCluster).GetProperties(),
             .. typeof(EvidenceRef).GetProperties(),
+            .. typeof(HandoffState).GetProperties(),
         ];
 
-        Assert.Equal(49, properties.Length);
+        Assert.Equal(55, properties.Length);
         Assert.Equal(
             PlainKeys.Order(StringComparer.Ordinal),
             properties
@@ -77,6 +80,7 @@ public sealed class StoreInputRedactionTests
             .. typeof(ICaptureBatchStore).GetMethods(),
             .. typeof(ICorrectionStore).GetMethods(),
             .. typeof(IClusterStore).GetMethods(),
+            .. typeof(IHandoffStore).GetMethods(),
         ];
         var writes = methods
             .Where(method => !method.Name.StartsWith("Get", StringComparison.Ordinal)
@@ -84,7 +88,8 @@ public sealed class StoreInputRedactionTests
             .ToList();
 
         // T3.5 added IClusterStore.CloseNotExpressibleAsync(clusterId), which takes no text.
-        Assert.Equal(11, writes.Count);
+        // T5.3 added IHandoffStore.SaveAsync(state, updatedAt).
+        Assert.Equal(12, writes.Count);
         Assert.All(
             writes.SelectMany(method => method.GetParameters()),
             parameter => Assert.True(
