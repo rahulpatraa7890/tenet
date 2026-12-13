@@ -1,6 +1,7 @@
 using Tenet.Agent.Backtests;
 using Tenet.Core.Results;
 using Tenet.Core.Repository;
+using Tenet.Core.Text;
 
 namespace Tenet.Cli.Backtest;
 
