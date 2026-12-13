@@ -11,6 +11,7 @@ using Tenet.Capture.History;
 using Tenet.Capture.Ingest;
 using Tenet.Capture.Sync;
 using Tenet.Checks.AstGrep;
+using Tenet.Checks.Conflicts;
 using Tenet.Checks.RuleFiles;
 using Tenet.Cli.Init;
 using Tenet.Core.Capture;
@@ -183,13 +184,18 @@ internal sealed class RepositoryGraph : IDisposable
         var (repoRoot, connections, redactor, git, gitRunner, _) = parts;
         var learning = Config.Learning;
         var files = new GuardedFiles();
-        var engine = new AstGrepCheckEngine(new TimeoutProcessRunner(new SystemProcessRunner(), AstGrepTimeout), astGrep);
+        var astGrepRunner = new TimeoutProcessRunner(new SystemProcessRunner(), AstGrepTimeout);
+        var engine = new AstGrepCheckEngine(astGrepRunner, astGrep);
         var parser = new CandidateRuleParser();
+        var ruleFiles = new YamlRuleFileStore(repoRoot, files);
+        var fixValidator = new FixValidator(
+            parser, new AstGrepFixApplier(astGrepRunner, astGrep), engine, new RuleConflictChecker(ruleFiles, engine), redactor);
         var generator = new LlmRuleGenerator(
             corrections,
             clusters,
             runner,
             new RuleValidationLadder(parser, engine),
+            fixValidator,
             parser,
             redactor,
             loggers.CreateLogger<LlmRuleGenerator>(),
@@ -203,7 +209,7 @@ internal sealed class RepositoryGraph : IDisposable
             backtester,
             new LlmBacktestJudge(runner, files, repoRoot, redactor),
             new LeaseRenewingRuleCandidateStore(new SqliteRuleCandidateStore(connections), lease),
-            new YamlRuleFileStore(repoRoot, files),
+            ruleFiles,
             lease,
             redactor,
             loggers.CreateLogger<CandidateProposer>());

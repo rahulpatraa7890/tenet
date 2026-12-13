@@ -1,6 +1,7 @@
 using Tenet.Agent.Learning;
 using Tenet.Agent.Tests.Llm;
 using Tenet.Core.Domain;
+using Tenet.Core.Redaction;
 using Tenet.Core.Results;
 using Tenet.Core.Storage;
 
@@ -70,7 +71,9 @@ public sealed class LeaseRenewingRuleCandidateStoreTests : IAsyncLifetime
         Assert.Null((await store.GetAsync(3, Token)).Value);
         Assert.Empty((await store.ListProposedAsync(Token)).Value);
         Assert.False((await store.TransitionAsync(3, RuleCandidateStatus.Rejected, Token)).Value);
-        Assert.Equal(3, inner.OtherCalls);
+        Assert.True((await store.UpdateBacktestAsync(3, fixture.Database.Redactor.Redact("{}"), Token)).Value);
+        Assert.Equal(4, inner.OtherCalls);
+        Assert.Equal($"{lease.Holder}|{LeaseFixture.Stored(AgentTestDatabase.Now + LearnLease.Duration)}", await fixture.RowAsync());
     }
 
     private async Task<LearnLease> TakenLeaseAsync()
@@ -112,6 +115,12 @@ public sealed class LeaseRenewingRuleCandidateStoreTests : IAsyncLifetime
         {
             OtherCalls++;
             return Task.FromResult(Result<bool>.Success(false));
+        }
+
+        public Task<Result<bool>> UpdateBacktestAsync(long id, Redacted<string> backtestJson, CancellationToken cancellationToken)
+        {
+            OtherCalls++;
+            return Task.FromResult(Result<bool>.Success(true));
         }
     }
 }

@@ -141,6 +141,9 @@ internal static class CandidateFakes
 
         public Task<Result<bool>> TransitionAsync(long id, RuleCandidateStatus to, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
+
+        public Task<Result<bool>> UpdateBacktestAsync(long id, Redacted<string> backtestJson, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     internal sealed class RuleFiles : IRuleFileStore

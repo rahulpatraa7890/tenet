@@ -1,4 +1,5 @@
 using Tenet.Core.Domain;
+using Tenet.Core.Redaction;
 using Tenet.Core.Results;
 using Tenet.Core.Storage;
 
@@ -46,4 +47,8 @@ public sealed class LeaseRenewingRuleCandidateStore : IRuleCandidateStore
     /// <inheritdoc />
     public Task<Result<bool>> TransitionAsync(long id, RuleCandidateStatus to, CancellationToken cancellationToken) =>
         inner.TransitionAsync(id, to, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<Result<bool>> UpdateBacktestAsync(long id, Redacted<string> backtestJson, CancellationToken cancellationToken) =>
+        inner.UpdateBacktestAsync(id, backtestJson, cancellationToken);
 }
