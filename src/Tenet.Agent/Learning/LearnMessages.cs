@@ -23,6 +23,18 @@ public static class LearnMessages
             $"tenet: learn: {run.SilentFound} silent and {run.ChatFound} chat correction(s) found; {run.Clustered} clustered, {run.Proposed} cluster(s) proposed.");
     }
 
+    /// <summary>
+    /// What rule generation did, printed after the summary of a run that was not stopped (SPEC.md §9 "Rule generation in
+    /// learn"; DECISIONS P3-7 (e)).
+    /// </summary>
+    public static string Candidates(LearnRun run)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"tenet: learn: {run.CandidatesProposed} candidate(s) proposed, {run.NotExpressible} cluster(s) closed as not expressible.");
+    }
+
     /// <summary>The line on stderr when corrections were refused (the run exits 1).</summary>
     public static string Refused(int refused) => string.Create(
         CultureInfo.InvariantCulture,
