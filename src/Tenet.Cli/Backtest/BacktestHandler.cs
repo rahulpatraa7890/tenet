@@ -8,14 +8,15 @@ namespace Tenet.Cli.Backtest;
 
 /// <summary>
 /// Runs <c>tenet backtest &lt;candidate-id | rule-id&gt;</c> on the repository of the working directory and maps the outcome
-/// to the exit codes of SPEC.md §7.6 (DECISIONS P3-6 (l), P3-6b (d); R-PAT-5): 0 done; 1 a git or check engine failure, a
-/// timeout or a busy database; 2 no Tenet repository here, an invalid config, an unknown id, a rule file or stored
-/// candidate check that does not load, or a candidate that is not proposed. It makes no LLM call; a rule's backtest writes
+/// to the exit codes of SPEC.md §7.6 (DECISIONS P3-6 (l), P3-6b (d), (f); R-PAT-5): 0 done; 1 a git or check engine
+/// failure, a timeout or a busy database; 2 no Tenet repository here, an invalid config, a database newer than Tenet or
+/// refused (tracked or linked), an unknown id, a rule file or stored candidate check that does not load, or a candidate
+/// that is not proposed. It makes no LLM call; a rule's backtest writes
 /// nothing (P3-6 (h), (k)), a candidate's is stored in its <c>backtest_json</c> (P3-6b).
 /// </summary>
 internal sealed class BacktestHandler
 {
-    private static readonly HashSet<ErrorCode> SetupErrors = [ErrorCode.ConfigInvalid, ErrorCode.FileNotFound, ErrorCode.TransitionNotAllowed];
+    private static readonly HashSet<ErrorCode> SetupErrors = [ErrorCode.ConfigInvalid, ErrorCode.FileNotFound, ErrorCode.TransitionNotAllowed, ErrorCode.DatabaseNewerThanTenet, ErrorCode.PathIsLink];
 
     private readonly TextWriter output;
     private readonly TextWriter error;

@@ -145,6 +145,25 @@ public sealed class BacktestVerbTests : IDisposable
         Assert.Equal(StoredBacktest, (await Candidates.GetAsync(id, CaptureRepository.Token)).Value!.BacktestJson);
     }
 
+    // DECISIONS P3-6b (f): a database written by a newer Tenet exits 2, as for tenet sync and tenet learn; it is not changed.
+    [Fact]
+    public async Task FR08_ACandidateIdInADatabaseNewerThanTenet_ExitsTwo()
+    {
+        var id = await AddCandidateAsync();
+        await using (var connection = await repository.Connections.OpenAsync(CaptureRepository.Token))
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "INSERT INTO schema_version (version, applied_at) VALUES (999, '2026-12-13T00:00:00.0000000+00:00');";
+            await command.ExecuteNonQueryAsync(CaptureRepository.Token);
+        }
+
+        var (exitCode, stdout, stderr) = Backtest(id.ToString(CultureInfo.InvariantCulture));
+
+        Assert.Equal((2, ""), (exitCode, stdout));
+        Assert.StartsWith("tenet: backtest failed: The database is at schema version 999,", stderr, StringComparison.Ordinal);
+        Assert.Equal(StoredBacktest, (await Candidates.GetAsync(id, CaptureRepository.Token)).Value!.BacktestJson);
+    }
+
     [Theory]
     [InlineData("42")]
     [InlineData("99999999999999999999999")]

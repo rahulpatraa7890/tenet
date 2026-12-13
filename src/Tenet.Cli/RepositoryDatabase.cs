@@ -17,13 +17,13 @@ internal static class RepositoryDatabase
     /// The migrated database of <paramref name="repoRoot"/>, whose connections wait at most <paramref name="busyTimeout"/>
     /// for a lock; git runs through <paramref name="gitRunner"/>. Fails with the link, tracked-file or database error.
     /// </summary>
-    public static async Task<Result<SqliteConnectionFactory>> OpenAsync(
+    public static async Task<Result<ISqliteConnectionFactory>> OpenAsync(
         string repoRoot, TimeSpan busyTimeout, IProcessRunner gitRunner, bool checkTracked, IClock clock, CancellationToken cancellationToken)
     {
         var database = TenetFolder.DatabasePath(repoRoot);
         if (!database.IsSuccess)
         {
-            return Result<SqliteConnectionFactory>.Failure(database.Error);
+            return Result<ISqliteConnectionFactory>.Failure(database.Error);
         }
 
         // SPEC.md §5.7: a database a repository committed, or one in a submodule or nested repository at .tenet, is refused
@@ -34,13 +34,13 @@ internal static class RepositoryDatabase
                 .CheckAsync(TenetFolder.DatabaseFiles, cancellationToken).ConfigureAwait(false);
             if (!committed.IsSuccess)
             {
-                return Result<SqliteConnectionFactory>.Failure(committed.Error);
+                return Result<ISqliteConnectionFactory>.Failure(committed.Error);
             }
         }
 
         var connections = new SqliteConnectionFactory(database.Value, busyTimeout);
         var migrated = await new MigrationRunner(connections, clock, TenetMigrations.CreateReader().Read())
             .MigrateAsync(cancellationToken).ConfigureAwait(false);
-        return migrated.IsSuccess ? Result<SqliteConnectionFactory>.Success(connections) : Result<SqliteConnectionFactory>.Failure(migrated.Error);
+        return migrated.IsSuccess ? Result<ISqliteConnectionFactory>.Success(connections) : Result<ISqliteConnectionFactory>.Failure(migrated.Error);
     }
 }

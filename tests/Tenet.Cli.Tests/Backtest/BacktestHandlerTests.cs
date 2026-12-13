@@ -42,10 +42,14 @@ public sealed class BacktestHandlerTests : IDisposable
         Assert.Equal("tenet: backtest failed: bad \\x1B[2J path\\x0Anext\n", stderr);
     }
 
-    // DECISIONS P3-6b (d): a database that cannot be opened or is busy is exit 1; the rule's service is not used.
+    // DECISIONS P3-6b (d), (f): a busy database is exit 1; a database newer than Tenet, a refused database (ConfigInvalid), an
+    // unknown or undecided candidate are exit 2; so is a linked database (PathIsLink; owner, 2026-12-12). Any other failure is
+    // exit 1. The rule's service is not used.
     [Theory]
     [InlineData(ErrorCode.DatabaseBusy, 1)]
-    [InlineData(ErrorCode.PathIsLink, 1)]
+    [InlineData(ErrorCode.PathIsLink, 2)]
+    [InlineData(ErrorCode.DatabaseNewerThanTenet, 2)]
+    [InlineData(ErrorCode.ConfigInvalid, 2)]
     [InlineData(ErrorCode.TransitionNotAllowed, 2)]
     [InlineData(ErrorCode.FileNotFound, 2)]
     public async Task FR08_ACandidateFailure_ExitsByItsCode(ErrorCode code, int expected)
