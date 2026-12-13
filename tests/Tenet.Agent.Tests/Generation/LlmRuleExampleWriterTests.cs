@@ -90,6 +90,19 @@ public sealed class LlmRuleExampleWriterTests : IAsyncLifetime
         Assert.Equal(2, llm.Requests.Count);
     }
 
+    // DECISIONS P3-11 (d): an example the developer gave of one kind lets the model give none of that kind; without it,
+    // none of that kind is invalid.
+    [Theory]
+    [InlineData(1, 0, true)]
+    [InlineData(0, 0, false)]
+    [InlineData(0, 1, false)]
+    public void FR22_C6_MayGiveNoExampleOfAKind_OnlyWhenTheDeveloperGaveOne(int developerInvalid, int developerValid, bool valid)
+    {
+        var output = new C6Output("typescript", ["src/**/*.ts"], [], ["orders.list();"]);
+
+        Assert.Equal(valid, C6Call.IsValid(output, developerInvalid, developerValid, MaxLines, new CandidateRuleParser(), database.Redactor));
+    }
+
     public static TheoryData<string> InvalidAnswers() => new()
     {
         C6Answer(language: "cobol"),

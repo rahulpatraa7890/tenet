@@ -225,6 +225,92 @@ public sealed class WordsRuleServiceTests : IAsyncLifetime
         Assert.Null(await fixture.RowAsync());
     }
 
+    // SPEC.md §7.17 step 3: a confirmation that fails stops the run; nothing is generated or stored; the lease is released.
+    [Fact]
+    public async Task FR22_AConfirmationFailure_StopsTheRun_AndStoresNothing()
+    {
+        confirmation.Failure = new Error(ErrorCode.ProcessStartFailed, "the dialogue could not start");
+
+        var run = await Service().RunAsync(Request(), Token);
+
+        Assert.Equal((WordsRuleOutcome.Failed, ErrorCode.ProcessStartFailed), (run.Outcome, run.Failure?.Code));
+        Assert.Equal(["write", "confirm"], steps);
+        Assert.Empty((await candidates.ListProposedAsync(Token)).Value);
+        Assert.Null(await fixture.RowAsync());
+    }
+
+    // SPEC.md §7.6: a C5 labelling failure (here a timeout) stops the run; nothing is stored.
+    [Fact]
+    public async Task FR22_ALabellingFailure_StoresNothing()
+    {
+        judge.Failure = new Error(ErrorCode.Timeout, "timed out");
+
+        var run = await Service().RunAsync(Request(), Token);
+
+        Assert.Equal((WordsRuleOutcome.Failed, ErrorCode.Timeout), (run.Outcome, run.Failure?.Code));
+        Assert.Equal(["write", "confirm", "generate", "backtest", "label"], steps);
+        Assert.Empty((await candidates.ListProposedAsync(Token)).Value);
+    }
+
+    // DECISIONS P3-11 (c), R-LLM-6: a budget used up at the backtest or at the labels is a clean stop; nothing stored.
+    [Theory]
+    [InlineData("backtest")]
+    [InlineData("label")]
+    public async Task FR22_AUsedUpBudget_AtTheBacktestOrTheLabels_IsACleanStop(string step)
+    {
+        var usedUp = new Error(ErrorCode.LlmBudgetUsedUp, "used up");
+        if (step == "backtest")
+        {
+            backtester.Answer = Result<BacktestEvidence>.Failure(usedUp);
+        }
+        else
+        {
+            judge.Failure = usedUp;
+        }
+
+        var run = await Service().RunAsync(Request(), Token);
+
+        Assert.Equal((WordsRuleOutcome.BudgetUsedUp, (Error?)null, true), (run.Outcome, run.Failure, run.TookLease));
+        Assert.Empty((await candidates.ListProposedAsync(Token)).Value);
+    }
+
+    // A lease that cannot be taken (here a busy database) is a failure; nothing runs and no lease was taken.
+    [Fact]
+    public async Task FR22_ALeaseThatCannotBeTaken_IsAFailure_AndRunsNothing()
+    {
+        var store = new FailingLeaseStore(fixture.Store) { TakeFailure = new Error(ErrorCode.DatabaseBusy, "busy") };
+
+        var run = await Service(LearnLease.Create(store, fixture.Clock)).RunAsync(Request(), Token);
+
+        Assert.Equal((WordsRuleOutcome.Failed, ErrorCode.DatabaseBusy, false), (run.Outcome, run.Failure?.Code, run.TookLease));
+        Assert.Empty(steps);
+    }
+
+    // A lease that cannot be deleted expires on its own: the run's own outcome stands.
+    [Fact]
+    public async Task FR22_ALeaseThatCannotBeReleased_KeepsTheRunsOutcome()
+    {
+        var store = new FailingLeaseStore(fixture.Store) { ReleaseFailure = new Error(ErrorCode.DatabaseBusy, "busy") };
+
+        var run = await Service(LearnLease.Create(store, fixture.Clock)).RunAsync(Request(), Token);
+
+        Assert.Equal((WordsRuleOutcome.Stored, (Error?)null), (run.Outcome, run.Failure));
+        Assert.Equal(1, store.Releases);
+    }
+
+    // The lease is released however the steps end, also when one throws or the run is cancelled.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FR22_AThrowingOrCancelledStep_StillReleasesTheLease(bool cancelled)
+    {
+        writer.Thrown = cancelled ? new OperationCanceledException() : new InvalidOperationException("boom");
+
+        await Assert.ThrowsAnyAsync<Exception>(() => Service().RunAsync(Request(), Token));
+
+        Assert.Null(await fixture.RowAsync());
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private Redacted<string> Redact(string text) => fixture.Database.Redactor.Redact(text);
@@ -256,8 +342,8 @@ public sealed class WordsRuleServiceTests : IAsyncLifetime
             new RuleCheck("db-via-repository", "typescript", ["src/routes/**/*.ts"], document.RootElement.Clone()));
     }
 
-    private WordsRuleService Service() => new(
-        fixture.NewLease(),
+    private WordsRuleService Service(LearnLease? lease = null) => new(
+        lease ?? fixture.NewLease(),
         writer,
         confirmation,
         generator,
@@ -273,10 +359,12 @@ public sealed class WordsRuleServiceTests : IAsyncLifetime
     {
         public Result<WordsExamples> Answer { get; set; } = Result<WordsExamples>.Success(proposed);
 
+        public Exception? Thrown { get; set; }
+
         public Task<Result<WordsExamples>> WriteAsync(WordsRuleRequest request, CancellationToken cancellationToken)
         {
             steps.Add("write");
-            return Task.FromResult(Answer);
+            return Thrown is { } thrown ? throw thrown : Task.FromResult(Answer);
         }
     }
 
@@ -286,6 +374,8 @@ public sealed class WordsRuleServiceTests : IAsyncLifetime
 
         public Func<Task>? OnConfirm { get; set; }
 
+        public Error? Failure { get; set; }
+
         public async Task<Result<WordsExamples?>> ConfirmAsync(Redacted<string> statement, WordsExamples proposed, CancellationToken cancellationToken)
         {
             steps.Add("confirm");
@@ -294,7 +384,7 @@ public sealed class WordsRuleServiceTests : IAsyncLifetime
                 await run();
             }
 
-            return Result<WordsExamples?>.Success(Answer(proposed));
+            return Failure is { } failure ? Result<WordsExamples?>.Failure(failure) : Result<WordsExamples?>.Success(Answer(proposed));
         }
     }
 
@@ -328,14 +418,44 @@ public sealed class WordsRuleServiceTests : IAsyncLifetime
     {
         public string? Summary { get; private set; }
 
+        public Error? Failure { get; set; }
+
         public Task<Result<BacktestEvidence>> LabelAsync(BacktestEvidence evidence, string summary, CancellationToken cancellationToken)
         {
             steps.Add("label");
             Summary = summary;
-            return Task.FromResult(Result<BacktestEvidence>.Success(evidence with
-            {
-                CurrentHits = [.. evidence.CurrentHits.Select(hit => hit with { Label = new HitLabel(true, "real") })],
-            }));
+            return Task.FromResult(Failure is { } failure
+                ? Result<BacktestEvidence>.Failure(failure)
+                : Result<BacktestEvidence>.Success(evidence with
+                {
+                    CurrentHits = [.. evidence.CurrentHits.Select(hit => hit with { Label = new HitLabel(true, "real") })],
+                }));
+        }
+    }
+
+    // The real lease store, with a take or a release that can be made to fail.
+    private sealed class FailingLeaseStore(ILeaseStore inner) : ILeaseStore
+    {
+        public Error? TakeFailure { get; init; }
+
+        public Error? ReleaseFailure { get; init; }
+
+        public int Releases { get; private set; }
+
+        public Task<Result<bool>> TakeAsync(string name, string holder, DateTimeOffset now, DateTimeOffset expiresAt, CancellationToken cancellationToken) =>
+            TakeFailure is { } failure
+                ? Task.FromResult(Result<bool>.Failure(failure))
+                : inner.TakeAsync(name, holder, now, expiresAt, cancellationToken);
+
+        public Task<Result<bool>> RenewAsync(string name, string holder, DateTimeOffset expiresAt, CancellationToken cancellationToken) =>
+            inner.RenewAsync(name, holder, expiresAt, cancellationToken);
+
+        public Task<Result<bool>> ReleaseAsync(string name, string holder, CancellationToken cancellationToken)
+        {
+            Releases++;
+            return ReleaseFailure is { } failure
+                ? Task.FromResult(Result<bool>.Failure(failure))
+                : inner.ReleaseAsync(name, holder, cancellationToken);
         }
     }
 }

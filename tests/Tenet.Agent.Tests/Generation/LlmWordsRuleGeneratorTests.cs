@@ -171,9 +171,11 @@ public sealed class LlmWordsRuleGeneratorTests : IAsyncLifetime
         Assert.Equal(ErrorCode.LlmBudgetUsedUp, generated.Error.Code);
     }
 
-    // R-SEC-1, R-SEC-4: a secret in an example never reaches a request.
+    // R-SEC-1, R-SEC-4: the generator takes only Redacted<T> examples, and an example redacted before it arrives is sent
+    // to the model still redacted (the generator never re-reads or rebuilds the original text). The redaction itself is
+    // tested where the text is first read (WordsRuleRequestReaderTests, LlmRuleExampleWriterTests).
     [Fact]
-    public async Task FR22_ASecretInAnExample_IsNeverSent()
+    public async Task FR22_ARedactedExample_IsSentRedacted()
     {
         const string Key = "sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfGhIjKlMnOpQrStUvWx-0123456789AB";
         llm.Reply(C3Answer()).Reply(C4Answer("db."));
