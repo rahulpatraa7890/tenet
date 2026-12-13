@@ -153,6 +153,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [ ] **T6.6** `docs/PRIVACY.md`: one page on what leaves the machine (nothing, except the listed LLM inputs during `learn`), no telemetry, where data is stored.
 - [ ] **T6.7** CI recipes: GitHub Action, plus a generic recipe for GitLab, Azure DevOps and others using `tenet check --changed --ci`.
 - [ ] **T6.8** Clean-machine install test on Windows, macOS, glibc Linux and Alpine.
+- [ ] **T6.9** Demo video preparation (owner, 2026-12-12; DECISIONS T6.9-a): a Mermaid diagram in `README.md` of how Tenet works, matching ARCHITECTURE.md §1–§2; under `docs/demo/` a storyboard, a narration script, VHS tape files for the terminal scenes and an assets README. Documents only: no product code, no package, no tool added to the build, no network, no real user data or transcripts. The recording itself is not part of this task; it happens later, once T4.5 and T4.6 (and the other tasks each scene names) are merged. *Done when:* the files are committed, every scene describes only behaviour SPEC.md defines, and every scene that needs an unfinished task names that task.
 
 **Gate 6:** the release build has no known vulnerability of any severity (R-DEP-1) and every dependency is in `THIRD-PARTY-NOTICES` (R-DEP-5); `CHANGELOG.md` has the entry for this version; a fresh machine with only Git installs Tenet from each channel, verifies the checksum, and passes `tenet init` + `tenet doctor` + one captured session + one check + `tenet uninstall`.
 

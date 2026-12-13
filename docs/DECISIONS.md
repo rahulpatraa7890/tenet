@@ -6,6 +6,12 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-12 (demo video preparation): T6.9-a
+
+| # | Decision | Recorded in |
+|---|---|---|
+| T6.9-a | (owner, 2026-12-12) The owner asked for a demo video of Tenet and approved the plan ("ok start"): a new PLAN task T6.9 in phase 6 prepares it. T6.9 adds a Mermaid diagram of how Tenet works to `README.md` (sessions and git history → `tenet learn` → candidate rules → developer approval → checks enforced in hooks and CI, matching ARCHITECTURE.md), and under `docs/demo/` a storyboard, a narration script, VHS tape files (charmbracelet VHS `.tape` format) for the terminal scenes, and an assets README listing the assets needed. The materials describe only behaviour SPEC.md defines and mark every scene that depends on an unfinished task (for example T3.7, T3.9, T4.5, T4.6). Documents only: no product code, no package, no tool added to the build, no network, no real user data or transcripts. The recording itself happens later, after T4.5 and T4.6 are merged, and is not part of T6.9. T6.9 runs beside the other lanes as an independent task (W-b) with its own branch, worktree and review | PLAN.md (T6.9) |
+
 ## Decided by the owner on 2026-12-12 (continuous independent waves): W-b
 
 | # | Decision | Recorded in |
