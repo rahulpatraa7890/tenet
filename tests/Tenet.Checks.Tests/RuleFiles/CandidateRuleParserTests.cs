@@ -81,7 +81,29 @@ public sealed class CandidateRuleParserTests
         { "rule not YAML", c => c with { RuleYaml = "pattern: [x\n" } },
         { "rule infinity", c => c with { RuleYaml = "nthChild: .inf\n" } },
         { "rule nested too deep", c => c with { RuleYaml = Nested(31) } },
+        { "fix empty", c => c with { Fix = "" } },
+        { "fix too long", c => c with { Fix = Secret + new string('a', 2001 - Secret.Length) } },
+        { "fix control character", c => c with { Fix = Secret + "\u0007" } },
+        { "fix carriage return", c => c with { Fix = Secret + "\r\n" } },
+        { "fix hidden character", c => c with { Fix = Secret + "‮" } },
     };
+
+    // SPEC.md §5.3, §7.19 step 1: check.fix is plain text of at most 2,000 characters that may hold line feeds and tabs.
+    [Fact]
+    public void FR24_AFixOfPlainTextUpTo2000Characters_IsAccepted_AndNoFixIsAccepted()
+    {
+        Assert.True(parser.Parse(Valid with { Fix = "orderRepository.$METHOD($$$)\n\t// moved" }).IsSuccess);
+        Assert.True(parser.Parse(Valid with { Fix = new string('a', 2000) }).IsSuccess);
+        Assert.True(parser.Parse(Valid with { Fix = null }).IsSuccess);
+    }
+
+    [Fact]
+    public void FR24_ARefusedFix_IsNamedAsTheFix()
+    {
+        var message = parser.Parse(Valid with { Fix = new string('a', 2001) }).Error.Message;
+
+        Assert.Contains("'fix' must be 1 to 2000 characters.", message, StringComparison.Ordinal);
+    }
 
     [Theory]
     [MemberData(nameof(Refused))]
