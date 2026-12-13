@@ -200,6 +200,19 @@ public sealed class AstGrepFixApplierTests
         Assert.Equal(ErrorCode.RuleInvalid, rejected.Error.Code);
     }
 
+    // The fix is written by Utf8JsonWriter, which escapes non-ASCII as \uXXXX and a character outside the BMP as a
+    // surrogate pair (😀); the real pinned ast-grep must read that back as the one character.
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task FR24_WithTheRealEngine_AFixWithNonAsciiAndANonBmpCharacter_IsAppliedAsWritten()
+    {
+        var applier = new AstGrepFixApplier(new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(60)), PinnedAstGrep.Paths);
+
+        var fixedText = await applier.ApplyToSnippetAsync(Rule, "repo.find($A, \"é😀\")", "const é = db.query(1);\n", Token);
+
+        Assert.Equal("const é = repo.find(1, \"é😀\");\n", fixedText.Value);
+    }
+
     // SPEC.md §7.19 step 2, "parse with no error nodes": the fix validation runs Tenet's own rule `kind: ERROR` in the
     // rule's language through the engine; with the pinned ast-grep it hits broken code and not sound code.
     [Fact]
