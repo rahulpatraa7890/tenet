@@ -25,6 +25,7 @@ public sealed class SuppressionFilterTests
     [InlineData("<!-- tenet-ignore: no-db legacy import, removed in Q3 -->")]
     [InlineData("; tenet-ignore: no-db legacy import, removed in Q3")]
     [InlineData("//tenet-ignore:no-db   legacy import, removed in Q3   ")]
+    [InlineData("//\ttenet-ignore:\tno-db\tlegacy import, removed in Q3\t")]
     public void FR12_ASuppressionWithAReason_DropsTheHit_AndKeepsTheReason(string comment)
     {
         files.Texts[FileA] = $"x\n{comment}\ndb.query()\n";
@@ -65,6 +66,81 @@ public sealed class SuppressionFilterTests
         Assert.Single(outcome.Notices);
     }
 
+    [Fact]
+    public void FR12_OneCommentNamesOneRule_TheNextWordIsPartOfTheReason()
+    {
+        files.Texts[FileA] = "// tenet-ignore: a b reason\ndb.query()\n";
+
+        var outcome = filter.Filter([new Hit("a", "src/a.ts", 2), new Hit("b", "src/a.ts", 2)], new HitFilterContext(Root, null));
+
+        Assert.Equal([new Hit("b", "src/a.ts", 2)], outcome.Kept);
+        var suppressed = Assert.Single(outcome.Suppressed);
+        Assert.Equal(new Hit("a", "src/a.ts", 2), suppressed.Hit);
+        Assert.Equal("b reason", suppressed.Reason.Value);
+        Assert.Empty(outcome.Notices);
+    }
+
+    [Theory]
+    [InlineData(500, 500)]
+    [InlineData(501, 500)]
+    [InlineData(2000, 500)]
+    public void FR12_TheReason_IsCappedAt500Characters_AndStillHonoured(int length, int kept)
+    {
+        var reason = new string('r', length);
+        files.Texts[FileA] = $"// tenet-ignore: no-db {reason}\ndb.query()\n";
+
+        var outcome = filter.Filter([new Hit("no-db", "src/a.ts", 2)], new HitFilterContext(Root, null));
+
+        Assert.Empty(outcome.Kept);
+        Assert.Equal(new string('r', kept), Assert.Single(outcome.Suppressed).Reason.Value);
+    }
+
+    [Fact]
+    public void FR12_TheReasonCap_DoesNotSplitASurrogatePair()
+    {
+        files.Texts[FileA] = $"// tenet-ignore: no-db {new string('r', 499)}\U0001F600tail\ndb.query()\n";
+
+        var outcome = filter.Filter([new Hit("no-db", "src/a.ts", 2)], new HitFilterContext(Root, null));
+
+        Assert.Equal(new string('r', 499), Assert.Single(outcome.Suppressed).Reason.Value);
+    }
+
+    [Fact]
+    public void FR12_ASurrogatePairEndingAtTheCap_IsKept()
+    {
+        files.Texts[FileA] = $"// tenet-ignore: no-db {new string('r', 498)}\U0001F600tail\ndb.query()\n";
+
+        var outcome = filter.Filter([new Hit("no-db", "src/a.ts", 2)], new HitFilterContext(Root, null));
+
+        Assert.Equal(new string('r', 498) + "\U0001F600", Assert.Single(outcome.Suppressed).Reason.Value);
+    }
+
+    [Fact]
+    public void FR12_ATabOnlyReason_IsNoReason()
+    {
+        files.Texts[FileA] = "// tenet-ignore: no-db \t\t\ndb.query()\n";
+
+        var outcome = filter.Filter([new Hit("no-db", "src/a.ts", 2)], new HitFilterContext(Root, null));
+
+        Assert.Single(outcome.Kept);
+        Assert.Empty(outcome.Suppressed);
+        Assert.Equal([new HitFilterNotice("src/a.ts", 2, "suppression for no-db has no reason; not honoured")], outcome.Notices);
+    }
+
+    [Fact]
+    public void HitsInTwoFiles_ReadEachFileOnce()
+    {
+        var fileB = Path.Combine(Root, "src", "b.ts");
+        files.Texts[FileA] = "x\ndb.query()\ndb.query()\n";
+        files.Texts[fileB] = "x\ndb.query()\n";
+
+        filter.Filter(
+            [new Hit("no-db", "src/a.ts", 2), new Hit("no-db", "src/b.ts", 2), new Hit("no-db", "src/a.ts", 3)],
+            new HitFilterContext(Root, null));
+
+        Assert.Equal([(Root, FileA, 1024 * 1024), (Root, fileB, 1024 * 1024)], files.Reads);
+    }
+
     [Theory]
     [InlineData("// tenet-ignore: no-console legacy")]
     [InlineData("// tenet-ignore: NO-DB legacy")]
@@ -75,6 +151,9 @@ public sealed class SuppressionFilterTests
     [InlineData("x(); // tenet-ignore: no-db legacy")]
     [InlineData("% tenet-ignore: no-db legacy")]
     [InlineData("// tenet-ignore:")]
+    [InlineData("/** tenet-ignore: no-db legacy */")]
+    [InlineData("/* tenet-ignore: no-db*/")]
+    [InlineData("/* tenet-ignore: no-db*/ legacy")]
     [InlineData("")]
     public void FR12_ALineAboveThatIsNotAMatchingSuppression_KeepsTheHit_WithNoNotice(string line)
     {
@@ -123,7 +202,7 @@ public sealed class SuppressionFilterTests
     [Fact]
     public void FR12_CrlfLineEndings_AndAByteOrderMark_AreRead()
     {
-        files.Texts[FileA] = "﻿// tenet-ignore: no-db legacy\r\ndb.query()\r\n";
+        files.Texts[FileA] = "\uFEFF// tenet-ignore: no-db legacy\r\ndb.query()\r\n";
 
         var outcome = filter.Filter([new Hit("no-db", "src/a.ts", 2)], new HitFilterContext(Root, null));
 
