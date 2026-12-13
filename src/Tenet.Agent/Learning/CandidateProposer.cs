@@ -87,7 +87,7 @@ public sealed partial class CandidateProposer
                 // R-LLM-6: a used-up budget is a clean stop; the candidates stored so far are kept.
                 return generated.Error.Code == ErrorCode.LlmBudgetUsedUp
                     ? Result<CandidateRun>.Success(new CandidateRun(proposed, notExpressible, BudgetUsedUp: true))
-                    : Result<CandidateRun>.Failure(generated.Error);
+                    : StoppedAt(cluster.Id, generated.Error, proposed);
             }
 
             if (generated.Value.Rule is not { } rule)
@@ -99,7 +99,7 @@ public sealed partial class CandidateProposer
             var stored = await ProposeRuleAsync(cluster.Id, rule, cancellationToken).ConfigureAwait(false);
             if (!stored.IsSuccess)
             {
-                return Result<CandidateRun>.Failure(stored.Error);
+                return StoppedAt(cluster.Id, stored.Error, proposed);
             }
 
             if (stored.Value)
@@ -109,6 +109,14 @@ public sealed partial class CandidateProposer
         }
 
         return Result<CandidateRun>.Success(new CandidateRun(proposed, notExpressible, BudgetUsedUp: false));
+    }
+
+    // DECISIONS P3-7 (b): the run stops; the log names the cluster it stopped at, which stays proposed and comes first
+    // again next run, and how many candidates were already stored (kept).
+    private Result<CandidateRun> StoppedAt(long clusterId, Error error, int stored)
+    {
+        GenerationStopped(logger, clusterId, error.Message, stored);
+        return Result<CandidateRun>.Failure(error);
     }
 
     // Backtest, label and store one generated rule; true when its candidate was stored.
@@ -195,4 +203,8 @@ public sealed partial class CandidateProposer
     [LoggerMessage(EventId = 88, Level = LogLevel.Warning,
         Message = "tenet learn: the candidate of cluster {ClusterId} was not stored: the cluster is no longer proposed or already has a candidate.")]
     private static partial void NotStored(ILogger logger, long clusterId);
+
+    [LoggerMessage(EventId = 89, Level = LogLevel.Error,
+        Message = "tenet learn: rule generation stopped at cluster {ClusterId}: {Reason}. {Stored} candidate(s) stored before it are kept; the cluster stays proposed and is tried first next run.")]
+    private static partial void GenerationStopped(ILogger logger, long clusterId, string reason, int stored);
 }

@@ -140,6 +140,53 @@ public sealed class CandidateProposerTests : IAsyncLifetime
         Assert.Equal(["list", "generate 4"], steps);
     }
 
+    // Review of T3.7: a failure that stops the chain is logged with the cluster it stopped at, so a user can find the
+    // cluster that blocks later runs, and with the number of candidates already stored (kept, P3-7 (b)).
+    [Fact]
+    public async Task FR07_AFailureThatStopsTheRun_IsLoggedWithTheClusterId_AndTheCandidatesAlreadyStored()
+    {
+        Awaiting(4, 9);
+        Generates(4, "use-const");
+        generator.Results[9] = Result<RuleGeneration>.Failure(new Error(ErrorCode.Timeout, "the request timed out"));
+
+        var run = await Proposer().ProposeAsync(Token);
+
+        Assert.Equal(ErrorCode.Timeout, run.Error.Code);
+        Assert.Contains(
+            logger.Lines,
+            line => line.Contains("cluster 9", StringComparison.Ordinal)
+                && line.Contains("the request timed out", StringComparison.Ordinal)
+                && line.Contains("1 candidate(s) stored", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task FR08_ABacktestFailure_IsLoggedWithTheClusterId()
+    {
+        Awaiting(4);
+        Generates(4, "use-const");
+        backtester.Result = Result<BacktestEvidence>.Failure(new Error(ErrorCode.GitFailed, "git failed"));
+
+        await Proposer().ProposeAsync(Token);
+
+        Assert.Contains(
+            logger.Lines,
+            line => line.Contains("cluster 4", StringComparison.Ordinal)
+                && line.Contains("git failed", StringComparison.Ordinal)
+                && line.Contains("0 candidate(s) stored", StringComparison.Ordinal));
+    }
+
+    // A used-up budget is a clean stop, not a failure: it is not logged as one.
+    [Fact]
+    public async Task FR07_ABudgetStop_IsNotLoggedAsAFailure()
+    {
+        Awaiting(4);
+        generator.Results[4] = Result<RuleGeneration>.Failure(new Error(ErrorCode.LlmBudgetUsedUp, "budget"));
+
+        await Proposer().ProposeAsync(Token);
+
+        Assert.DoesNotContain(logger.Lines, line => line.Contains("stopped at cluster", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task FR08_ABacktestFailure_StopsTheRun_AndStoresNothing()
     {
