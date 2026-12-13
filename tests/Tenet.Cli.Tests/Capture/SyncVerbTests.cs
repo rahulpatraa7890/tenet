@@ -174,6 +174,29 @@ public sealed class SyncVerbTests : IDisposable
         Assert.StartsWith("tenet: no Tenet repository here", stderr, StringComparison.Ordinal);
     }
 
+    // Exit 2 (SPEC.md §7.1, owner decision 2026-12-12, DECISIONS G3-a): a database that is a link is refused, and nothing
+    // is written through it (a junction on Windows, a symbolic link elsewhere).
+    [Fact]
+    public void RSec9_Sync_WithALinkedDatabase_ExitsTwo()
+    {
+        var outside = Directory.CreateDirectory(Path.Combine(Directory.GetParent(repository.Root)!.FullName, "outside")).FullName;
+        Init.TestLinks.Directory(repository.DatabasePath, outside);
+        try
+        {
+            var (exitCode, stdout, stderr) = Sync(repository);
+
+            Assert.Equal((2, ""), (exitCode, stdout));
+            Assert.StartsWith("tenet: sync failed: ", stderr, StringComparison.Ordinal);
+            Assert.Contains("is a link", stderr, StringComparison.Ordinal);
+            Assert.Empty(Directory.EnumerateFileSystemEntries(outside));
+        }
+        finally
+        {
+            // Removes the link itself, never its target, even when an assertion above failed.
+            Directory.Delete(repository.DatabasePath);
+        }
+    }
+
     // Exit 2: a config error (FR-19: an llm section in the repo config).
     [Fact]
     public void Sync_WithAForbiddenRepoConfig_ExitsTwo()
