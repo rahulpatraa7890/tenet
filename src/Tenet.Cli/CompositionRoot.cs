@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Tenet.Agent.Backtests;
 using Tenet.Agent.Corrections.NoiseFilters;
 using Tenet.Checks.AstGrep;
+using Tenet.Checks.HitFilters;
 using Tenet.Checks.RuleFiles;
 using Tenet.Checks.RuleTests;
 using Tenet.Cli.Backtest;
@@ -117,6 +118,16 @@ internal static class CompositionRoot
         new(
             new YamlRuleFileStore(repositoryRoot, new GuardedFiles()),
             new RuleTester(new AstGrepCheckEngine(new TimeoutProcessRunner(new SystemProcessRunner(), AstGrepTimeout), astGrep)));
+
+    /// <summary>
+    /// The hit filters of a check run, in SPEC.md §7.8 step 3's order (R-PAT-6): changed lines, then <c>tenet-ignore</c>
+    /// suppression, which reads working-tree files through the guard and redacts each reason with <paramref name="redactor"/>.
+    /// </summary>
+    public static HitFilterChain CreateHitFilterChain(IRedactor redactor) => new(
+    [
+        new ChangedLinesFilter(),
+        new SuppressionFilter(new GuardedFiles(), redactor),
+    ]);
 
     /// <summary>
     /// The noise filters of silent corrections, in SPEC.md §7.2's order (R-PAT-6); <paramref name="maxCorrectionLines"/>

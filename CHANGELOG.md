@@ -185,6 +185,14 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   git or ast-grep failure or a timeout (60 s per git call and per ast-grep run), 2 for no argument, an unknown rule
   id, a rule file that does not load, no `.tenet/`, an invalid config, or a candidate id (an argument of only digits;
   `tenet: backtest: candidate ids are not supported yet.`).
+- The `tenet-ignore` comment that checks will honour once they run (SPEC.md §7.8 step 3): on the line directly above
+  the hit, after leading whitespace, one of `//`, `#`, `--`, `/*`, `<!--` or `;`, then `tenet-ignore: <rule-id> <reason>`
+  (a trailing `*/` or `-->` is not part of the reason). The rule id is matched exactly and covers that one rule; a
+  comment without a reason suppresses nothing and gives the notice
+  `suppression for <rule-id> has no reason; not honoured`. Reasons are redacted before they are kept. A file over
+  1 MiB, missing or unreadable suppresses nothing, with a warning. With only changed lines checked, a hit counts only
+  on a line the diff adds or changes; an untracked new file counts as wholly changed and a renamed file as wholly
+  added.
 - `tenet learn` now also generates rules. After clustering, it takes every proposed cluster that has no rule candidate
   yet (also clusters proposed by earlier runs), oldest first, and for each one writes a rule (LLM calls C3 and C4,
   checked with the bundled ast-grep against the cluster's corrections), backtests it, labels up to 5 current hits (C5)
