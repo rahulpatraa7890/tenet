@@ -193,6 +193,14 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   1 MiB, missing or unreadable suppresses nothing, with a warning. With only changed lines checked, a hit counts only
   on a line the diff adds or changes; an untracked new file counts as wholly changed and a renamed file as wholly
   added.
+- The failure message for broken rules (SPEC.md §4.3) is rendered in two variants: one for the model in an agent
+  hook, and one for a developer at pre-commit and in `tenet check`, where each block ends with
+  `  False alarm? tenet wrong <violation-id> --reason mismatch|not-wanted`. It starts with `tenet: 1 rule broken` or
+  `tenet: <N> rules broken` and shows one block per violation, `[<rule-id>] <file>:<line>` then the rule's message
+  indented by two spaces, ordered by file, line and rule id. It shows at most 10 whole blocks and stays under 8,000
+  characters; the rest are counted in `… and <N> more (run tenet check)`. File names are escaped for the terminal,
+  file and message are redacted, and trailing line feeds of a message (as in `message: |`) are dropped. No verb or
+  hook shows it yet; `tenet check` and the hooks use it from T4.5 and T4.6.
 
 ### Changed
 

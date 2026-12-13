@@ -1,5 +1,6 @@
 using System.Globalization;
 using Tenet.Core.Backtests;
+using Tenet.Core.Text;
 
 namespace Tenet.Cli.Backtest;
 
