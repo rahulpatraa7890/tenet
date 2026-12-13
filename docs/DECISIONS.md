@@ -16,6 +16,12 @@ the owner; no G3-a is recorded on main.
 |---|---|---|
 | G3-b | (owner, 2026-12-12) A rule id made only of digits (`^[0-9]+$`, such as `2024`) is refused; an id that holds a letter or a dash as well (`2024-2`, `v2`) stays valid. The check is made in one place, `RuleId.IsValid`, so it holds wherever a rule id is checked: rule file names and saves, rule test files, `tenet rule test <id>`, candidate rules (call C3's validation), the `learned_from` `source_rule`, the database keys and the rule index. Each refusal names the rule ("not only digits") without echoing the value. Before 1.0 this format change is allowed in a minor version (R-VER-3); it is listed under Changed in CHANGELOG.md. Agent's choice, for review: `RuleId.IsValid` is also the check for pack names (`learned_from` `pack`, a candidate's source pack, SPEC §5.8 `name`), which SPEC §5.3 already defines "as `id`", so a pack name of only digits is refused as well; no pack file has been written by a released Tenet. | SPEC §2, §5.3, §5.8; CHANGELOG.md |
 
+## Decided by the owner on 2026-12-12 (continuous independent waves): W-b
+
+| # | Decision | Recorded in |
+|---|---|---|
+| W-b | (owner, 2026-12-12) Agents keep working all day on every PLAN task whose dependencies are merged, across phases, instead of waiting for each gate. First wave beside the running lanes: T4.7 (bypass guard), T4.13 (cross-platform hook tests), T5.3 (handoffs migration and state builder), T6.3 (checksums, notices, LICENSE, SECURITY.md) and T6.6 (PRIVACY.md). Later tasks start as soon as what they need is merged; for example, T4.1 after T3.7, and T4.3 after T4.1 and T4.2. Not started without the owner: work needing the owner's accounts, certificates or live tools (T4.8 Cursor payloads, T6.2 signing, T6.4 package channels, T6.8 clean machines), anything outward-facing (releases, publishing). Gates are unchanged: a phase closes only when its gate passes, and each task keeps its own branch, worktree and review (R-REV); security-sensitive tasks (R-REV-4) still need the owner's review. Migrations keep merge-order numbers (P2-1) | PLAN.md (this file) |
+
 ## Decided by the owner on 2026-12-12 (early phase-4 wave, T4.2 and T4.4): W4-a
 
 | # | Decision | Recorded in |
