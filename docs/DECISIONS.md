@@ -40,6 +40,14 @@ Still open: none.
 | # | Decision | Recorded in |
 |---|---|---|
 | G3-a | (owner, 2026-12-12) A database refused as tracked, linked or inside a submodule or nested repository (§5.7) is a config error, so `tenet learn` exits 2, as `tenet sync` already does (SPEC §7.1). No behaviour changes: `TenetFolder.DatabasePath` and `CommittedFileGuard` already report these as `ConfigInvalid`, which both handlers map to exit 2 (the brief that said a linked database gave `PathIsLink` and exit 1 was wrong). SPEC's `tenet learn` exit codes now say so, and regression tests `RSec9_Sync_WithALinkedDatabase_ExitsTwo` and `Learn_WithALinkedDatabase_IsExitTwo` pin it. `tenet backtest` opens no database | SPEC §9 (`tenet learn` exit codes) |
+## Decided by the owner on 2026-12-12 (privacy wording, task T6.6): P6-6
+
+While writing `docs/PRIVACY.md` (T6.6), four questions came up where REQUIREMENTS and ARCHITECTURE said less than
+SPEC §9 and §5.1.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| P6-6 | (owner, 2026-12-12) (1) The REQUIREMENTS §5 Privacy row now lists what SPEC §9 sends, and still means "nothing else". It adds: C2's statements of the open and proposed clusters and a chat correction's C1 statement; C3's and C4's cluster language, cluster statement and chat correction statements; C4's input of C3's output and, on a retry, Tenet's own failure reason; the rule summary (not the whole rule) for C5; and Tenet's fixed instructions for each call. (2) "With Ollama nothing leaves the machine" holds only for Ollama's default local endpoint `http://localhost:11434/v1`; a custom `base_url` sends the inputs to that host. REQUIREMENTS §5 and ARCHITECTURE §9 now say so. (3) No retention limit is intended for `.tenet/tenet.db`; PRIVACY.md makes no retention claim and points to `tenet uninstall --purge`. (4) PRIVACY.md's statement that `learning.auto` is on by default, so `tenet learn` can start from the Stop and post-commit hooks, is approved as written | REQUIREMENTS.md §5 (Privacy), ARCHITECTURE.md §9, `docs/PRIVACY.md` |
 
 ## Decided by the owner on 2026-12-12 (continuous independent waves): W-b
 

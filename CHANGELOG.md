@@ -208,6 +208,9 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   rule id to use instead; a rejected one, an unknown candidate id, a stored check that no longer passes the rule field
   checks, a database newer than Tenet, or a database that is tracked by git, a link or inside a submodule exits 2; a
   busy database exits 1.
+- `docs/PRIVACY.md`: one page on what leaves your machine (nothing, except the redacted LLM inputs of `tenet learn`,
+  listed per call), that there is no telemetry, what Tenet reads, where it stores data, what is shared through git,
+  and how to remove it.
 
 ### Changed
 
