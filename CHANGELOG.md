@@ -199,6 +199,14 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   only when it passes validation and the conflict check. Reject closes the candidate. Exit 0 when the session ends
   (also when approvals were refused), 1 when a database or git failure stopped it, 2 for no `.tenet/` or an invalid
   config, 3 when ast-grep is missing, timed out or failed. It makes no LLM call and opens no network connection.
+- The `tenet-ignore` comment that checks will honour once they run (SPEC.md §7.8 step 3): on the line directly above
+  the hit, after leading whitespace, one of `//`, `#`, `--`, `/*`, `<!--` or `;`, then `tenet-ignore: <rule-id> <reason>`
+  (a trailing `*/` or `-->` is not part of the reason). The rule id is matched exactly and covers that one rule; a
+  comment without a reason suppresses nothing and gives the notice
+  `suppression for <rule-id> has no reason; not honoured`. Reasons are redacted before they are kept. A file over
+  1 MiB, missing or unreadable suppresses nothing, with a warning. With only changed lines checked, a hit counts only
+  on a line the diff adds or changes; an untracked new file counts as wholly changed and a renamed file as wholly
+  added.
 
 ### Changed
 
