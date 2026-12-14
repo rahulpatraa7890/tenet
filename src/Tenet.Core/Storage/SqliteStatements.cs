@@ -79,6 +79,21 @@ internal static class SqliteStatements
         return await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Runs one query inside <paramref name="transaction"/> and maps its first row, or returns null when it finds none.</summary>
+    public static async Task<T?> ReadFirstAsync<T>(
+        SqliteTransaction transaction,
+        string sql,
+        IReadOnlyList<(string Name, object? Value)> parameters,
+        Func<SqliteDataReader, T> map,
+        CancellationToken cancellationToken)
+        where T : class
+    {
+        await using var command = Command(transaction.Connection!, sql, parameters);
+        command.Transaction = transaction;
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        return await reader.ReadAsync(cancellationToken).ConfigureAwait(false) ? map(reader) : null;
+    }
+
     // Covers the whole call, including opening the connection: its journal_mode pragma can find the database locked.
     private static async Task<Result<T>> BusyAsFailureAsync<T>(Func<Task<Result<T>>> run)
     {

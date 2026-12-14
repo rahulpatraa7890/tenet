@@ -155,6 +155,9 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   AI tool and git do not wait for it; a start that fails, or a hook already out of time, is logged and the hook goes
   on as before.
 - The database gains the `leases` table (migration 007), which keeps one `tenet learn` running at a time.
+- The database gains the `violations` and `rule_local_demotions` tables (migration 009). A violation is stored once per
+  rule, file, line, session, source (`hook`, `pre-commit`, `check` or `ci`) and content hash; its file, model and
+  reason are redacted. Nothing records violations yet; the check run arrives in a later task.
 - The AGENTS.md block lists the approved rules in `warn` or `block` mode, ordinal by id, as `- [<id>] <summary>`,
   using the mode in each rule file (a rule in `off` or `shadow` mode is not listed). Summaries are redacted with the
   built-in secret kinds and `redaction.extra_patterns`. `tenet init` lists them from now on; a rule file that does not

@@ -13,7 +13,8 @@ namespace Tenet.Core.Tests.Storage;
 public sealed class StoreInputRedactionTests
 {
     private static readonly Type[] InputRecords =
-        [typeof(NewSession), typeof(NewEvent), typeof(NewAiEdit), typeof(NewCommit), typeof(CaptureBatch), typeof(NewCorrection), typeof(NewCluster)];
+        [typeof(NewSession), typeof(NewEvent), typeof(NewAiEdit), typeof(NewCommit), typeof(CaptureBatch), typeof(NewCorrection), typeof(NewCluster),
+         typeof(NewViolation), typeof(RuleLocalDemotion)];
 
     // SPEC.md §6 (IRedactor row): commit sha, patch id, session id and content hashes, plus the transcript path, which
     // tenet sync reopens (owner decision); all checked by format.
@@ -30,6 +31,10 @@ public sealed class StoreInputRedactionTests
         "EvidenceRef.SessionId",
         "EvidenceRef.CommitSha",
         "EvidenceRef.Value",
+        "NewViolation.RuleId",
+        "NewViolation.SessionId",
+        "NewViolation.ContentHash",
+        "RuleLocalDemotion.RuleId",
     ];
 
     [Fact]
@@ -45,9 +50,11 @@ public sealed class StoreInputRedactionTests
             .. typeof(NewCorrection).GetProperties(),
             .. typeof(NewCluster).GetProperties(),
             .. typeof(EvidenceRef).GetProperties(),
+            .. typeof(NewViolation).GetProperties(),
+            .. typeof(RuleLocalDemotion).GetProperties(),
         ];
 
-        Assert.Equal(49, properties.Length);
+        Assert.Equal(66, properties.Length);
         Assert.Equal(
             PlainKeys.Order(StringComparer.Ordinal),
             properties
@@ -61,6 +68,7 @@ public sealed class StoreInputRedactionTests
     [
         "ISessionStore.NoteTranscriptMissingAsync(sessionId)",
         "ISessionStore.UpdateStateAsync(sessionId)",
+        "IRuleHealthStore.ClearDemotionAsync(ruleId)",
     ];
 
     // Reviewer finding 7: every method that is not a read (Get/List) is a write, whatever its name, and takes only an
@@ -77,6 +85,8 @@ public sealed class StoreInputRedactionTests
             .. typeof(ICaptureBatchStore).GetMethods(),
             .. typeof(ICorrectionStore).GetMethods(),
             .. typeof(IClusterStore).GetMethods(),
+            .. typeof(IViolationStore).GetMethods(),
+            .. typeof(IRuleHealthStore).GetMethods(),
         ];
         var writes = methods
             .Where(method => !method.Name.StartsWith("Get", StringComparison.Ordinal)
@@ -84,7 +94,8 @@ public sealed class StoreInputRedactionTests
             .ToList();
 
         // T3.5 added IClusterStore.CloseNotExpressibleAsync(clusterId), which takes no text.
-        Assert.Equal(11, writes.Count);
+        // T4.1 added IViolationStore.RecordAsync and TransitionAsync, IRuleHealthStore.DemoteAsync and ClearDemotionAsync.
+        Assert.Equal(15, writes.Count);
         Assert.All(
             writes.SelectMany(method => method.GetParameters()),
             parameter => Assert.True(
