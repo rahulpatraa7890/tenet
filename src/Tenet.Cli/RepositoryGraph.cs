@@ -5,6 +5,7 @@ using Tenet.Agent.Corrections;
 using Tenet.Agent.Generation;
 using Tenet.Agent.Learning;
 using Tenet.Agent.Llm;
+using Tenet.Agent.Review;
 using Tenet.Capture.ClaudeCode;
 using Tenet.Capture.Commits;
 using Tenet.Capture.History;
@@ -13,6 +14,8 @@ using Tenet.Capture.Sync;
 using Tenet.Checks.AstGrep;
 using Tenet.Checks.Conflicts;
 using Tenet.Checks.RuleFiles;
+using Tenet.Checks.RuleTests;
+using Tenet.Cli.Editing;
 using Tenet.Cli.Init;
 using Tenet.Core.Capture;
 using Tenet.Core.Config;
@@ -23,6 +26,7 @@ using Tenet.Core.Repository;
 using Tenet.Core.Results;
 using Tenet.Core.Storage;
 using Tenet.Core.Time;
+using Tenet.Handoff.AgentsBlock;
 using Tenet.Hooks.Capture;
 using Tenet.Hooks.Learning;
 using Tenet.Profiles.Models;
@@ -70,13 +74,19 @@ internal sealed class RepositoryGraph : IDisposable
     /// <summary>
     /// Builds the graph for the repository at <paramref name="repoRoot"/> (which has <c>.tenet/</c>): database
     /// connections wait at most <paramref name="busyTimeout"/> for a lock (SPEC.md §5.7), and git runs through
-    /// <paramref name="gitRunner"/>, which carries the time limit (R-PERF-4). The database is refused when it or a journal
+    /// <paramref name="gitRunner"/>, which carries the time limit (R-PERF-4), by the full path <paramref name="executables"/>
+    /// finds in PATH (DECISIONS G4-b). The database is refused when it or a journal
     /// file is a link, and, when <paramref name="checkTracked"/>, when git tracks it or <c>.tenet</c> is a submodule or
     /// nested repository (SPEC.md §5.7: session-start, post-commit and sync only, so edit-time hooks start no git
     /// process). Fails with the config, link or database error; nothing is written then.
     /// </summary>
     public static async Task<Result<RepositoryGraph>> OpenAsync(
-        string repoRoot, TimeSpan busyTimeout, IProcessRunner gitRunner, bool checkTracked, CancellationToken cancellationToken)
+        string repoRoot,
+        TimeSpan busyTimeout,
+        IProcessRunner gitRunner,
+        IExecutableLocator executables,
+        bool checkTracked,
+        CancellationToken cancellationToken)
     {
         var config = new YamlRepoConfig(repoRoot).Load();
         if (!config.IsSuccess)
@@ -91,14 +101,14 @@ internal sealed class RepositoryGraph : IDisposable
         }
 
         IClock clock = new SystemClock();
-        var opened = await RepositoryDatabase.OpenAsync(repoRoot, busyTimeout, gitRunner, checkTracked, clock, cancellationToken).ConfigureAwait(false);
+        var opened = await RepositoryDatabase.OpenAsync(repoRoot, busyTimeout, gitRunner, executables, checkTracked, clock, cancellationToken).ConfigureAwait(false);
         if (!opened.IsSuccess)
         {
             return Result<RepositoryGraph>.Failure(opened.Error);
         }
 
         var connections = opened.Value;
-        var git = new GitClient(gitRunner, repoRoot);
+        var git = new GitClient(gitRunner, executables, repoRoot);
 
         var loggers = CompositionRoot.CreateLoggerFactory(repoRoot, redactor.Value, clock);
         var sessions = new SqliteSessionStore(connections);
@@ -124,7 +134,7 @@ internal sealed class RepositoryGraph : IDisposable
             loggers.CreateLogger<RepositorySync>());
 
         return Result<RepositoryGraph>.Success(new RepositoryGraph(
-            config.Value, loggers, session, Sync, new PostCommitCapture(commits), new Parts(repoRoot, connections, redactor.Value, git, gitRunner, clock)));
+            config.Value, loggers, session, Sync, new PostCommitCapture(commits), new Parts(repoRoot, connections, redactor.Value, git, gitRunner, executables, clock)));
     }
 
     /// <summary>
@@ -143,7 +153,7 @@ internal sealed class RepositoryGraph : IDisposable
     {
         ArgumentNullException.ThrowIfNull(clients);
         ArgumentNullException.ThrowIfNull(astGrep);
-        var (_, connections, redactor, git, _, clock) = parts;
+        var (_, connections, redactor, git, _, _, clock) = parts;
         var learning = Config.Learning;
         var lease = LearnLease.Create(new SqliteLeaseStore(connections), clock);
         var tally = new LlmUsageTally(new SqliteLlmUsageStore(connections));
@@ -181,7 +191,7 @@ internal sealed class RepositoryGraph : IDisposable
     private CandidateProposer Proposer(
         LearnLease lease, LlmCallRunner runner, SqliteCorrectionStore corrections, SqliteClusterStore clusters, AstGrepPaths astGrep)
     {
-        var (repoRoot, connections, redactor, git, gitRunner, _) = parts;
+        var (repoRoot, connections, redactor, git, gitRunner, executables, _) = parts;
         var learning = Config.Learning;
         var files = new GuardedFiles();
         var astGrepRunner = new TimeoutProcessRunner(new SystemProcessRunner(), AstGrepTimeout);
@@ -202,7 +212,7 @@ internal sealed class RepositoryGraph : IDisposable
             learning.MaxGenerationAttempts,
             learning.MaxCorrectionLines);
         var backtester = new Backtester(
-            git, git, new GitIndex(gitRunner, repoRoot), engine, repoRoot, learning.BacktestCommits, loggers.CreateLogger<Backtester>(), BacktestLimits.Default);
+            git, git, new GitIndex(gitRunner, executables, repoRoot), engine, repoRoot, learning.BacktestCommits, loggers.CreateLogger<Backtester>(), BacktestLimits.Default);
         return new CandidateProposer(
             clusters,
             generator,
@@ -222,6 +232,64 @@ internal sealed class RepositoryGraph : IDisposable
     public DetachedLearnStart LearnStart(IDetachedTenetStarter starter) =>
         new(starter, parts.RepoRoot, Config.Learning.Auto, loggers.CreateLogger<DetachedLearnStart>());
 
+    /// <summary>
+    /// <c>tenet review</c> of the repository (SPEC.md §7.7; DECISIONS P3-9): the rule files, the ast-grep at
+    /// <paramref name="astGrep"/> (each run limited to <paramref name="astGrepTimeout"/>), the hardened git client for
+    /// <c>user.name</c>, the database, the AGENTS.md block writer, <c>$EDITOR</c> read from <paramref name="variables"/> and
+    /// run through <paramref name="interactive"/>, and the backtester of an edited rule with the limits of <c>tenet backtest</c>
+    /// (each git call and ast-grep run limited to <paramref name="backtestTimeout"/>; P3-9 (v)). No LLM.
+    /// </summary>
+    public ReviewService Review(
+        AstGrepPaths astGrep, TimeSpan astGrepTimeout, TimeSpan backtestTimeout, IEnvironmentVariables variables, IInteractiveProcessRunner interactive)
+    {
+        var (repoRoot, connections, redactor, git, _, _, clock) = parts;
+        var files = new GuardedFiles();
+        var ruleFiles = new YamlRuleFileStore(repoRoot, files);
+        var astGrepRunner = new TimeoutProcessRunner(new SystemProcessRunner(), astGrepTimeout);
+        var engine = new AstGrepCheckEngine(astGrepRunner, astGrep);
+        var parser = new CandidateRuleParser();
+        var candidates = new SqliteRuleCandidateStore(connections);
+        var materials = new ReviewMaterials(new SqliteCorrectionStore(connections));
+        var conflicts = new RuleConflictChecker(ruleFiles, engine);
+        var approval = new RuleApproval(
+            candidates,
+            materials,
+            new ApprovalDraft(git, ruleFiles, parser, clock, Config.Rules.InitialMode),
+            conflicts,
+            new RuleTester(engine, new AstGrepFixApplier(astGrepRunner, astGrep)),
+            ruleFiles,
+            ruleFiles,
+            new ApprovedRulesRefresh(ruleFiles, new SqliteRuleIndex(connections), new AgentsBlockWriter(repoRoot, ruleFiles, files, redactor), redactor),
+            redactor);
+        var editing = new CandidateEditing(
+            candidates,
+            materials,
+            new ExternalTextEditor(repoRoot, variables, interactive, files, new GuardedDeletions()),
+            new CandidateEditDocument(),
+            new RuleValidationLadder(parser, engine),
+            conflicts,
+            EditBacktester(astGrep, backtestTimeout),
+            redactor);
+        return new ReviewService(candidates, materials, conflicts, approval, editing, redactor);
+    }
+
+    // The backtester of `tenet backtest` (SPEC.md §7.6; DECISIONS P3-6 (m)): hardened git and ast-grep, each process with
+    // its own time limit, learning.backtest_commits and the default read limits; it makes no LLM call.
+    private Backtester EditBacktester(AstGrepPaths astGrep, TimeSpan timeout)
+    {
+        var runner = new TimeoutProcessRunner(new SystemProcessRunner(), timeout);
+        var git = new GitClient(runner, parts.Executables, parts.RepoRoot);
+        return new Backtester(
+            git,
+            git,
+            new GitIndex(runner, parts.Executables, parts.RepoRoot),
+            new AstGrepCheckEngine(new TimeoutProcessRunner(new SystemProcessRunner(), timeout), astGrep),
+            parts.RepoRoot,
+            Config.Learning.BacktestCommits,
+            loggers.CreateLogger<Backtester>(),
+            BacktestLimits.Default);
+    }
+
     /// <summary>A logger writing to this repository's redacted log (SPEC.md §5.9).</summary>
     public ILogger<T> CreateLogger<T>() => loggers.CreateLogger<T>();
 
@@ -229,5 +297,5 @@ internal sealed class RepositoryGraph : IDisposable
 
     // What learn and the learn start are built from.
     private sealed record Parts(
-        string RepoRoot, ISqliteConnectionFactory Connections, IRedactor Redactor, GitClient Git, IProcessRunner GitRunner, IClock Clock);
+        string RepoRoot, ISqliteConnectionFactory Connections, IRedactor Redactor, GitClient Git, IProcessRunner GitRunner, IExecutableLocator Executables, IClock Clock);
 }

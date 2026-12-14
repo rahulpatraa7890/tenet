@@ -31,10 +31,12 @@ public sealed class GitClient : IGitClient, IGitHistory
     private readonly HardenedGit git;
 
     /// <summary>
-    /// Runs git in <paramref name="repositoryRoot"/> through <paramref name="runner"/>. Every call sets
+    /// Runs git in <paramref name="repositoryRoot"/> through <paramref name="runner"/>, started by the full path that
+    /// <paramref name="executables"/> finds in PATH (DECISIONS G4-b). Every call sets
     /// <c>core.attributesFile=/dev/null</c>, so the user's global attributes name no filter (SPEC.md §7.13).
     /// </summary>
-    public GitClient(IProcessRunner runner, string repositoryRoot) => git = new HardenedGit(runner, repositoryRoot);
+    public GitClient(IProcessRunner runner, IExecutableLocator executables, string repositoryRoot) =>
+        git = new HardenedGit(runner, executables, repositoryRoot);
 
     /// <inheritdoc />
     public Task<Result<IReadOnlyList<Commit>>> LogAsync(string revision, int maxCount, CancellationToken cancellationToken)
@@ -329,6 +331,37 @@ public sealed class GitClient : IGitClient, IGitHistory
             _ => Result<bool>.Failure(HardenedGit.Failed(query, run.Value)),
         };
     }
+
+    /// <inheritdoc />
+    public async Task<Result<string?>> UserNameAsync(CancellationToken cancellationToken)
+    {
+        var safety = await git.SafetyAsync(cancellationToken).ConfigureAwait(false);
+        if (!safety.IsSuccess)
+        {
+            return Result<string?>.Failure(safety.Error);
+        }
+
+        // Exit 1: the key is not set anywhere git looks; that is no name, not a failure.
+        var query = GitCommandLine.Plain(safety.Value, "config", ["--get", "user.name"], GitOutputLimits.Small);
+        var run = await git.RunAnyExitAsync(query, cancellationToken).ConfigureAwait(false);
+        if (!run.IsSuccess)
+        {
+            return Result<string?>.Failure(run.Error);
+        }
+
+        return run.Value.ExitCode switch
+        {
+            0 => Result<string?>.Success(WithoutFinalLineBreak(run.Value.StandardOutput)),
+            ConfigNoMatchExitCode => Result<string?>.Success(null),
+            _ => Result<string?>.Failure(HardenedGit.Failed(query, run.Value)),
+        };
+    }
+
+    // The value as git gives it, without the one line break git ends it with; the caller checks the rest (SPEC.md §5.3).
+    private static string WithoutFinalLineBreak(string output) =>
+        output.EndsWith("\r\n", StringComparison.Ordinal) ? output[..^2]
+        : output.EndsWith('\n') ? output[..^1]
+        : output;
 
     /// <inheritdoc />
     public async Task<Result<Version>> VersionAsync(CancellationToken cancellationToken)

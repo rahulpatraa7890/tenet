@@ -150,6 +150,9 @@ public sealed class CandidateBacktestServiceTests
             return Task.FromResult(update ?? Result<bool>.Success(true));
         }
 
+        public Task<Result<bool>> UpdateRuleAsync(long id, CandidateRuleUpdate update, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<Result<long?>> AddAsync(NewRuleCandidate candidate, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("tenet backtest stores no new candidate.");
 

@@ -84,7 +84,7 @@ public sealed partial class SqliteRuleIndex : IRuleIndex
 
     // The plain keys are checked by format and never echoed (SPEC.md §6, R-ERR-5).
     private static Error? CheckKeys(NewRuleIndexEntry rule) =>
-        !RuleId.IsValid(rule.Id) ? new Error(ErrorCode.KeyFormatInvalid, "A rule id is not a slug of at most 64 characters.")
+        !RuleId.IsValid(rule.Id) ? new Error(ErrorCode.KeyFormatInvalid, "A rule id is not a slug of at most 64 characters, or is only digits.")
         : !CreatedFromPattern().IsMatch(rule.CreatedFrom)
             ? new Error(ErrorCode.KeyFormatInvalid, "A rule's origin kinds are not a comma-joined list of silent_git, chat, words and imported.")
             : null;

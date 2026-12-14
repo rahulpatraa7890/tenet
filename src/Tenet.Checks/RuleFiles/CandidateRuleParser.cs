@@ -24,7 +24,7 @@ public sealed class CandidateRuleParser : ICandidateRuleParser
         var label = RuleFileLabel.ForCandidate();
 
         var problem = !RuleId.IsValid(candidate.RuleId)
-                ? "'id' must be a slug of lowercase letters, digits and single dashes, at most 64 characters, not a Windows device name."
+                ? "'id' must be a slug of lowercase letters, digits and single dashes, at most 64 characters, not only digits, not a Windows device name."
                 : null;
         problem ??= Field("summary", RuleTextRules.OneLine(RuleFileLimits.MaxSummary)(candidate.Summary));
         problem ??= Field("rationale", RuleTextRules.LongText(RuleFileLimits.MaxRationale)(candidate.Rationale));

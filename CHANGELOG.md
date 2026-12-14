@@ -194,6 +194,24 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   git or ast-grep failure or a timeout (60 s per git call and per ast-grep run), 2 for no argument, an unknown rule
   id, a rule file that does not load, no `.tenet/`, an invalid config, or a candidate id (an argument of only digits;
   `tenet: backtest: candidate ids are not supported yet.`).
+- `tenet review` shows each rule candidate waiting for review, oldest first: its summary, rationale, check, message,
+  origin, backtest numbers, the corrections or examples it came from (at most 20 lines each) and any conflict with an
+  approved rule, every line escaped for the terminal. Answer `a` approve, `e` edit, `r` reject, `s` skip or `q` quit;
+  any other answer asks again, and the end of input quits. Only `a` approves a rule. Approval needs git's `user.name`
+  (it becomes `approved_by`) and is refused, with the reason printed, when a rule file or a rule test file of that id
+  already exists, in any letter case (a rule file is never overwritten, also when one appears while approving), when the
+  backtest evidence is unreadable, when no invalid example of at most 64 KiB is left, when
+  the rule conflicts with an approved rule, or when the rule's tests fail. An approved rule gets
+  `.tenet/rules/tests/<id>.test.yml` (the first 100 examples of each kind) and `.tenet/rules/<id>.yml` in
+  `rules.initial_mode`, then the rules index and the AGENTS.md block are updated (with no block, a note says to run
+  `tenet init`). Edit opens a temporary file `.tenet/logs/edit-<random>.yml` holding `summary`, `rationale`, `files`,
+  `rule` and `message` in the program named by `EDITOR` (one executable path, run without a shell); the edit is saved
+  only when it passes validation and the conflict check, and the edited rule is then backtested again (as
+  `tenet backtest` does), so the evidence shown and the rule file's backtest numbers belong to the edited rule.
+  Reject closes the candidate. Exit 0 when the session ends (also when approvals were refused), 1 when a database or
+  git failure stopped it (when the database fails after the rule files were written, the message names both files
+  and says what to do), 2 for no `.tenet/` or an invalid
+  config, 3 when ast-grep is missing, timed out or failed. It makes no LLM call and opens no network connection.
 - The `tenet-ignore` comment that checks will honour once they run (SPEC.md §7.8 step 3): on the line directly above
   the hit, after leading whitespace, one of `//`, `#`, `--`, `/*`, `<!--` or `;`, then `tenet-ignore: <rule-id> <reason>`
   (a trailing `*/` or `-->` is not part of the reason). The rule id is matched exactly and covers that one rule; a
@@ -239,6 +257,10 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   an AGENTS.md with a carriage return not followed by a line feed, behind which a block could be missed.
 - The begin marker is recognised only as `<!-- tenet:begin` followed by a space or `-->`; a line such as
   `<!-- tenet:beginners -->` is now left alone as your own text.
+- A rule id may not be made only of digits (such as `2024`), because `tenet backtest` reads such an argument as a
+  candidate id; `2024-2` and `v2` are still ids. A rule file `2024.yml` is now reported and not loaded, such a rule is
+  not saved, `tenet rule test 2024` exits 2, and a pack name or `learned_from` `source_rule` of only digits is refused
+  (the messages say "not only digits").
 
 ### Fixed
 
@@ -267,6 +289,10 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
 
 ### Security
 
+- A `git.exe` (Windows) or executable `git` (Linux, macOS) committed at the root of a repository could run in place of
+  git when a hook or verb started git, because the system looked in the current folder, the repository, before PATH.
+  Tenet now looks for git only in the folders PATH lists (empty and relative entries are skipped; on Windows only
+  `git.exe` counts) and starts it by its full path. When git is not found there, it is reported as not found, as before.
 - LLM requests (from T2.5, used by `tenet learn` from T2.8) offer the model no tools, send only redacted text inside
   escaped `<data>` sections (tag look-alikes such as fullwidth `＜`, zero-width characters and Cyrillic or Greek
   letters are escaped too), take API keys only from environment variables, follow no redirect, read at most 1 MiB of

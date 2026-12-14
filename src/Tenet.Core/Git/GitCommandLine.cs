@@ -8,7 +8,12 @@ namespace Tenet.Core.Git;
 /// </summary>
 internal static class GitCommandLine
 {
-    private const string Executable = "git";
+    /// <summary>
+    /// The program every git command line names. <see cref="HardenedGit"/> replaces it with git's full path from PATH
+    /// before it runs, so the operating system never searches for it (DECISIONS G4-b).
+    /// </summary>
+    public const string Program = "git";
+
     private static readonly string[] FilterCommands = ["clean", "process", "smudge"];
 
     // Pinned output: the user's or repository's diff settings must not change what Tenet parses or the patch ids.
@@ -26,19 +31,19 @@ internal static class GitCommandLine
     /// </summary>
     public static GitInvocation SafetyQuery(string repositoryRoot) =>
         new("config", new ProcessRequest(
-            Executable, [.. Global(repositoryRoot), "config", "-z", "--list"], GitOutputLimits.ConfigListing));
+            Program, [.. Global(repositoryRoot), "config", "-z", "--list"], GitOutputLimits.ConfigListing));
 
     /// <summary>
     /// <c>git --version</c> with every safe global option. It needs no repository and reads no filter, so no config
     /// listing comes first. A git older than 2.45 does not know <c>--no-lazy-fetch</c> and stops; that shows it is too old.
     /// </summary>
     public static GitInvocation VersionQuery(string repositoryRoot) =>
-        new("--version", new ProcessRequest(Executable, [.. Global(repositoryRoot), "--version"], GitOutputLimits.Small));
+        new("--version", new ProcessRequest(Program, [.. Global(repositoryRoot), "--version"], GitOutputLimits.Small));
 
     /// <summary>A command whose output is not a diff (patch-id); its stdout may hold at most <paramref name="maxOutputBytes"/>.</summary>
     public static GitInvocation Plain(
         GitSafety safety, string subcommand, IEnumerable<string> arguments, int maxOutputBytes, byte[]? standardInput = null) =>
-        new(subcommand, new ProcessRequest(Executable, [.. Safe(safety), subcommand, .. arguments], maxOutputBytes, standardInput));
+        new(subcommand, new ProcessRequest(Program, [.. Safe(safety), subcommand, .. arguments], maxOutputBytes, standardInput));
 
     /// <summary><c>git diff</c>: also never looks inside a submodule.</summary>
     public static GitInvocation Diff(GitSafety safety, IEnumerable<string> arguments, int maxOutputBytes) =>
@@ -50,7 +55,7 @@ internal static class GitCommandLine
 
     private static GitInvocation DiffProducing(GitSafety safety, string subcommand, IEnumerable<string> arguments, int maxOutputBytes) =>
         new(subcommand, new ProcessRequest(
-            Executable,
+            Program,
             [.. Safe(safety), "--attr-source=" + safety.EmptyTree, subcommand, .. DiffOptions, .. arguments],
             maxOutputBytes));
 

@@ -70,6 +70,9 @@ internal sealed class FakeGuardedFiles : IGuardedFiles
             : Result<string?>.Success(Texts.TryGetValue(path, out var text) ? text : null);
     }
 
+    public Result CreateText(string baseFolder, string path, string text) =>
+        throw new InvalidOperationException("the AGENTS.md block writer never creates a new file this way");
+
     public Result WriteText(string baseFolder, string path, string text, bool executable)
     {
         Assert.False(executable);

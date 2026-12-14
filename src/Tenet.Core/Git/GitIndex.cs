@@ -16,8 +16,12 @@ public sealed partial class GitIndex : IGitIndex, IGitIndexListing
 
     private readonly HardenedGit git;
 
-    /// <summary>Asks git's index in <paramref name="repositoryRoot"/> through <paramref name="runner"/>.</summary>
-    public GitIndex(IProcessRunner runner, string repositoryRoot) => git = new HardenedGit(runner, repositoryRoot);
+    /// <summary>
+    /// Asks git's index in <paramref name="repositoryRoot"/> through <paramref name="runner"/>, with git started by the
+    /// full path that <paramref name="executables"/> finds in PATH (DECISIONS G4-b).
+    /// </summary>
+    public GitIndex(IProcessRunner runner, IExecutableLocator executables, string repositoryRoot) =>
+        git = new HardenedGit(runner, executables, repositoryRoot);
 
     /// <inheritdoc />
     public Task<Result<IReadOnlyList<GitIndexEntry>>> EntriesAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken) =>

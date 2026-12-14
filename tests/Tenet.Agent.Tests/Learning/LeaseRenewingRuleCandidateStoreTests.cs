@@ -72,7 +72,10 @@ public sealed class LeaseRenewingRuleCandidateStoreTests : IAsyncLifetime
         Assert.Empty((await store.ListProposedAsync(Token)).Value);
         Assert.False((await store.TransitionAsync(3, RuleCandidateStatus.Rejected, Token)).Value);
         Assert.True((await store.UpdateBacktestAsync(3, fixture.Database.Redactor.Redact("{}"), Token)).Value);
-        Assert.Equal(4, inner.OtherCalls);
+        var redact = fixture.Database.Redactor;
+        var edit = new CandidateRuleUpdate(redact.Redact("s"), redact.Redact("r"), [], redact.Redact("{}"), redact.Redact("m"), redact.Redact("{}"));
+        Assert.True((await store.UpdateRuleAsync(3, edit, Token)).Value);
+        Assert.Equal(5, inner.OtherCalls);
         Assert.Equal($"{lease.Holder}|{LeaseFixture.Stored(AgentTestDatabase.Now + LearnLease.Duration)}", await fixture.RowAsync());
     }
 
@@ -118,6 +121,12 @@ public sealed class LeaseRenewingRuleCandidateStoreTests : IAsyncLifetime
         }
 
         public Task<Result<bool>> UpdateBacktestAsync(long id, Redacted<string> backtestJson, CancellationToken cancellationToken)
+        {
+            OtherCalls++;
+            return Task.FromResult(Result<bool>.Success(true));
+        }
+
+        public Task<Result<bool>> UpdateRuleAsync(long id, CandidateRuleUpdate update, CancellationToken cancellationToken)
         {
             OtherCalls++;
             return Task.FromResult(Result<bool>.Success(true));

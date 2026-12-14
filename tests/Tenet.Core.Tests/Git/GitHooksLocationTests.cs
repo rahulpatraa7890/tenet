@@ -75,7 +75,7 @@ public sealed class GitHooksLocationTests : IAsyncLifetime
     {
         var real = new Tenet.Core.Processes.SystemProcessRunner();
         var recording = new RecordingProcessRunner(request => real.RunAsync(request, Token).GetAwaiter().GetResult());
-        var client = new Tenet.Core.Git.GitClient(recording, repository.Root);
+        var client = new Tenet.Core.Git.GitClient(recording, GitLocators.OnPath(), repository.Root);
 
         var result = await client.HooksLocationAsync(Token);
 

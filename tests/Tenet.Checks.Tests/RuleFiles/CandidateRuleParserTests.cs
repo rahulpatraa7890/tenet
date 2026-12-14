@@ -34,6 +34,18 @@ public sealed class CandidateRuleParserTests
             check.Rule);
     }
 
+    // SPEC.md §7.7 (DECISIONS P3-9 (q)): approval parses the stored check body, which is the validated rule object as JSON
+    // text; it reads back as the same rule, scalar types kept.
+    [Fact]
+    public void FR09_AStoredJsonCheckBody_ParsesAsTheSameRule()
+    {
+        var stored = parser.Parse(Valid).Value.Rule.GetRawText();
+
+        var again = parser.Parse(Valid with { RuleYaml = stored }).Value;
+
+        Assert.Equal(stored, again.Rule.GetRawText());
+    }
+
     // SPEC.md §7.5: a candidate that passes loads as a rule file with the same check once a developer approves it.
     [Fact]
     public void FR07_AValidCandidate_WrittenAsARuleFile_LoadsWithTheSameCheck()
@@ -54,6 +66,7 @@ public sealed class CandidateRuleParserTests
         { "id not a slug", c => c with { RuleId = "../x" } },
         { "id too long", c => c with { RuleId = new string('a', 65) } },
         { "id a device name", c => c with { RuleId = "nul" } },
+        { "id only digits", c => c with { RuleId = "2024" } },
         { "summary empty", c => c with { Summary = "" } },
         { "summary two lines", c => c with { Summary = "a\nb" } },
         { "summary too long", c => c with { Summary = new string('a', 201) } },
@@ -115,6 +128,18 @@ public sealed class CandidateRuleParserTests
         Assert.Equal(ErrorCode.RuleInvalid, parsed.Error.Code);
         Assert.DoesNotContain(Secret, parsed.Error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("../", parsed.Error.Message, StringComparison.Ordinal);
+    }
+
+    // DECISIONS G3-b: an id of only digits would be read as a candidate id by `tenet backtest`; the reason says so.
+    [Fact]
+    public void FR07_ACandidateWhoseIdIsOnlyDigits_IsRefused_SayingWhy()
+    {
+        var parsed = parser.Parse(Valid with { RuleId = "123" });
+
+        Assert.False(parsed.IsSuccess);
+        Assert.Equal(ErrorCode.RuleInvalid, parsed.Error.Code);
+        Assert.Contains("not only digits", parsed.Error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("123", parsed.Error.Message, StringComparison.Ordinal);
     }
 
     // DECISIONS P3-5 (c): the rule object sits three levels deep in a rule file, so it may nest 30 levels on its own.

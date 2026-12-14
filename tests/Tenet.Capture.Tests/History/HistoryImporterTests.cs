@@ -461,5 +461,7 @@ public sealed partial class HistoryImporterTests : IAsyncLifetime
             throw new InvalidOperationException("The history import does not ask for git's version.");
 
         public Task<Result<bool>> HasHeadCommitAsync(CancellationToken cancellationToken) => Task.FromResult(Result<bool>.Success(true));
+
+        public Task<Result<string?>> UserNameAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("Not used here.");
     }
 }

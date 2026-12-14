@@ -264,5 +264,8 @@ public sealed class LlmBacktestJudgeTests : IAsyncLifetime
 
         public Result WriteText(string baseFolder, string path, string text, bool executable) =>
             throw new InvalidOperationException("The judge never writes.");
+
+        public Result CreateText(string baseFolder, string path, string text) =>
+            throw new InvalidOperationException("The judge never writes.");
     }
 }
