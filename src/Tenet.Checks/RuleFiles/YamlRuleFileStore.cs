@@ -146,7 +146,7 @@ public sealed class YamlRuleFileStore : IRuleFileStore
             // The name is repository text that could hold anything, so it is not shown (R-ERR-5).
             return Result<RuleFile>.Failure(new Error(
                 ErrorCode.ConfigInvalid,
-                $"a file in {FolderLabel} is not named '<id>.yml' with a slug id (lowercase letters, digits and single dashes, at most {RuleId.MaxLength} characters), so it is not loaded."));
+                $"a file in {FolderLabel} is not named '<id>.yml' with a slug id (lowercase letters, digits and single dashes, at most {RuleId.MaxLength} characters, not only digits), so it is not loaded."));
         }
 
         var label = new RuleFileLabel(id);
@@ -174,7 +174,7 @@ public sealed class YamlRuleFileStore : IRuleFileStore
         if (!RuleId.IsValid(rule.Id))
         {
             return Result.Failure(new Error(
-                ErrorCode.ConfigInvalid, $"a rule id must be a slug of at most {RuleId.MaxLength} characters; the rule was not saved."));
+                ErrorCode.ConfigInvalid, $"a rule id must be a slug of at most {RuleId.MaxLength} characters, not only digits; the rule was not saved."));
         }
 
         var label = new RuleFileLabel(rule.Id);

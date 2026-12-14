@@ -180,11 +180,11 @@ internal sealed class RuleTestFiles(string repositoryRoot, IGuardedFiles files)
             : null;
 
     private static Error NotASlug() =>
-        new(ErrorCode.ConfigInvalid, $"a rule id must be a slug of at most {RuleId.MaxLength} characters (lowercase letters, digits and single dashes).");
+        new(ErrorCode.ConfigInvalid, $"a rule id must be a slug of at most {RuleId.MaxLength} characters (lowercase letters, digits and single dashes; not only digits).");
 
     // The name is repository text that could hold anything, so it is not shown (R-ERR-5).
     private static Error NotNamedLikeATestFile() =>
         new(
             ErrorCode.ConfigInvalid,
-            $"a file in {FolderLabel} is not named '<id>.test.yml' with a slug id (lowercase letters, digits and single dashes, at most {RuleId.MaxLength} characters), so it is not loaded.");
+            $"a file in {FolderLabel} is not named '<id>.test.yml' with a slug id (lowercase letters, digits and single dashes, at most {RuleId.MaxLength} characters, not only digits), so it is not loaded.");
 }
