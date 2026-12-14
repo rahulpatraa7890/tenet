@@ -147,7 +147,7 @@ public sealed class RuleApproval
         }
 
         var tested = await tester.TestAsync(
-            rule.Check, new RuleTestFile(rule.Id, Values(valid), Values(invalid)), cancellationToken).ConfigureAwait(false);
+            rule.Check, rule.Fix, new RuleTestFile(rule.Id, Values(valid), Values(invalid)), cancellationToken).ConfigureAwait(false);
         if (!tested.IsSuccess)
         {
             return Result<ReviewOutcome?>.Failure(EngineFailures.AsEngineFailure(tested.Error));

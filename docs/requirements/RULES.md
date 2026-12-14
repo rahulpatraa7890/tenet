@@ -138,7 +138,7 @@ Use the pattern named here for the situation named here. Do not add a pattern th
 
 | Id | Rule |
 |---|---|
-| R-SEC-1 | Everything passes through `IRedactor` before it is written to the database, a log, a file or an LLM request. The store interfaces accept only redacted types (`Redacted<T>`), so skipping redaction does not compile. |
+| R-SEC-1 | Everything passes through `IRedactor` before it is written to the database, a log, a file, an LLM request or a failure message (SPEC.md §4.3). The store interfaces accept only redacted types (`Redacted<T>`), so skipping redaction does not compile. |
 | R-SEC-2 | API keys are read from environment variables only. They are never written to config, logs, the database, test fixtures or rule files. |
 | R-SEC-3 | The only outbound network calls are to the LLM endpoint in the user config. No telemetry, no crash reporting, no update checks, no other hosts. |
 | R-SEC-4 | An LLM request contains only what SPEC.md §9 lists for that call. Never a whole transcript or a whole file. |

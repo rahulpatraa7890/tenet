@@ -93,13 +93,13 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [x] **T3.4** Next migration (numbered in merge order): rule_candidates. Store and lifecycle transitions.
 - [x] **T3.5** Calls C3 and C4; `IRuleGenerator` with the validation ladder, bounded retries, effort escalation on retry (SPEC.md §9.1) and the `not_expressible` outcome per SPEC.md §7.5 (FR-7).
 - [x] **T3.6** `IBacktester` per SPEC.md §7.6, call C5, evidence JSON (FR-8); `tenet backtest`.
-- [ ] **T3.6b** `tenet backtest <candidate-id>`: load the candidate, re-run the backtest and store `backtest_json` (needs T3.4; owner decision 2026-12-11, DECISIONS P3-6 (a)).
-- [ ] **T3.7** `tenet learn` runs the full chain to stored candidates.
+- [x] **T3.6b** `tenet backtest <candidate-id>`: load the candidate, re-run the backtest and store `backtest_json` (needs T3.4; owner decision 2026-12-11, DECISIONS P3-6 (a)).
+- [x] **T3.7** `tenet learn` runs the full chain to stored candidates.
 - [x] **T3.8** `IRuleConflictChecker` per SPEC.md §7.7.
 - [x] **T3.9** `tenet review`: approve / edit / reject per SPEC.md §7.7; approval writes the rule in the initial mode and its test file (FR-9, FR-18).
 - [x] **T3.10** `IAgentsBlockWriter` per SPEC.md §5.5, rewritten only on rule change.
 - [ ] **T3.11** Rule from words: call C6 and `tenet learn --rule` with example confirmation; candidates with origin `words` go through SPEC.md §7.5, §7.6 and §7.7 (FR-22).
-- [ ] **T3.12** Auto-fix generation: C4's `Fix`, the fix validation of SPEC.md §7.19, `check.fix` in rule files, fixes checked by rule tests; `IFixApplier` on snippets (FR-24).
+- [x] **T3.12** Auto-fix generation: C4's `Fix`, the fix validation of SPEC.md §7.19, `check.fix` in rule files, fixes checked by rule tests; `IFixApplier` on snippets (FR-24).
 - [ ] **T3.13** Rule packs: `IRulePackStore`, `tenet rule export` and `tenet rule import` per SPEC.md §5.8 and §7.20; imported rules become candidates; import makes no LLM call; hostile-pack fixtures (FR-25).
 - [ ] **T3.14** `tenet init` offers `tenet sync --history` and `tenet learn` (day-one rules, SPEC.md §7.18 step 4); end-to-end test from history to a proposal (FR-23).
 
@@ -112,7 +112,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [ ] **T4.1** Next migration (numbered in merge order): violations (with mode, content hash, reason and the statuses in ARCHITECTURE.md §5), rule_local_demotions. `IViolationStore`, `IRuleHealthStore` and status transitions.
 - [x] **T4.2** `IHitFilter` chain: `ChangedLinesFilter`, `SuppressionFilter` (reason required).
 - [ ] **T4.3** `ICheckRunner` per SPEC.md §7.8: modes, idempotency, fixed detection, unused suppressions.
-- [ ] **T4.4** Failure message renderer per SPEC.md §4.3: model-facing and human-facing variants, size cap (FR-11).
+- [x] **T4.4** Failure message renderer per SPEC.md §4.3: model-facing and human-facing variants, size cap (FR-11).
 - [ ] **T4.5** `tenet check` with `--changed`, `--staged`, `--all`, `--files`, `--format text|json|github`, `--ci`; exit codes per SPEC.md §4; `--ci` also runs rule tests.
 - [ ] **T4.6** Checks in `tenet hook claude-code post-tool-use`; `tenet hook git pre-commit` with `TENET_BYPASS`.
 - [ ] **T4.7** Bypass guard: `tenet hook claude-code pre-tool-use` per SPEC.md §7.16 (FR-21).
@@ -150,7 +150,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [ ] **T6.3** SHA-256 checksum file published with every release; `THIRD-PARTY-NOTICES` (ast-grep and all NuGet packages); `LICENSE`; `SECURITY.md` with how to report a vulnerability.
 - [ ] **T6.4** winget manifest, Homebrew tap, npm wrapper with one package per platform in `optionalDependencies`.
 - [ ] **T6.5** User documentation: install, `tenet init`, daily use, rule modes, `doctor`, uninstall, exit codes, and the versioning policy (the public contract and the deprecation promise of R-VER-2 … R-VER-5).
-- [ ] **T6.6** `docs/PRIVACY.md`: one page on what leaves the machine (nothing, except the listed LLM inputs during `learn`), no telemetry, where data is stored.
+- [x] **T6.6** `docs/PRIVACY.md`: one page on what leaves the machine (nothing, except the listed LLM inputs during `learn`), no telemetry, where data is stored.
 - [ ] **T6.7** CI recipes: GitHub Action, plus a generic recipe for GitLab, Azure DevOps and others using `tenet check --changed --ci`.
 - [ ] **T6.8** Clean-machine install test on Windows, macOS, glibc Linux and Alpine.
 

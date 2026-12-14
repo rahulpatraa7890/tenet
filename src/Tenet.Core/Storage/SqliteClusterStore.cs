@@ -65,6 +65,14 @@ public sealed class SqliteClusterStore : IClusterStore
           LIMIT $limit;
           """;
 
+    // DECISIONS P3-7 (a): the proposed clusters with no candidate, oldest first.
+    private const string SelectAwaitingGeneration =
+        Columns
+        + """
+           WHERE status = 'proposed' AND NOT EXISTS (SELECT 1 FROM rule_candidates WHERE cluster_id = clusters.id)
+          ORDER BY id;
+          """;
+
     private readonly ISqliteConnectionFactory connections;
 
     /// <summary>Creates a store over the database that <paramref name="connections"/> opens.</summary>
@@ -147,6 +155,10 @@ public sealed class SqliteClusterStore : IClusterStore
             Map,
             cancellationToken);
     }
+
+    /// <inheritdoc />
+    public Task<Result<IReadOnlyList<Cluster>>> ListAwaitingGenerationAsync(CancellationToken cancellationToken) =>
+        SqliteStatements.ReadAsync(connections, SelectAwaitingGeneration, [], Map, cancellationToken);
 
     /// <inheritdoc />
     public Task<Result<bool>> CloseNotExpressibleAsync(long clusterId, CancellationToken cancellationToken) =>

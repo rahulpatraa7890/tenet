@@ -342,6 +342,44 @@ public sealed class SqliteRuleCandidateStoreTests : IAsyncLifetime
         Assert.False(updated.Value);
     }
 
+    // DECISIONS P3-6b c: tenet backtest <candidate-id> replaces a proposed candidate's evidence.
+    [Fact]
+    public async Task FR08_UpdateBacktest_OfAProposedCandidate_ReplacesItsEvidence()
+    {
+        var id = await AddWordsAsync("a");
+        const string evidence = """{"version":1,"commits_scanned":3}""";
+
+        var updated = await store.UpdateBacktestAsync(id, Database.Redact(evidence), Token);
+
+        Assert.True(updated.Value);
+        var candidate = (await store.GetAsync(id, Token)).Value!;
+        Assert.Equal((evidence, RuleCandidateStatus.Proposed), (candidate.BacktestJson, candidate.Status));
+    }
+
+    [Theory]
+    [InlineData(RuleCandidateStatus.Approved)]
+    [InlineData(RuleCandidateStatus.Rejected)]
+    public async Task FR08_UpdateBacktest_OfADecidedCandidate_IsTransitionNotAllowed_AndChangesNothing(RuleCandidateStatus decided)
+    {
+        var id = await AddWordsAsync("a");
+        await store.TransitionAsync(id, decided, Token);
+
+        var updated = await store.UpdateBacktestAsync(id, Database.Redact("""{"version":1}"""), Token);
+
+        Assert.False(updated.IsSuccess);
+        Assert.Equal(ErrorCode.TransitionNotAllowed, updated.Error.Code);
+        Assert.Equal(Backtest, (await store.GetAsync(id, Token)).Value!.BacktestJson);
+    }
+
+    [Fact]
+    public async Task UpdateBacktest_OfAnUnknownCandidate_ReturnsFalse()
+    {
+        var updated = await store.UpdateBacktestAsync(7, Database.Redact("""{"version":1}"""), Token);
+
+        Assert.True(updated.IsSuccess);
+        Assert.False(updated.Value);
+    }
+
     private static CancellationToken Token => StoreDatabase.Token;
 
     private CandidateRuleUpdate Update() => new(

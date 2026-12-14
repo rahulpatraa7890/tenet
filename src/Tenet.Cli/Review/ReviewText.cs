@@ -2,6 +2,7 @@ using System.Globalization;
 using Tenet.Agent.Review;
 using Tenet.Core.Checks;
 using Tenet.Core.Domain;
+using Tenet.Core.Text;
 
 namespace Tenet.Cli.Review;
 

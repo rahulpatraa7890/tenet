@@ -161,6 +161,9 @@ internal sealed class ReviewFakes
             };
             return Task.FromResult(Result<bool>.Success(true));
         }
+
+        public Task<Result<bool>> UpdateBacktestAsync(long id, Redacted<string> backtestJson, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("not used by review");
     }
 
     internal sealed class FakeCorrections : ICorrectionStore
@@ -284,7 +287,7 @@ internal sealed class ReviewFakes
 
         public List<(RuleCheck Rule, RuleTestFile Tests)> Tested { get; } = [];
 
-        public Task<Result<RuleTestOutcome>> TestAsync(RuleCheck rule, RuleTestFile tests, CancellationToken cancellationToken)
+        public Task<Result<RuleTestOutcome>> TestAsync(RuleCheck rule, string? fix, RuleTestFile tests, CancellationToken cancellationToken)
         {
             log.Add("tests");
             Tested.Add((rule, tests));

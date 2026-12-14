@@ -99,7 +99,7 @@ internal static class CompositionRoot
         var root = new RootCommand(Description);
         root.Subcommands.Add(SyncCommand.Create(new SyncHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, environment.ClaudeHome)));
         root.Subcommands.Add(LearnCommand.Create(new LearnHandler(
-            environment.Output, environment.Error, () => environment.WorkingDirectory, environment.ConfigFolders, llm, starter)));
+            environment.Output, environment.Error, () => environment.WorkingDirectory, environment.ConfigFolders, environment.AstGrep, llm, starter)));
         root.Subcommands.Add(InitCommand.Create((noHooks, cancellationToken) => RunInitAsync(environment, noHooks, cancellationToken)));
         root.Subcommands.Add(UninstallCommand.Create((purge, cancellationToken) => RunUninstallAsync(environment, purge, cancellationToken)));
         root.Subcommands.Add(DoctorCommand.Create((format, cancellationToken) => RunDoctorAsync(environment, format, cancellationToken)));
@@ -119,12 +119,16 @@ internal static class CompositionRoot
 
     /// <summary>
     /// The rule tests of the repository at <paramref name="repositoryRoot"/> (SPEC.md §5.4), run with the ast-grep at
-    /// <paramref name="astGrep"/>, each run limited to 30 s. Reads files only.
+    /// <paramref name="astGrep"/>, each run limited to 30 s; a rule's fix is checked too (SPEC.md §7.19 step 3). Reads files
+    /// only: fixes are applied to the test cases in memory.
     /// </summary>
-    internal static RuleTestSuite CreateRuleTestSuite(string repositoryRoot, AstGrepPaths astGrep) =>
-        new(
+    internal static RuleTestSuite CreateRuleTestSuite(string repositoryRoot, AstGrepPaths astGrep)
+    {
+        var astGrepRunner = new TimeoutProcessRunner(new SystemProcessRunner(), AstGrepTimeout);
+        return new(
             new YamlRuleFileStore(repositoryRoot, new GuardedFiles()),
-            new RuleTester(new AstGrepCheckEngine(new TimeoutProcessRunner(new SystemProcessRunner(), AstGrepTimeout), astGrep)));
+            new RuleTester(new AstGrepCheckEngine(astGrepRunner, astGrep), new AstGrepFixApplier(astGrepRunner, astGrep)));
+    }
 
     /// <summary>
     /// The hit filters of a check run, in SPEC.md §7.8 step 3's order (R-PAT-6): changed lines, then <c>tenet-ignore</c>
@@ -260,7 +264,7 @@ internal static class CompositionRoot
     /// <summary>
     /// The objects of <c>tenet backtest</c> for the repository at <paramref name="repositoryRoot"/> (SPEC.md §7.6; DECISIONS
     /// P3-6): its repo config and log, the rule files, hardened git and the bundled ast-grep, each process with a 60 s limit
-    /// (P3-6 (m)). No database and no LLM. <paramref name="astGrep"/> is the ast-grep beside tenet (P3-3 (d)).
+    /// (P3-6 (m)). No LLM; the database only for a candidate (P3-6b). <paramref name="astGrep"/> is the ast-grep beside tenet (P3-3 (d)).
     /// </summary>
     internal static Result<BacktestGraph> OpenBacktest(string repositoryRoot, AstGrepPaths astGrep)
     {
@@ -289,7 +293,21 @@ internal static class CompositionRoot
             loggers.CreateLogger<Backtester>(),
             BacktestLimits.Default);
         var service = new RuleBacktestService(new YamlRuleFileStore(repositoryRoot, new GuardedFiles()), backtester);
-        return Result<BacktestGraph>.Success(new BacktestGraph(service, loggers));
+
+        // DECISIONS P3-6b: a candidate's backtest opens the database (checked and migrated like sync and learn) and stores
+        // the evidence; a rule's does not open it.
+        async Task<Result<CandidateBacktestService>> Candidates(CancellationToken cancellationToken)
+        {
+            var database = await RepositoryDatabase.OpenAsync(
+                repositoryRoot, SqliteConnectionFactory.DefaultBusyTimeout, gitRunner, checkTracked: true, new SystemClock(), cancellationToken)
+                .ConfigureAwait(false);
+            return database.IsSuccess
+                ? Result<CandidateBacktestService>.Success(new CandidateBacktestService(
+                    new SqliteRuleCandidateStore(database.Value), new CandidateRuleParser(), backtester, redactor.Value))
+                : Result<CandidateBacktestService>.Failure(database.Error);
+        }
+
+        return Result<BacktestGraph>.Success(new BacktestGraph(service, Candidates, loggers));
     }
 
     /// <summary>

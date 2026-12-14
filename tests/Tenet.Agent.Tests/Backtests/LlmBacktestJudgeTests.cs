@@ -253,6 +253,10 @@ public sealed class LlmBacktestJudgeTests : IAsyncLifetime
         {
             Assert.Equal(Root, baseFolder);
             Assert.Equal(1024 * 1024, maxBytes);
+
+            // The hit's repo-relative file is read at its full path under the repository root, as IGuardedFiles expects.
+            Assert.StartsWith(Root + Path.DirectorySeparatorChar, path, StringComparison.Ordinal);
+            path = path[(Root.Length + 1)..];
             return refused.Contains(path)
                 ? Result<string?>.Failure(new Error(ErrorCode.PathIsLink, "a link"))
                 : Result<string?>.Success(texts.GetValueOrDefault(path));

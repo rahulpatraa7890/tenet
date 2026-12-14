@@ -133,7 +133,7 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   database gains the `rules` index (migration 006), rebuilt from the rule files that load.
 - The database's `events` table gains `chat_scanned_at` (migration 005), set once a user message has been judged
   for chat corrections, so `tenet learn` (from T2.8) never sends a message to the LLM twice.
-- `tenet learn` finds corrections and clusters them (generating rules comes later). With `llm.provider: none`, or
+- `tenet learn` finds corrections and clusters them. With `llm.provider: none`, or
   with no user config at all, it prints `tenet: learning is off (llm.provider: none in your user config).` and exits
   0. Otherwise it takes the `learn` lease (one run at a time per repository; a second run prints `tenet: learn is
   already running in this repository.` and exits 0), then finds silent corrections in recorded commits, chat corrections in recorded sessions
@@ -176,6 +176,11 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   folder; `tenet` runs them from there, each run limited to 30 s.
 - `tenet doctor` gains the `rule-tests` check: it fails when a rule test fails, a rule has no test file, a test file
   has no rule or does not load, or ast-grep cannot run; with no rules it does not start ast-grep.
+- Rule tests (`tenet rule test`, `tenet doctor`'s `rule-tests` check) also check a rule's `check.fix` (SPEC.md §7.19):
+  the fix is applied in memory to every `invalid` case the rule hits, and the fixed code must no longer be hit
+  (`fail <id>: invalid case 2 is still hit after its fix`); fixed code over 1 MiB fails the test too (`invalid case 2
+  is too large to check after its fix`). A fix ast-grep does not accept fails the test. No file is
+  written.
 - `tenet backtest <rule-id>` re-runs the backtest of the approved rule `.tenet/rules/<rule-id>.yml` and prints its
   past catches and current hits; it writes nothing and makes no LLM call. It reads the last `learning.backtest_commits`
   commits on the first-parent history from HEAD that change a file the rule checks. A past catch is a hit on a line a
@@ -211,6 +216,34 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   1 MiB, missing or unreadable suppresses nothing, with a warning. With only changed lines checked, a hit counts only
   on a line the diff adds or changes; an untracked new file counts as wholly changed and a renamed file as wholly
   added.
+- The failure message for broken rules (SPEC.md §4.3) is rendered in two variants: one for the model in an agent
+  hook, and one for a developer at pre-commit and in `tenet check`, where each block ends with
+  `  False alarm? tenet wrong <violation-id> --reason mismatch|not-wanted`. It starts with `tenet: 1 rule broken` or
+  `tenet: <N> rules broken` and shows one block per violation, `[<rule-id>] <file>:<line>` then the rule's message
+  indented by two spaces, ordered by file, line and rule id. It shows at most 10 whole blocks and stays under 8,000
+  characters; the rest are counted in `… and <N> more (run tenet check)`. File names are escaped for the terminal,
+  file and message are redacted, and trailing line feeds of a message (as in `message: |`) are dropped. No verb or
+  hook shows it yet; `tenet check` and the hooks use it from T4.5 and T4.6.
+  id, a rule file that does not load, no `.tenet/` or an invalid config.
+- `tenet backtest <candidate-id>` (an argument of only digits) re-runs the backtest of a proposed rule candidate, prints
+  it like a rule's, stores the new evidence in the candidate (unlabelled: labels from `tenet learn` are not kept; no LLM
+  call) and ends with `tenet: backtest <candidate-id>: evidence stored.`. An approved candidate exits 2 and names its
+  rule id to use instead; a rejected one, an unknown candidate id, a stored check that no longer passes the rule field
+  checks, a database newer than Tenet, or a database that is tracked by git, a link or inside a submodule exits 2; a
+  busy database exits 1.
+- `docs/PRIVACY.md`: one page on what leaves your machine (nothing, except the redacted LLM inputs of `tenet learn`,
+  listed per call), that there is no telemetry, what Tenet reads, where it stores data, what is shared through git,
+  and how to remove it.
+- `tenet learn` now also generates rules. After clustering, it takes every proposed cluster that has no rule candidate
+  yet (also clusters proposed by earlier runs), oldest first, and for each one writes a rule (LLM calls C3 and C4,
+  checked with the bundled ast-grep against the cluster's corrections), backtests it, labels up to 5 current hits (C5)
+  and stores it as a proposed rule candidate with its backtest evidence. Nothing is approved or written to
+  `.tenet/rules/`. A cluster whose rule cannot be written is closed as not expressible; a cluster with no example to
+  check a rule against is skipped and stays proposed (logged). A rule id already used by a rule file or a proposed
+  candidate gets `-2`, `-3`, … added. After its summary line the run prints `tenet: learn: <g> candidate(s) proposed,
+  <n> cluster(s) closed as not expressible.` (also logged). Running out of `llm.call_budget` stops it cleanly (exit 0,
+  candidates already stored are kept); any other failure while generating, backtesting, labelling or storing stops it
+  with exit 1, keeping the candidates already stored. Its git calls and ast-grep runs each have a 60 s limit.
 
 ### Changed
 

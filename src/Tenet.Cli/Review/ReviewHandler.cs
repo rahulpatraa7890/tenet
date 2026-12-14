@@ -1,6 +1,7 @@
 using Tenet.Agent.Review;
 using Tenet.Core.Repository;
 using Tenet.Core.Results;
+using Tenet.Core.Text;
 
 namespace Tenet.Cli.Review;
 
