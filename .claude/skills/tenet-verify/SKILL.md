@@ -8,7 +8,7 @@ description: Use before every commit in the Tenet repo, and before saying a task
 Run every step and read the output. Do not claim success from memory. Rule ids refer to `docs/requirements/RULES.md`.
 
 1. `dotnet build` — zero warnings, zero errors.
-2. `dotnet test` — all pass; none skipped that were not skipped before.
+2. `dotnet test` on every test project the change touches, plus the architecture test — all pass; none skipped that were not skipped before. After pushing the branch, the full suite must pass in CI on all three operating systems before review or merge (DECISIONS W-c): watch the run and report its id and result.
 3. `dotnet publish src/Tenet.Cli -c Release -r <your rid> /p:PublishAot=true` — zero warnings. Required when the task added a package, a serialised type or a new project, and always before closing a phase (R-AOT-7).
 4. The architecture test passes (R-ARCH-8).
 5. Review `git diff` against `docs/requirements/RULES.md`:

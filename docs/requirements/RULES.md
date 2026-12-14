@@ -128,7 +128,7 @@ Use the pattern named here for the situation named here. Do not add a pattern th
 | R-TEST-6 | Every generated ast-grep rule used in a test is run through the real pinned ast-grep binary at least once in the test suite (integration test, may be tagged `Integration`). |
 | R-TEST-7 | A bug fix starts with a test that reproduces the bug. |
 | R-TEST-8 | A test must not be deleted, skipped or weakened to make a build pass. If a test is wrong, say so and ask. |
-| R-TEST-9 | `dotnet build` and `dotnet test` must pass with zero warnings before every commit. |
+| R-TEST-9 | Before every commit, `dotnet build` must pass with zero warnings and the tests of every test project the change touches, with the architecture test, must pass. The full `dotnet test` must pass in CI on Windows, macOS and Linux on the pushed branch before review or merge, and on `merge/queue` before `main` moves (owner, DECISIONS W-c). |
 | R-TEST-10 | Hook, git-hook and path-handling tests run in CI on Windows, macOS and Linux. They cover PowerShell and bash invocation, paths with spaces, CRLF checkouts and LF hook scripts. |
 | R-TEST-11 | Every security rule R-SEC-9 … R-SEC-15 has a test that tries to break it with a hostile fixture (a repo config with an LLM endpoint, a git config that runs a marker script, a rule file with a custom language, an over-long rule message). |
 
