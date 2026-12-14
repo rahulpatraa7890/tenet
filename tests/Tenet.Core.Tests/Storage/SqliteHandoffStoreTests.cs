@@ -131,6 +131,56 @@ public sealed class SqliteHandoffStoreTests : IAsyncLifetime
         Assert.Null((await store.GetNewestToolInputAsync(S2, "Read", Token)).Value);
     }
 
+    // The query skips payloads that do not hold the tool's name before any JSON function runs (T5.3 review); a payload
+    // that holds the name elsewhere, or a longer tool name, is still not a call of that tool.
+    [Fact]
+    public async Task NewestToolInput_MatchesTheToolNameExactly_NotTextThatHoldsIt()
+    {
+        await AddEventAsync(S1, 100, 0, EventKind.ToolCall, Call("TodoWrite", """{"todos":[]}"""));
+        await AddEventAsync(S1, 200, 0, EventKind.ToolCall, Call("Read", """{"file_path":"TodoWrite.md"}"""));
+        await AddEventAsync(S1, 300, 0, EventKind.ToolCall, Call("TodoWriteV2", """{"todos":[{"content":"x","status":"pending"}]}"""));
+        await AddEventAsync(S1, 400, 0, EventKind.ToolCall, database.Redact("TodoWrite but not JSON"));
+
+        Assert.Equal("""{"todos":[]}""", (await store.GetNewestToolInputAsync(S1, "TodoWrite", Token)).Value);
+        Assert.Null((await store.GetNewestToolInputAsync(S2, "TodoWrite", Token)).Value);
+    }
+
+    // A commit row whose files_json is not JSON (the store never writes one) lists no file; the query does not fail.
+    [Fact]
+    public async Task EditedFiles_ACommitWithFilesJsonThatIsNotJson_ListsNoFile()
+    {
+        await new SqliteAiEditStore(database.Connections).AddAsync(AiEdit(S1, 1, "src/a.ts", At), Token);
+        await database.ExecuteAsync(
+            $"INSERT INTO commits (sha, ts, author, message, files_json) VALUES ('{TestKeys.Sha}', '{At.AddMinutes(1):O}', 'a', 'm', 'not json src/a.ts');");
+
+        Assert.Equal([new EditedFile("src/a.ts", At, null)], (await store.ListEditedFilesAsync(S1, Token)).Value);
+    }
+
+    // The newest commit time is found in one pass over the commits for all edited files at once (T5.3 review).
+    [Fact]
+    public async Task EditedFiles_ManyFiles_EachGetsItsOwnNewestCommit()
+    {
+        var aiEdits = new SqliteAiEditStore(database.Connections);
+        var commits = new SqliteCommitStore(database.Connections);
+        for (var i = 0; i < 3; i++)
+        {
+            await aiEdits.AddAsync(AiEdit(S1, i, $"f{i}.ts", At.AddMinutes(10)), Token);
+        }
+
+        await commits.AddAsync(Commit(TestKeys.Sha, At.AddMinutes(1), "f0.ts", "f1.ts"), Token);
+        await commits.AddAsync(Commit(TestKeys.OtherSha, At.AddMinutes(20), "f1.ts", "other.ts"), Token);
+
+        var files = (await store.ListEditedFilesAsync(S1, Token)).Value.OrderBy(file => file.File, StringComparer.Ordinal);
+
+        Assert.Equal(
+            [
+                new EditedFile("f0.ts", At.AddMinutes(10), At.AddMinutes(1)),
+                new EditedFile("f1.ts", At.AddMinutes(10), At.AddMinutes(20)),
+                new EditedFile("f2.ts", At.AddMinutes(10), null),
+            ],
+            files);
+    }
+
     [Fact]
     public async Task EditedFiles_HaveTheirNewestEdit_AndTheNewestCommitListingThemExactly()
     {

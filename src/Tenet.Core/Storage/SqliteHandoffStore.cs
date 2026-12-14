@@ -39,25 +39,35 @@ public sealed class SqliteHandoffStore : IHandoffStore, IHandoffSourceStore
         """;
 
     // The tool's input is stored as a JSON string inside the payload (EventPayload.ToolCall); a payload that is not JSON
-    // is not a call of that tool.
+    // is not a call of that tool. instr() is a cheap, case-sensitive pre-filter: a payload without the tool's name is
+    // skipped before any JSON function parses it (most tool calls of a session are not that tool). The exact match on
+    // $.tool still decides. Chosen over a new index on events, which every hook's event insert would pay for.
     private const string SelectNewestToolInput =
         """
         SELECT CASE WHEN json_type(payload_json, '$.input') = 'text' THEN json_extract(payload_json, '$.input') END
         FROM events
-        WHERE session_id = $session_id AND kind = 'tool_call' AND json_valid(payload_json)
+        WHERE session_id = $session_id AND kind = 'tool_call' AND instr(payload_json, $tool) > 0
+          AND json_valid(payload_json)
           AND json_type(payload_json, '$.tool') = 'text' AND json_extract(payload_json, '$.tool') = $tool
         ORDER BY line_offset DESC, seq DESC LIMIT 1;
         """;
 
-    // json_each compares the stored paths exactly (BINARY collation, an ordinal match; DECISIONS P5-3 b).
+    // The session's edited files first, then one pass over the commits for all of them at once, rather than one scan of
+    // every commit per file. json_each compares the stored paths exactly (BINARY collation, an ordinal match; DECISIONS
+    // P5-3 b).
     private const string SelectEditedFiles =
         """
-        SELECT a.file, MAX(a.ts),
-               (SELECT MAX(c.ts) FROM commits c
-                WHERE json_valid(c.files_json)
-                  AND EXISTS (SELECT 1 FROM json_each(c.files_json) f WHERE f.type = 'text' AND f.value = a.file))
-        FROM ai_edits a WHERE a.session_id = $session_id
-        GROUP BY a.file;
+        WITH edited AS (
+            SELECT file, MAX(ts) AS edited_at FROM ai_edits WHERE session_id = $session_id GROUP BY file
+        ),
+        committed AS (
+            SELECT f.value AS file, MAX(c.ts) AS committed_at
+            FROM commits c, json_each(CASE WHEN json_valid(c.files_json) THEN c.files_json ELSE '[]' END) f
+            WHERE f.type = 'text' AND f.value IN (SELECT file FROM edited)
+            GROUP BY f.value
+        )
+        SELECT e.file, e.edited_at, m.committed_at
+        FROM edited e LEFT JOIN committed m ON m.file = e.file;
         """;
 
     private const string SelectChatRuleStatements =
