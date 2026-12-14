@@ -14,7 +14,11 @@ public interface IViolationStore
     /// <summary>
     /// Records <paramref name="violations"/> in one transaction and returns the stored violation of each, in the same
     /// order. A violation already stored with the same rule, file, line, session (or none), source and content hash is
-    /// not stored again: its stored row is returned unchanged (SPEC.md §7.8 step 6). Fails, storing nothing, with
+    /// not stored again: its stored row is returned unchanged (SPEC.md §7.8 step 6). A returned row may therefore have
+    /// any status and mode, not the ones asked for: for example an existing open row when suppressed was asked, or a fixed
+    /// row when the same hit came back. The caller compares each returned row with what it asked for; this store does
+    /// not reopen or change a row it finds. A fixed violation whose hit came back moves back to open (owner decision
+    /// 2026-12-14): the caller does that with <see cref="TransitionAsync"/>. Fails, storing nothing, with
     /// KeyFormatInvalid when a rule id, session id or content hash is not in its form (the value is never echoed), and with
     /// TransitionNotAllowed when a violation would start in a status other than open or suppressed.
     /// </summary>
@@ -35,7 +39,9 @@ public interface IViolationStore
     /// Moves every violation in <paramref name="ids"/> to <paramref name="to"/> through <see cref="ViolationLifecycle"/>, in
     /// one transaction, keeping <paramref name="reason"/>, which a move to suppressed or bypassed needs and no other move
     /// takes. False, changing nothing, when an id is not stored. Fails with TransitionNotAllowed, changing nothing, when
-    /// the lifecycle refuses the move of any of them.
+    /// the lifecycle refuses the move of any of them. The ids are checked in list order and the first problem is the one
+    /// reported, so a batch with both an unknown id and a refused move reports whichever comes first. An empty list is
+    /// true and opens no transaction.
     /// </summary>
     Task<Result<bool>> TransitionAsync(
         IReadOnlyList<long> ids, ViolationStatus to, Redacted<string>? reason, CancellationToken cancellationToken);

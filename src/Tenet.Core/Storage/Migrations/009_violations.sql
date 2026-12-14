@@ -5,8 +5,9 @@
 
 -- One check failure recorded at an enforcement point (SPEC.md §7.8). model, file and reason are redacted; rule_id,
 -- session_id and content_hash are plain keys the store checks by format. No foreign key from rule_id to rules, whose
--- rows IRuleIndex replaces, nor from session_id to sessions: pre-commit and check runs have no session, and recording
--- a violation never depends on the session row being stored. mode is never off: off rules are not run.
+-- rows IRuleIndex replaces. No foreign key from session_id to sessions either: a hook may record a violation before
+-- the session row exists, and an enforced foreign key would then lose the violation (owner decision 2026-12-14).
+-- mode is never off: off rules are not run.
 -- content_hash is the SHA-256 of the hit's line text (trailing whitespace trimmed, LF).
 CREATE TABLE violations (
     id           INTEGER NOT NULL PRIMARY KEY,
@@ -31,6 +32,10 @@ CREATE UNIQUE INDEX violations_key
 
 -- Serves the open violations of one file that a later check can mark fixed (SPEC.md §7.8 step 7).
 CREATE INDEX violations_file_status ON violations (file, status);
+
+-- Serves the rule health query (SPEC.md §7.12): a covering index read in rule order, so GROUP BY needs no sort. An
+-- index on (ts) alone was left unused by the planner (EXPLAIN QUERY PLAN).
+CREATE INDEX violations_health ON violations (rule_id, ts, mode, status);
 
 -- A demotion applied on this machine only (SPEC.md §7.12): one row per rule, never above warn.
 CREATE TABLE rule_local_demotions (

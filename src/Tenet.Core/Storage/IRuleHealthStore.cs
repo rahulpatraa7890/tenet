@@ -19,7 +19,10 @@ public interface IRuleHealthStore
     Task<Result<IReadOnlyList<RuleHealth>>> ListHealthAsync(
         DateTimeOffset now, int windowDays, int minSample, CancellationToken cancellationToken);
 
-    /// <summary>Every local demotion, by rule id.</summary>
+    /// <summary>
+    /// Every local demotion, by rule id. Whoever applies one takes the lower of the rule file's mode and the demotion's
+    /// mode, so a demotion never raises a rule whose file was lowered after it was stored (SPEC.md §7.8 step 1, R-SEC-7).
+    /// </summary>
     Task<Result<IReadOnlyList<RuleLocalDemotion>>> ListDemotionsAsync(CancellationToken cancellationToken);
 
     /// <summary>
@@ -29,6 +32,10 @@ public interface IRuleHealthStore
     /// </summary>
     Task<Result<bool>> DemoteAsync(RuleLocalDemotion demotion, CancellationToken cancellationToken);
 
-    /// <summary>Deletes the rule's local demotion; false when none is stored. Fails with KeyFormatInvalid when the rule id is not a slug.</summary>
+    /// <summary>
+    /// Deletes the rule's local demotion; false when none is stored. Fails with KeyFormatInvalid when the rule id is not a
+    /// slug. Clearing a demotion can raise the rule's effective mode, so it is called only on an explicit developer action
+    /// (<c>tenet rule mode</c>, or clearing it in <c>tenet review</c>), never by Tenet on its own (R-SEC-7).
+    /// </summary>
     Task<Result<bool>> ClearDemotionAsync(string ruleId, CancellationToken cancellationToken);
 }

@@ -11,7 +11,8 @@ namespace Tenet.Core.Storage;
 /// </summary>
 public sealed class SqliteRuleHealthStore : IRuleHealthStore
 {
-    private const string SelectHealth =
+    // Internal so a test can check its query plan reads only the covering index violations_health.
+    internal const string HealthQuery =
         """
         SELECT rule_id, COUNT(*),
                SUM(status = 'wrong'), SUM(status = 'not_wanted'), SUM(status = 'suppressed'), SUM(status = 'bypassed')
@@ -53,7 +54,7 @@ public sealed class SqliteRuleHealthStore : IRuleHealthStore
         ArgumentOutOfRangeException.ThrowIfLessThan(minSample, 1);
         return SqliteStatements.ReadAsync(
             connections,
-            SelectHealth,
+            HealthQuery,
             [("$since", StoredTime.ToText(now.AddDays(-windowDays)))],
             reader =>
             {

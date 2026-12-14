@@ -107,6 +107,11 @@ public sealed class SqliteViolationStore : IViolationStore
     {
         ArgumentNullException.ThrowIfNull(ids);
         CheckReason(to, reason);
+        if (ids.Count == 0)
+        {
+            return Task.FromResult(Result<bool>.Success(true));
+        }
+
         return SqliteStatements.InTransactionAsync(
             connections,
             async transaction =>

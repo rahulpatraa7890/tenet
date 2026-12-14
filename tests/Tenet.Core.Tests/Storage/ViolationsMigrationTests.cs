@@ -17,11 +17,32 @@ public sealed class ViolationsMigrationTests : IDisposable
     public void Dispose() => temp.Dispose();
 
     [Fact]
-    public void TheViolationsMigration_IsTheLastOne()
+    public void TheViolationsMigration_IsEmbedded()
     {
         var migrations = TenetMigrations.CreateReader().Read();
 
-        Assert.Equal("violations", migrations[^1].Name);
+        Assert.Single(migrations, migration => migration.Name == "violations");
+    }
+
+    // The health query (SPEC.md §7.12) reads only a covering index, in rule order, with no temporary sort for GROUP BY:
+    // the plan EXPLAIN QUERY PLAN chose over an index on (ts) alone, which the planner left unused.
+    [Fact]
+    public async Task TheHealthQuery_ReadsOnlyACoveringIndex()
+    {
+        using var database = await StoreDatabase.CreateAsync();
+
+        var plan = new List<string>();
+        await using var connection = await database.Connections.OpenAsync(Token);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "EXPLAIN QUERY PLAN " + SqliteRuleHealthStore.HealthQuery;
+        command.Parameters.AddWithValue("$since", "2026-11-14T12:00:00.0000000+00:00");
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        while (await reader.ReadAsync(Token))
+        {
+            plan.Add(reader.GetString(3));
+        }
+
+        Assert.Equal(["SCAN violations USING COVERING INDEX violations_health"], plan);
     }
 
     [Fact]

@@ -4,8 +4,8 @@ using Tenet.Core.Results;
 namespace Tenet.Core.Tests.Domain;
 
 // R-PAT-8 (DECISIONS W4-d T4.1 (3)): a violation moves open → fixed / wrong / not_wanted / suppressed / bypassed and
-// fixed → wrong / not_wanted, through one transition function; a new one starts as open or suppressed; any other move,
-// including marking a wrong violation again, is an error.
+// fixed → wrong / not_wanted / open (the hit came back; owner decision 2026-12-14), through one transition function;
+// a new one starts as open or suppressed; any other move, including marking a wrong violation again, is an error.
 public sealed class ViolationLifecycleTests
 {
     [Theory]
@@ -16,6 +16,7 @@ public sealed class ViolationLifecycleTests
     [InlineData(ViolationStatus.Open, ViolationStatus.Bypassed)]
     [InlineData(ViolationStatus.Fixed, ViolationStatus.Wrong)]
     [InlineData(ViolationStatus.Fixed, ViolationStatus.NotWanted)]
+    [InlineData(ViolationStatus.Fixed, ViolationStatus.Open)]
     public void FR12_TheLifecycleSteps_AreAllowed(ViolationStatus from, ViolationStatus to)
     {
         var moved = ViolationLifecycle.Transition(from, to);
@@ -35,6 +36,7 @@ public sealed class ViolationLifecycleTests
             (ViolationStatus.Open, ViolationStatus.Bypassed),
             (ViolationStatus.Fixed, ViolationStatus.Wrong),
             (ViolationStatus.Fixed, ViolationStatus.NotWanted),
+            (ViolationStatus.Fixed, ViolationStatus.Open),
         };
         var data = new TheoryData<ViolationStatus, ViolationStatus>();
         foreach (var from in Enum.GetValues<ViolationStatus>())

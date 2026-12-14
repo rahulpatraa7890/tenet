@@ -212,6 +212,21 @@ public sealed class SqliteViolationStoreTests : IAsyncLifetime
         Assert.Equal(ViolationStatus.NotWanted, (await store.GetAsync(id, Token)).Value!.Status);
     }
 
+    // Owner decision 2026-12-14: recording a hit that comes back returns the fixed row unchanged; the caller reopens it.
+    [Fact]
+    public async Task FR10_AFixedViolationWhoseHitCameBack_IsReturnedFixed_AndCanBeReopened()
+    {
+        var id = (await store.RecordAsync([New()], Token)).Value[0].Id;
+        await store.TransitionAsync([id], ViolationStatus.Fixed, null, Token);
+
+        var again = await store.RecordAsync([New()], Token);
+        var reopened = await store.TransitionAsync([id], ViolationStatus.Open, null, Token);
+
+        Assert.Equal((id, ViolationStatus.Fixed), (again.Value[0].Id, again.Value[0].Status));
+        Assert.True(reopened.Value);
+        Assert.Equal(ViolationStatus.Open, (await store.GetAsync(id, Token)).Value!.Status);
+    }
+
     [Fact]
     public async Task FR21_Transition_ToBypassed_KeepsTheReason()
     {
@@ -249,6 +264,31 @@ public sealed class SqliteViolationStoreTests : IAsyncLifetime
 
         Assert.False(moved.Value);
         Assert.Equal(ViolationStatus.Open, (await store.GetAsync(id, Token)).Value!.Status);
+    }
+
+    [Fact]
+    public async Task Transition_OfNoIds_IsTrue_AndOpensNoWriteTransaction()
+    {
+        var tracing = new TracingConnectionFactory(database.Connections);
+
+        var moved = await new SqliteViolationStore(tracing).TransitionAsync([], ViolationStatus.Fixed, null, Token);
+
+        Assert.True(moved.Value);
+        Assert.Empty(tracing.Statements);
+    }
+
+    // The first problem in list order is reported: here the unknown id comes before the illegal move.
+    [Fact]
+    public async Task Transition_OfAMixedBatch_ReportsTheFirstProblemInListOrder()
+    {
+        var id = (await store.RecordAsync([New()], Token)).Value[0].Id;
+        await store.TransitionAsync([id], ViolationStatus.Wrong, null, Token);
+
+        var unknownFirst = await store.TransitionAsync([id + 1, id], ViolationStatus.NotWanted, null, Token);
+        var illegalFirst = await store.TransitionAsync([id, id + 1], ViolationStatus.NotWanted, null, Token);
+
+        Assert.False(unknownFirst.Value);
+        Assert.Equal(ErrorCode.TransitionNotAllowed, illegalFirst.Error.Code);
     }
 
     [Fact]
