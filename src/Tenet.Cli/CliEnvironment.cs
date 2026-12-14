@@ -1,6 +1,7 @@
 using Tenet.Checks.AstGrep;
 using Tenet.Core.Capture;
 using Tenet.Core.Config;
+using Tenet.Core.Processes;
 
 namespace Tenet.Cli;
 
@@ -22,6 +23,15 @@ internal sealed record CliEnvironment(TextWriter Output, TextWriter Error, strin
     /// </summary>
     public AstGrepPaths AstGrep { get; init; } = BundledAstGrep.Beside(AppContext.BaseDirectory);
 
+    /// <summary>The developer's answers to <c>tenet review</c> (stdin); empty unless set, so the end of input is quit.</summary>
+    public TextReader Input { get; init; } = TextReader.Null;
+
+    /// <summary>
+    /// The environment variables the verbs read, such as <c>EDITOR</c> (SPEC.md §7.7); tests pass their own, so no test
+    /// starts the developer's real editor (R-TEST-4).
+    /// </summary>
+    public IEnvironmentVariables Variables { get; init; } = new ProcessEnvironmentVariables();
+
     /// <summary>The environment of this process.</summary>
     public static CliEnvironment FromProcess() =>
         new(
@@ -35,5 +45,8 @@ internal sealed record CliEnvironment(TextWriter Output, TextWriter Error, strin
                 Environment.GetEnvironmentVariable("HOME")),
             new ClaudeHome(
                 Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR"),
-                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)))
+        {
+            Input = Console.In,
+        };
 }

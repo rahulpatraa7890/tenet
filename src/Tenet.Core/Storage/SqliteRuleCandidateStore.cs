@@ -52,6 +52,14 @@ public sealed class SqliteRuleCandidateStore : IRuleCandidateStore
 
     private const string UpdateStatus = "UPDATE rule_candidates SET status = $status WHERE id = $id;";
 
+    private const string UpdateRule =
+        """
+        UPDATE rule_candidates
+        SET summary = $summary, rationale = $rationale, files_json = $files_json, check_body = $check_body, message = $message,
+            backtest_json = $backtest_json
+        WHERE id = $id;
+        """;
+
     private const string UpdateBacktest = "UPDATE rule_candidates SET backtest_json = $backtest_json WHERE id = $id;";
 
     private static readonly Error RuleIdInUse = new(
@@ -154,10 +162,39 @@ public sealed class SqliteRuleCandidateStore : IRuleCandidateStore
             cancellationToken);
 
     /// <inheritdoc />
+    public Task<Result<bool>> UpdateRuleAsync(long id, CandidateRuleUpdate update, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(update);
+        return UpdateProposedAsync(
+            id,
+            UpdateRule,
+            [
+                ("$summary", update.Summary.Value),
+                ("$rationale", update.Rationale.Value),
+                ("$files_json", JsonSerializer.Serialize([.. update.Files.Select(file => file.Value)], StorageJsonContext.Default.StringArray)),
+                ("$check_body", update.CheckBody.Value),
+                ("$message", update.Message.Value),
+                ("$backtest_json", update.BacktestJson.Value),
+                ("$id", id),
+            ],
+            new Error(
+                ErrorCode.TransitionNotAllowed,
+                FormattableString.Invariant($"Rule candidate {id} is no longer proposed, so it cannot be edited; nothing was changed.")),
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
     public Task<Result<bool>> UpdateBacktestAsync(long id, Redacted<string> backtestJson, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(backtestJson);
-        return SqliteStatements.InTransactionAsync(
+        return UpdateProposedAsync(id, UpdateBacktest, [("$backtest_json", backtestJson.Value), ("$id", id)], NotProposed, cancellationToken);
+    }
+
+    // One UPDATE of a candidate, in a transaction that reads its status inside it: false when no such candidate is stored,
+    // notProposed (and nothing changes) when it is no longer proposed.
+    private Task<Result<bool>> UpdateProposedAsync(
+        long id, string statement, IReadOnlyList<(string Name, object? Value)> parameters, Error notProposed, CancellationToken cancellationToken) =>
+        SqliteStatements.InTransactionAsync(
             connections,
             async transaction =>
             {
@@ -169,16 +206,14 @@ public sealed class SqliteRuleCandidateStore : IRuleCandidateStore
 
                 if (ColumnValues.RuleCandidateStatus.FromText(status) != RuleCandidateStatus.Proposed)
                 {
-                    return Result<bool>.Failure(NotProposed);
+                    return Result<bool>.Failure(notProposed);
                 }
 
-                await SqliteStatements.ExecuteAsync(
-                    transaction, UpdateBacktest, [("$backtest_json", backtestJson.Value), ("$id", id)], cancellationToken).ConfigureAwait(false);
+                await SqliteStatements.ExecuteAsync(transaction, statement, parameters, cancellationToken).ConfigureAwait(false);
                 await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
                 return Result<bool>.Success(true);
             },
             cancellationToken);
-    }
 
     // DECISIONS P3-4 c: deciding a learned candidate closes its cluster, through the cluster's own lifecycle, with the
     // decision's close reason (CloseReasons) as the cluster's close reason. Other origins have no

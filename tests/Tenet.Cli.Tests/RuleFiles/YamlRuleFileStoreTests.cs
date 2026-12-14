@@ -236,6 +236,80 @@ public sealed class YamlRuleFileStoreTests : IDisposable
         Assert.Empty(Directory.GetFiles(RulesFolder, "*.tmp"));
     }
 
+    // DECISIONS P3-9 (w): a new rule file is created, never written over an existing one.
+    [Fact]
+    public async Task FR09_Create_WritesANewRuleFile_ThatLoadsBack()
+    {
+        var created = await Store.CreateAsync(Sample("new-rule"), Token);
+
+        Assert.True(created.IsSuccess, created.IsSuccess ? null : created.Error.Message);
+        Assert.Equal("new-rule", Assert.Single((await Store.LoadAllAsync(Token)).Value.Rules).Id);
+    }
+
+    [Fact]
+    public async Task FR09_Create_AnExistingRuleFile_FailsWithRuleIdInUse_AndKeepsIt()
+    {
+        WriteRule("new-rule", "not even yaml: [");
+
+        var created = await Store.CreateAsync(Sample("new-rule"), Token);
+
+        Assert.False(created.IsSuccess);
+        Assert.Equal(ErrorCode.RuleIdInUse, created.Error.Code);
+        Assert.Equal("not even yaml: [", File.ReadAllText(Path.Combine(RulesFolder, "new-rule.yml")));
+    }
+
+    // DECISIONS P3-9 (x), (y): the id is in use when a rule file or a test file of that id exists in any letter case.
+    [Fact]
+    public async Task FR09_IdInUse_NoFile_IsNone()
+    {
+        Assert.Equal(RuleIdUse.None, (await Store.IdInUseAsync("a-rule", Token)).Value);
+    }
+
+    [Theory]
+    [InlineData("a-rule.yml")]
+    [InlineData("A-Rule.YML")]
+    [InlineData("a-rule.Yml")]
+    public async Task FR09_IdInUse_ARuleFileInAnyLetterCase_IsTheRuleFile(string name)
+    {
+        Directory.CreateDirectory(RulesFolder);
+        File.WriteAllText(Path.Combine(RulesFolder, name), "anything");
+
+        Assert.Equal(RuleIdUse.RuleFile, (await Store.IdInUseAsync("a-rule", Token)).Value);
+    }
+
+    [Theory]
+    [InlineData("a-rule.test.yml")]
+    [InlineData("A-RULE.Test.YML")]
+    public async Task FR09_IdInUse_ATestFileInAnyLetterCase_IsTheTestFile(string name)
+    {
+        Directory.CreateDirectory(Path.Combine(RulesFolder, "tests"));
+        File.WriteAllText(Path.Combine(RulesFolder, "tests", name), "anything");
+
+        Assert.Equal(RuleIdUse.TestFile, (await Store.IdInUseAsync("a-rule", Token)).Value);
+    }
+
+    [Fact]
+    public async Task FR09_IdInUse_OtherIds_AreNotInUse()
+    {
+        Directory.CreateDirectory(Path.Combine(RulesFolder, "tests"));
+        File.WriteAllText(Path.Combine(RulesFolder, "a-rule-2.yml"), "anything");
+        File.WriteAllText(Path.Combine(RulesFolder, "tests", "b-rule.test.yml"), "anything");
+
+        Assert.Equal(RuleIdUse.None, (await Store.IdInUseAsync("a-rule", Token)).Value);
+    }
+
+    [Fact]
+    public async Task FR19_IdInUse_ALinkedRulesFolder_IsAFailure()
+    {
+        var outside = Directory.CreateDirectory(root + "-outside").FullName;
+        TestLinks.Directory(RulesFolder, outside);
+
+        var used = await Store.IdInUseAsync("a-rule", Token);
+
+        Assert.False(used.IsSuccess);
+        Assert.Equal(ErrorCode.PathIsLink, used.Error.Code);
+    }
+
     [Fact]
     public async Task Save_ReplacesAnExistingFile()
     {

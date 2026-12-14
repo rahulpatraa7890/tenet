@@ -25,7 +25,7 @@ public sealed class GitClientCommandLineTests
     public static TheoryData<string> Operations => ["log", "show", "diff", "staged diff"];
 
     // Every operation, including those that produce no diff.
-    public static TheoryData<string> AllOperations => ["log", "show", "diff", "staged diff", "hooks location", "has head", "index entries"];
+    public static TheoryData<string> AllOperations => ["log", "show", "diff", "staged diff", "hooks location", "has head", "index entries", "user name"];
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -73,7 +73,7 @@ public sealed class GitClientCommandLineTests
 
         await RunAsync(runner, operation);
 
-        var calls = runner.Requests.Where(r => Subcommand(r) != "config").ToList();
+        var calls = runner.Requests.Where(r => After(r, "config") is not ["-z", "--list"]).ToList();
         Assert.NotEmpty(calls);
         Assert.All(calls, request =>
         {
@@ -322,6 +322,60 @@ public sealed class GitClientCommandLineTests
         Assert.Equal(["--verify", "--quiet", "--end-of-options", "HEAD^{commit}"], After(revParse, "rev-parse"));
     }
 
+    // DECISIONS P3-9 (c): approved_by is read with one hardened `git config --get user.name`, after the filter listing.
+    [Fact]
+    public async Task FR09_UserName_IsOneGitConfigGetUserName_AfterTheFilterListing()
+    {
+        var runner = new RecordingProcessRunner(request => After(request, "config") is ["-z", "--list"] ? Answer(TwoFilters) : Answer("Ann Example\n"));
+
+        var name = await Client(runner).UserNameAsync(Token);
+
+        Assert.Equal("Ann Example", name.Value);
+        Assert.Equal(2, runner.Requests.Count);
+        Assert.Equal(["--get", "user.name"], After(runner.Requests[1], "config"));
+        Assert.Contains("filter.evil.clean=", runner.Requests[1].Arguments);
+    }
+
+    // git config --get exits 1 when the key is not set: that is no name, not a failure; any other code is a failure.
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(128, false)]
+    public async Task FR09_UserName_ExitOneIsUnset_AnyOtherNonZeroExitIsGitFailed(int exitCode, bool unset)
+    {
+        var runner = new RecordingProcessRunner(request => After(request, "config") is ["-z", "--list"]
+            ? Answer(TwoFilters)
+            : Result<ProcessOutput>.Success(new ProcessOutput(exitCode, "", "error: something")));
+
+        var name = await Client(runner).UserNameAsync(Token);
+
+        if (unset)
+        {
+            Assert.True(name.IsSuccess);
+            Assert.Null(name.Value);
+        }
+        else
+        {
+            Assert.Equal(ErrorCode.GitFailed, name.Error.Code);
+        }
+    }
+
+    // Only the one line break git ends its answer with is removed; the caller checks what is left (SPEC.md §5.3).
+    [Theory]
+    [InlineData("Ann\n", "Ann")]
+    [InlineData("Ann\r\n", "Ann")]
+    [InlineData("Ann", "Ann")]
+    [InlineData(" Ann B. \n", " Ann B. ")]
+    [InlineData("Ann\nBob\n", "Ann\nBob")]
+    public async Task FR09_UserName_RemovesOnlyTheFinalLineBreak(string output, string expected)
+    {
+        var runner = new RecordingProcessRunner(request => After(request, "config") is ["-z", "--list"] ? Answer(TwoFilters) : Answer(output));
+
+        var name = await Client(runner).UserNameAsync(Token);
+
+        Assert.Equal(expected, name.Value);
+    }
+
     // The path is matched literally in any case (no glob, no magic pathspec), only against the index; -z output.
     [Fact]
     public async Task IndexEntries_AreOneLsFilesOfTheIndex_WithALiteralCaseInsensitivePathspecPerPathAfterTheDoubleDash()
@@ -435,6 +489,7 @@ public sealed class GitClientCommandLineTests
         "staged diff" => Client(runner).StagedDiffAsync(1 << 24, Token),
         "hooks location" => Client(runner).HooksLocationAsync(Token),
         "has head" => Client(runner).HasHeadCommitAsync(Token),
+        "user name" => Client(runner).UserNameAsync(Token),
         "index entries" => Index(runner).EntriesAsync([".tenet/tenet.db"], Token),
         _ => throw new ArgumentOutOfRangeException(nameof(operation)),
     };

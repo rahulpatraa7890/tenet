@@ -22,4 +22,7 @@ internal sealed class FakeFiles : IGuardedFiles
 
     public Result WriteText(string baseFolder, string path, string text, bool executable) =>
         throw new NotSupportedException("the hit filters only read");
+
+    public Result CreateText(string baseFolder, string path, string text) =>
+        throw new NotSupportedException("the hit filters only read");
 }

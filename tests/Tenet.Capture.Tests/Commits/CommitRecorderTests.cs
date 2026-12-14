@@ -188,6 +188,8 @@ public sealed class CommitRecorderTests
         public bool HasHead { get; set; } = true;
 
         public Task<Result<bool>> HasHeadCommitAsync(CancellationToken cancellationToken) => Task.FromResult(Result<bool>.Success(HasHead));
+
+        public Task<Result<string?>> UserNameAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("Not used here.");
     }
 
     private sealed class FakeCommitStore : ICommitStore

@@ -51,4 +51,8 @@ public sealed class LeaseRenewingRuleCandidateStore : IRuleCandidateStore
     /// <inheritdoc />
     public Task<Result<bool>> UpdateBacktestAsync(long id, Redacted<string> backtestJson, CancellationToken cancellationToken) =>
         inner.UpdateBacktestAsync(id, backtestJson, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<Result<bool>> UpdateRuleAsync(long id, CandidateRuleUpdate update, CancellationToken cancellationToken) =>
+        inner.UpdateRuleAsync(id, update, cancellationToken);
 }

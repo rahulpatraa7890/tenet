@@ -84,6 +84,31 @@ internal static class RuleFileWriter
         return text.ToString();
     }
 
+    /// <summary>
+    /// The editable fields of a candidate as YAML (SPEC.md §7.7; DECISIONS P3-9 (l)), written with the rules of a rule file:
+    /// the rule object from its JSON tree with every scalar's type kept.
+    /// </summary>
+    public static string WriteEdit(CandidateEdit edit)
+    {
+        ArgumentNullException.ThrowIfNull(edit);
+        using var text = new StringWriter(CultureInfo.InvariantCulture) { NewLine = "\n" };
+        var emitter = new Emitter(text, EmitterSettings.Default.WithNewLine("\n"));
+        emitter.Emit(new StreamStart());
+        emitter.Emit(new DocumentStart(null, null, isImplicit: true));
+        emitter.Emit(BlockMapping());
+        Field(emitter, "summary", edit.Summary);
+        Field(emitter, "rationale", edit.Rationale);
+        Key(emitter, "files");
+        FlowList(emitter, edit.Files);
+        Key(emitter, "rule");
+        WriteJson(emitter, edit.Rule);
+        Field(emitter, "message", edit.Message);
+        emitter.Emit(new MappingEnd());
+        emitter.Emit(new DocumentEnd(isImplicit: true));
+        emitter.Emit(new StreamEnd());
+        return text.ToString();
+    }
+
     private static void WriteOrigin(Emitter emitter, RuleOrigin origin)
     {
         emitter.Emit(BlockMapping());

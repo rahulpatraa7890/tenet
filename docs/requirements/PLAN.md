@@ -96,7 +96,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [x] **T3.6b** `tenet backtest <candidate-id>`: load the candidate, re-run the backtest and store `backtest_json` (needs T3.4; owner decision 2026-12-11, DECISIONS P3-6 (a)).
 - [x] **T3.7** `tenet learn` runs the full chain to stored candidates.
 - [x] **T3.8** `IRuleConflictChecker` per SPEC.md §7.7.
-- [ ] **T3.9** `tenet review`: approve / edit / reject per SPEC.md §7.7; approval writes the rule in the initial mode and its test file (FR-9, FR-18).
+- [x] **T3.9** `tenet review`: approve / edit / reject per SPEC.md §7.7; approval writes the rule in the initial mode and its test file (FR-9, FR-18).
 - [x] **T3.10** `IAgentsBlockWriter` per SPEC.md §5.5, rewritten only on rule change.
 - [x] **T3.11** Rule from words: call C6, `IWordsRuleGenerator` and `tenet learn --rule`, with the example confirmation behind `IExampleConfirmation` (tests script it; DECISIONS P3-11); candidates with origin `words` go through SPEC.md §7.5, §7.6 and §7.7 (FR-22).
 - [ ] **T3.11b** The confirmation dialogue and edit in `$EDITOR` for `tenet learn --rule`, reusing T3.9's editor launcher (P3-9), and the wiring of the run (`WordsRuleService`) into `tenet learn --rule` (DECISIONS P3-11 (r)); until then `--rule` exits 2 (DECISIONS P3-11). The words rule's fix is validated as SPEC.md §7.19 step 2 says: the fixed code must equal a valid example of the candidate (DECISIONS W4-e).

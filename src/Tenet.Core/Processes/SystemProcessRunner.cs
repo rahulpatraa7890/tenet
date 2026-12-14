@@ -11,7 +11,7 @@ namespace Tenet.Core.Processes;
 /// has already exited is orphaned and cannot be found, so it is not killed; a Job Object or process group would be
 /// needed for that and is out of scope. It also starts Tenet itself detached (<see cref="IDetachedTenetStarter"/>).
 /// </summary>
-public sealed class SystemProcessRunner : IProcessRunner, IDetachedTenetStarter
+public sealed class SystemProcessRunner : IProcessRunner, IDetachedTenetStarter, IInteractiveProcessRunner
 {
     // Decodes stdout; invalid bytes become U+FFFD in the text view while StandardOutputBytes keeps them.
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
@@ -42,6 +42,50 @@ public sealed class SystemProcessRunner : IProcessRunner, IDetachedTenetStarter
         "GIT_INDEX_FILE", "GIT_DIR", "GIT_WORK_TREE", "GIT_PREFIX", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
         "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_QUARANTINE_PATH",
     ];
+
+    /// <inheritdoc />
+    public async Task<Result<int>> RunInteractiveAsync(string fileName, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
+        ArgumentNullException.ThrowIfNull(arguments);
+
+        // Nothing is redirected: the program draws on the developer's terminal and reads its keys (DECISIONS P3-9 (j)).
+        var startInfo = new ProcessStartInfo(fileName) { UseShellExecute = false };
+        foreach (var argument in arguments)
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        Process? process;
+        try
+        {
+            process = Process.Start(startInfo);
+        }
+        catch (Win32Exception exception)
+        {
+            return Result<int>.Failure(new Error(ErrorCode.ProcessStartFailed, $"Could not start '{Path.GetFileName(fileName)}': {exception.Message}"));
+        }
+
+        if (process is null)
+        {
+            return Result<int>.Failure(new Error(ErrorCode.ProcessStartFailed, $"'{Path.GetFileName(fileName)}' did not start."));
+        }
+
+        using (process)
+        {
+            try
+            {
+                await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                KillProcessTree(process);
+                throw;
+            }
+
+            return Result<int>.Success(process.ExitCode);
+        }
+    }
 
     /// <inheritdoc />
     public Result StartDetached(IReadOnlyList<string> arguments, string workingDirectory) =>
