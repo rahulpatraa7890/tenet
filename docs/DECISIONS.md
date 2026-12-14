@@ -6,6 +6,16 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-14 (faster verification: local tests by scope, full suite in CI): W-c
+
+The machine that runs the agents is shared by several lanes, and a local full `dotnet test` took 25–45 minutes, most
+of it waiting for a free slot. CI already runs the whole suite on Windows, macOS and Linux for every pushed branch and
+for `merge/queue`.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| W-c | (owner, 2026-12-14) Before a commit, an agent runs `dotnet build` (zero warnings) and the tests of every test project the change touches, plus the architecture test; all must pass. The full `dotnet test` then runs in CI: on the pushed branch before review or merge, and on `merge/queue` before `main` moves. Nothing reaches `main` without a green full suite on all three operating systems. A failing or newly skipped test is never ignored wherever it shows, and R-TEST-8 is unchanged: no test is deleted, skipped or weakened to get a green build | RULES.md R-TEST-9; AGENTS.md rule 13 and §4; `tenet-verify` skill step 2 |
+
 ## Decided by the owner on 2026-12-14 (merge-queue answers for G4-b, G3-b, T3.9, T3.11b, T4.1, T4.3): W4-e
 
 Before `fix/digit-only-rule-id` (G3-b), `fix/exe-path-lookup` (G4-b) and `task/T3.9` were merged, the owner answered the
