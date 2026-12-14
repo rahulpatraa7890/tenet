@@ -59,7 +59,7 @@ public sealed class LlmWordsRuleGenerator : IWordsRuleGenerator
         var fields = StoredFields.OfWords(inferred.Value, confirmed.Language, confirmed.Files, redactor);
         IReadOnlyList<PromptSection> stable = [.. sections, .. RuleGenerationInput.Inferred(fields, redactor)];
         var written = await CheckAttempts.RunAsync(
-            runner, ladder, redactor, maxGenerationAttempts, stable, fields, WordsGenerationInput.Examples(confirmed), cancellationToken)
+            runner, ladder, redactor, maxGenerationAttempts, stable, fields, WordsGenerationInput.Examples(confirmed), fixCheck: null, cancellationToken)
             .ConfigureAwait(false);
         if (!written.IsSuccess)
         {

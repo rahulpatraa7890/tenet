@@ -19,6 +19,11 @@ internal sealed class FakeCandidateRuleParser : ICandidateRuleParser
             return Result<RuleCheck>.Failure(new Error(ErrorCode.RuleInvalid, "the generated rule: a field breaks SPEC.md §5.3."));
         }
 
+        if (candidate.Fix is { Length: 0 or > 2000 })
+        {
+            return Result<RuleCheck>.Failure(new Error(ErrorCode.RuleInvalid, "the generated rule: 'fix' must be 1 to 2000 characters."));
+        }
+
         if (!candidate.RuleYaml.StartsWith(Prefix, StringComparison.Ordinal))
         {
             return Result<RuleCheck>.Failure(new Error(ErrorCode.RuleInvalid, "the generated rule: the rule object must be a mapping."));
@@ -71,11 +76,26 @@ internal sealed class FakeCheckEngine : ICheckEngine
             return Task.FromResult(Result<IReadOnlyList<Hit>>.Failure(failure));
         }
 
+        // The fix validation's parse check: a rule of kind ERROR, which hits code holding "SYNTAX-ERROR".
+        if (rules[0].Rule.TryGetProperty("kind", out var kind))
+        {
+            ParseChecks++;
+            (ParseLanguage, ParseKind) = (rules[0].Language, kind.GetString());
+            IReadOnlyList<Hit> errors = snippet.Contains("SYNTAX-ERROR", StringComparison.Ordinal) ? [new Hit(rules[0].RuleId, "", 1)] : [];
+            return Task.FromResult(Result<IReadOnlyList<Hit>>.Success(errors));
+        }
+
         Snippets.Add(snippet);
         RuleCounts.Add(rules.Count);
         IReadOnlyList<Hit> hits = snippet.Contains(Pattern(rules[0]), StringComparison.Ordinal) ? [new Hit(rules[0].RuleId, "", 1)] : [];
         return Task.FromResult(Result<IReadOnlyList<Hit>>.Success(hits));
     }
+
+    public int ParseChecks { get; private set; }
+
+    public string? ParseLanguage { get; private set; }
+
+    public string? ParseKind { get; private set; }
 
     private static string Pattern(RuleCheck rule) => rule.Rule.GetProperty("pattern").GetString()!;
 }
