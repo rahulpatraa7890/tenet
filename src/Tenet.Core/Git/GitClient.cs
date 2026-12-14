@@ -31,10 +31,12 @@ public sealed class GitClient : IGitClient, IGitHistory
     private readonly HardenedGit git;
 
     /// <summary>
-    /// Runs git in <paramref name="repositoryRoot"/> through <paramref name="runner"/>. Every call sets
+    /// Runs git in <paramref name="repositoryRoot"/> through <paramref name="runner"/>, started by the full path that
+    /// <paramref name="executables"/> finds in PATH (DECISIONS G4-b). Every call sets
     /// <c>core.attributesFile=/dev/null</c>, so the user's global attributes name no filter (SPEC.md §7.13).
     /// </summary>
-    public GitClient(IProcessRunner runner, string repositoryRoot) => git = new HardenedGit(runner, repositoryRoot);
+    public GitClient(IProcessRunner runner, IExecutableLocator executables, string repositoryRoot) =>
+        git = new HardenedGit(runner, executables, repositoryRoot);
 
     /// <inheritdoc />
     public Task<Result<IReadOnlyList<Commit>>> LogAsync(string revision, int maxCount, CancellationToken cancellationToken)

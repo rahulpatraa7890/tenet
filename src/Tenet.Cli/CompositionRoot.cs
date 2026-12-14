@@ -167,7 +167,7 @@ internal static class CompositionRoot
             new AgentsBlockStep(config => CreateAgentsBlockWriter(repositoryRoot, config.Redaction.ExtraPatterns)),
             new ClaudeIncludeStep(files),
             new ClaudeCodeHooksStep(files, ClaudeCodeHookEntry.All),
-            new GitHooksStep(CreateGitClient(repositoryRoot), CreateGitHookSetups(files, new GuardedDeletions())),
+            new GitHooksStep(CreateGitClient(repositoryRoot, Executables()), CreateGitHookSetups(files, new GuardedDeletions())),
         ];
         return new InitService(
             repositoryRoot, new RepoConfigFile(files), new YamlRepoConfig(repositoryRoot), steps, new InstalledRecord(files), new TrustNoticeStep());
@@ -200,11 +200,12 @@ internal static class CompositionRoot
     {
         var files = new GuardedFiles();
         var deletions = new GuardedDeletions();
-        var committedFiles = new CommittedFileGuard(new GitIndex(GitRunner(), repositoryRoot), shortNames, repositoryRoot);
+        var executables = Executables();
+        var committedFiles = new CommittedFileGuard(new GitIndex(GitRunner(), executables, repositoryRoot), shortNames, repositoryRoot);
         IUninstallStep[] steps =
         [
             new ClaudeCodeHooksRemovalStep(files, deletions, ClaudeCodeHookEntry.All),
-            new GitHooksRemovalStep(CreateGitClient(repositoryRoot), CreateGitHookSetups(files, deletions)),
+            new GitHooksRemovalStep(CreateGitClient(repositoryRoot, executables), CreateGitHookSetups(files, deletions)),
             new AgentsBlockRemovalStep(files),
             .. purge ? [new PurgeStep(deletions, committedFiles)] : Array.Empty<IUninstallStep>(),
         ];
@@ -222,7 +223,8 @@ internal static class CompositionRoot
         var repositoryRoot = RepositoryRootFinder.Find(workingDirectory);
 
         // `git --version` needs no repository; outside one, git runs in the working folder.
-        var git = CreateGitClient(repositoryRoot ?? Path.GetFullPath(workingDirectory));
+        var executables = Executables();
+        var git = CreateGitClient(repositoryRoot ?? Path.GetFullPath(workingDirectory), executables);
         var userConfig = new UserConfigDiagnostic(UserConfigPath.Resolve(configFolders), path => new YamlUserConfig(path));
         if (repositoryRoot is null)
         {
@@ -246,7 +248,7 @@ internal static class CompositionRoot
             new GitHooksDiagnostic(repositoryRoot, git, repoConfig, CreateGitHookSetups(files, new GuardedDeletions())),
             new DatabaseDiagnostic(
                 repositoryRoot,
-                new CommittedFileGuard(new GitIndex(GitRunner(), repositoryRoot), new Win32ShortNames(), repositoryRoot),
+                new CommittedFileGuard(new GitIndex(GitRunner(), executables, repositoryRoot), new Win32ShortNames(), repositoryRoot),
                 database,
                 TenetMigrations.CreateReader().Read().Count),
             new RuleFilesDiagnostic(new YamlRuleFileStore(repositoryRoot, files)),
@@ -275,11 +277,12 @@ internal static class CompositionRoot
 
         var loggers = CreateLoggerFactory(repositoryRoot, redactor.Value, new SystemClock());
         var gitRunner = new TimeoutProcessRunner(new SystemProcessRunner(), BacktestProcessTimeout);
-        var git = new GitClient(gitRunner, repositoryRoot);
+        var executables = Executables();
+        var git = new GitClient(gitRunner, executables, repositoryRoot);
         var backtester = new Backtester(
             git,
             git,
-            new GitIndex(gitRunner, repositoryRoot),
+            new GitIndex(gitRunner, executables, repositoryRoot),
             new AstGrepCheckEngine(new TimeoutProcessRunner(new SystemProcessRunner(), BacktestProcessTimeout), astGrep),
             repositoryRoot,
             config.Value.Learning.BacktestCommits,
@@ -292,7 +295,7 @@ internal static class CompositionRoot
         async Task<Result<CandidateBacktestService>> Candidates(CancellationToken cancellationToken)
         {
             var database = await RepositoryDatabase.OpenAsync(
-                repositoryRoot, SqliteConnectionFactory.DefaultBusyTimeout, gitRunner, checkTracked: true, new SystemClock(), cancellationToken)
+                repositoryRoot, SqliteConnectionFactory.DefaultBusyTimeout, gitRunner, executables, checkTracked: true, new SystemClock(), cancellationToken)
                 .ConfigureAwait(false);
             return database.IsSuccess
                 ? Result<CandidateBacktestService>.Success(new CandidateBacktestService(
@@ -303,9 +306,16 @@ internal static class CompositionRoot
         return Result<BacktestGraph>.Success(new BacktestGraph(service, Candidates, loggers));
     }
 
-    private static GitClient CreateGitClient(string repositoryRoot) => new(GitRunner(), repositoryRoot);
+    private static GitClient CreateGitClient(string repositoryRoot, IExecutableLocator executables) =>
+        new(GitRunner(), executables, repositoryRoot);
 
     private static TimeoutProcessRunner GitRunner() => new(new SystemProcessRunner(), GitTimeout);
+
+    /// <summary>
+    /// Finds git in PATH only, never in the current folder (DECISIONS G4-b). One per object graph: it keeps what it
+    /// found, so a graph looks for git once.
+    /// </summary>
+    internal static PathExecutableLocator Executables() => new(new ProcessEnvironmentVariables());
 
     // The first setup that applies is used: the managers first, plain .git/hooks last (SPEC.md §7.11).
     private static IGitHookSetup[] CreateGitHookSetups(GuardedFiles files, GuardedDeletions deletions)

@@ -70,13 +70,19 @@ internal sealed class RepositoryGraph : IDisposable
     /// <summary>
     /// Builds the graph for the repository at <paramref name="repoRoot"/> (which has <c>.tenet/</c>): database
     /// connections wait at most <paramref name="busyTimeout"/> for a lock (SPEC.md §5.7), and git runs through
-    /// <paramref name="gitRunner"/>, which carries the time limit (R-PERF-4). The database is refused when it or a journal
+    /// <paramref name="gitRunner"/>, which carries the time limit (R-PERF-4), by the full path <paramref name="executables"/>
+    /// finds in PATH (DECISIONS G4-b). The database is refused when it or a journal
     /// file is a link, and, when <paramref name="checkTracked"/>, when git tracks it or <c>.tenet</c> is a submodule or
     /// nested repository (SPEC.md §5.7: session-start, post-commit and sync only, so edit-time hooks start no git
     /// process). Fails with the config, link or database error; nothing is written then.
     /// </summary>
     public static async Task<Result<RepositoryGraph>> OpenAsync(
-        string repoRoot, TimeSpan busyTimeout, IProcessRunner gitRunner, bool checkTracked, CancellationToken cancellationToken)
+        string repoRoot,
+        TimeSpan busyTimeout,
+        IProcessRunner gitRunner,
+        IExecutableLocator executables,
+        bool checkTracked,
+        CancellationToken cancellationToken)
     {
         var config = new YamlRepoConfig(repoRoot).Load();
         if (!config.IsSuccess)
@@ -91,14 +97,14 @@ internal sealed class RepositoryGraph : IDisposable
         }
 
         IClock clock = new SystemClock();
-        var opened = await RepositoryDatabase.OpenAsync(repoRoot, busyTimeout, gitRunner, checkTracked, clock, cancellationToken).ConfigureAwait(false);
+        var opened = await RepositoryDatabase.OpenAsync(repoRoot, busyTimeout, gitRunner, executables, checkTracked, clock, cancellationToken).ConfigureAwait(false);
         if (!opened.IsSuccess)
         {
             return Result<RepositoryGraph>.Failure(opened.Error);
         }
 
         var connections = opened.Value;
-        var git = new GitClient(gitRunner, repoRoot);
+        var git = new GitClient(gitRunner, executables, repoRoot);
 
         var loggers = CompositionRoot.CreateLoggerFactory(repoRoot, redactor.Value, clock);
         var sessions = new SqliteSessionStore(connections);
@@ -124,7 +130,7 @@ internal sealed class RepositoryGraph : IDisposable
             loggers.CreateLogger<RepositorySync>());
 
         return Result<RepositoryGraph>.Success(new RepositoryGraph(
-            config.Value, loggers, session, Sync, new PostCommitCapture(commits), new Parts(repoRoot, connections, redactor.Value, git, gitRunner, clock)));
+            config.Value, loggers, session, Sync, new PostCommitCapture(commits), new Parts(repoRoot, connections, redactor.Value, git, gitRunner, executables, clock)));
     }
 
     /// <summary>
@@ -143,7 +149,7 @@ internal sealed class RepositoryGraph : IDisposable
     {
         ArgumentNullException.ThrowIfNull(clients);
         ArgumentNullException.ThrowIfNull(astGrep);
-        var (_, connections, redactor, git, _, clock) = parts;
+        var (_, connections, redactor, git, _, _, clock) = parts;
         var learning = Config.Learning;
         var lease = LearnLease.Create(new SqliteLeaseStore(connections), clock);
         var tally = new LlmUsageTally(new SqliteLlmUsageStore(connections));
@@ -181,7 +187,7 @@ internal sealed class RepositoryGraph : IDisposable
     private CandidateProposer Proposer(
         LearnLease lease, LlmCallRunner runner, SqliteCorrectionStore corrections, SqliteClusterStore clusters, AstGrepPaths astGrep)
     {
-        var (repoRoot, connections, redactor, git, gitRunner, _) = parts;
+        var (repoRoot, connections, redactor, git, gitRunner, executables, _) = parts;
         var learning = Config.Learning;
         var files = new GuardedFiles();
         var astGrepRunner = new TimeoutProcessRunner(new SystemProcessRunner(), AstGrepTimeout);
@@ -202,7 +208,7 @@ internal sealed class RepositoryGraph : IDisposable
             learning.MaxGenerationAttempts,
             learning.MaxCorrectionLines);
         var backtester = new Backtester(
-            git, git, new GitIndex(gitRunner, repoRoot), engine, repoRoot, learning.BacktestCommits, loggers.CreateLogger<Backtester>(), BacktestLimits.Default);
+            git, git, new GitIndex(gitRunner, executables, repoRoot), engine, repoRoot, learning.BacktestCommits, loggers.CreateLogger<Backtester>(), BacktestLimits.Default);
         return new CandidateProposer(
             clusters,
             generator,
@@ -229,5 +235,5 @@ internal sealed class RepositoryGraph : IDisposable
 
     // What learn and the learn start are built from.
     private sealed record Parts(
-        string RepoRoot, ISqliteConnectionFactory Connections, IRedactor Redactor, GitClient Git, IProcessRunner GitRunner, IClock Clock);
+        string RepoRoot, ISqliteConnectionFactory Connections, IRedactor Redactor, GitClient Git, IProcessRunner GitRunner, IExecutableLocator Executables, IClock Clock);
 }

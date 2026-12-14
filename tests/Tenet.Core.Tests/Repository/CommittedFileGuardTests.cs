@@ -89,7 +89,7 @@ public sealed class CommittedFileGuardTests : IAsyncLifetime
         await victim.CommitAllAsync("add a submodule at .tenet");
         Assert.True(File.Exists(Path.Combine(victim.Root, ".tenet", "tenet.db")), "the fixture must check out the planted database");
 
-        var checkedFiles = await new CommittedFileGuard(new Tenet.Core.Git.GitIndex(git, victim.Root), NoShortNames, victim.Root)
+        var checkedFiles = await new CommittedFileGuard(new Tenet.Core.Git.GitIndex(git, GitLocators.OnPath(), victim.Root), NoShortNames, victim.Root)
             .CheckAsync(Database, Token);
 
         Assert.Equal(ErrorCode.ConfigInvalid, checkedFiles.Error.Code);
@@ -215,7 +215,7 @@ public sealed class CommittedFileGuardTests : IAsyncLifetime
         Assert.True(File.Exists(Path.Combine(clone.Root, ".tenet", "tenet.db")), "git must write the database through the alias");
         Assert.Equal("", await clone.GitAsync("ls-files", "--", ".tenet/tenet.db"));
 
-        var checkedFiles = await new CommittedFileGuard(new Tenet.Core.Git.GitIndex(git, clone.Root), shortNames, clone.Root)
+        var checkedFiles = await new CommittedFileGuard(new Tenet.Core.Git.GitIndex(git, GitLocators.OnPath(), clone.Root), shortNames, clone.Root)
             .CheckAsync(Database, Token);
 
         Assert.Equal(ErrorCode.ConfigInvalid, checkedFiles.Error.Code);
@@ -395,7 +395,7 @@ public sealed class CommittedFileGuardTests : IAsyncLifetime
         var notARepository = Directory.CreateDirectory(Path.Combine(repository.Outside, "plain")).FullName;
         Directory.CreateDirectory(Path.Combine(notARepository, ".tenet"));
 
-        var checkedFiles = await new CommittedFileGuard(new Tenet.Core.Git.GitIndex(git, notARepository), NoShortNames, notARepository)
+        var checkedFiles = await new CommittedFileGuard(new Tenet.Core.Git.GitIndex(git, GitLocators.OnPath(), notARepository), NoShortNames, notARepository)
             .CheckAsync(Database, Token);
 
         Assert.Equal(ErrorCode.GitFailed, checkedFiles.Error.Code);
@@ -411,7 +411,7 @@ public sealed class CommittedFileGuardTests : IAsyncLifetime
     private Task<Result> CheckAsync(IShortNames? shortNames = null) => Guard(shortNames).CheckAsync(Database, Token);
 
     private CommittedFileGuard Guard(IShortNames? shortNames = null) =>
-        new(new Tenet.Core.Git.GitIndex(git, repository.Root), shortNames ?? NoShortNames, repository.Root);
+        new(new Tenet.Core.Git.GitIndex(git, GitLocators.OnPath(), repository.Root), shortNames ?? NoShortNames, repository.Root);
 
     // Short names for .tenet, .tenet/logs and .tenet/logs/tenet-1.log, as Windows could give them.
     private FakeShortNames LogShortNames() => new(new()

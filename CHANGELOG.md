@@ -271,6 +271,10 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
 
 ### Security
 
+- A `git.exe` (Windows) or executable `git` (Linux, macOS) committed at the root of a repository could run in place of
+  git when a hook or verb started git, because the system looked in the current folder, the repository, before PATH.
+  Tenet now looks for git only in the folders PATH lists (empty and relative entries are skipped; on Windows only
+  `git.exe` counts) and starts it by its full path. When git is not found there, it is reported as not found, as before.
 - LLM requests (from T2.5, used by `tenet learn` from T2.8) offer the model no tools, send only redacted text inside
   escaped `<data>` sections (tag look-alikes such as fullwidth `＜`, zero-width characters and Cyrillic or Greek
   letters are escaped too), take API keys only from environment variables, follow no redirect, read at most 1 MiB of

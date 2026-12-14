@@ -38,7 +38,7 @@ internal sealed class TempRepository : IDisposable
 
     /// <summary>A hardened GitClient on this repository with a generous time limit.</summary>
     public GitClient Client() =>
-        new(new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(60)), Root);
+        new(new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(60)), GitLocators.OnPath(), Root);
 
     public string PathOf(string relativePath) => Path.Combine(Root, relativePath);
 
