@@ -195,7 +195,7 @@ The handoff is written by plain code, with no LLM call. Each field has a concret
 | `violations` | id, rule_id, mode (shadow / warn / block), model (or `unknown`), tool, source (hook / pre-commit / ci), session_id, file, line, content_hash, ts, status (open / fixed / wrong / not_wanted / suppressed / bypassed), reason | Every check failure. Unique per rule, file, line, session and content hash |
 | `rule_local_demotions` | rule_id, demoted_to, false_alarm_rate, sample, at | A demotion applied on this machine only; the rule file is not changed |
 | `rule_health` (view) | rule_id, reported, false_alarms (by kind), false_alarm_rate, window | Computed from `violations` on read |
-| `handoffs` | id, session_id, task, done_json, next_step, half_done_json, rejected_json, updated_at | Latest handoff state per session |
+| `handoffs` | id, session_id (unique: one row per session, replaced on each save), task, done_json, next_step, half_done_json, rejected_json (the JSON columns are arrays of strings), updated_at; every text redacted (T5.3's migration; DECISIONS P5-3) | Latest handoff state per session (SPEC.md §7.10) |
 | `model_profiles` (view) | model, rule_id, breaks, fixes, last_seen | Aggregated from `violations` on read; not a stored table |
 | `llm_results` | call_id, prompt_version, model, input_hash, output_json, created_at | Cache of validated LLM outputs, so the same redacted input is never paid for twice (SPEC.md §9.1) |
 | `llm_usage` | id, call_id, model, input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, latency_ms, outcome (valid / invalid / timeout / failed), from_cache, at | One row per LLM call made or answered from the cache; feeds the cost line of `tenet learn` (SPEC.md §9.1) |
