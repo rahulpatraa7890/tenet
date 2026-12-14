@@ -3,6 +3,7 @@ using Tenet.Checks.AstGrep;
 using Tenet.Checks.RuleTests;
 using Tenet.Core.Checks;
 using Tenet.Core.Results;
+using Tenet.Core.Text;
 
 namespace Tenet.Cli.RuleTest;
 

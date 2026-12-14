@@ -1,8 +1,10 @@
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Tenet.Agent.Learning;
 using Tenet.Agent.Tests.Llm;
 using Tenet.Core.Corrections;
 using Tenet.Core.Domain;
+using Tenet.Core.Generation;
 using Tenet.Core.Results;
 using Tenet.Core.Storage;
 
@@ -21,6 +23,8 @@ public sealed class LearnServiceTests : IAsyncLifetime
     private FakeDetector silent = null!;
     private FakeDetector chat = null!;
     private FakeClusterer clusterer = null!;
+    private CandidateFakes.Clusters clusters = null!;
+    private CandidateFakes.Generator generator = null!;
     private LlmUsageTally tally = null!;
 
     public async ValueTask InitializeAsync()
@@ -29,6 +33,8 @@ public sealed class LearnServiceTests : IAsyncLifetime
         silent = new FakeDetector("silent", steps);
         chat = new FakeDetector("chat", steps);
         clusterer = new FakeClusterer(steps);
+        clusters = new CandidateFakes.Clusters(steps);
+        generator = new CandidateFakes.Generator(steps);
         tally = new LlmUsageTally(fixture.Database.Usage);
     }
 
@@ -39,7 +45,7 @@ public sealed class LearnServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task FR06_Learn_RunsSilent_ThenChat_ThenClustering_AndReleasesTheLease()
+    public async Task FR06_Learn_RunsSilent_ThenChat_ThenClustering_ThenGeneration_AndReleasesTheLease()
     {
         silent.Found = 2;
         chat.Found = 1;
@@ -47,8 +53,8 @@ public sealed class LearnServiceTests : IAsyncLifetime
 
         var run = await Service().RunAsync(Token);
 
-        Assert.Equal(["silent", "chat", "cluster"], steps);
-        Assert.Equal(new LearnRun(LearnOutcome.Done, TookLease: true, 2, 1, 3, 1, 0, null, new LlmUsageTotals(0, 0, LlmTokenCounts.None)), run);
+        Assert.Equal(["silent", "chat", "cluster", "list"], steps);
+        Assert.Equal(new LearnRun(LearnOutcome.Done, TookLease: true, 2, 1, 3, 1, 0, 0, 0, null, new LlmUsageTotals(0, 0, LlmTokenCounts.None)), run);
         Assert.Null(await fixture.RowAsync());
     }
 
@@ -84,7 +90,7 @@ public sealed class LearnServiceTests : IAsyncLifetime
         var run = await Service().RunAsync(Token);
 
         Assert.Equal(LearnOutcome.Done, run.Outcome);
-        Assert.Equal(["silent", "chat", "cluster"], steps);
+        Assert.Equal(["silent", "chat", "cluster", "list"], steps);
     }
 
     [Fact]
@@ -178,10 +184,98 @@ public sealed class LearnServiceTests : IAsyncLifetime
         Assert.Equal(new LlmUsageTotals(1, 0, new LlmTokenCounts(10, 0, 0, 2)), run.Usage);
         Assert.Contains(LearnMessages.CostLine(run.Usage), logger.Lines);
         Assert.Contains(LearnMessages.Summary(run), logger.Lines);
+        Assert.Contains(LearnMessages.Candidates(run), logger.Lines);
     }
 
-    private LearnService Service(LearnLease? lease = null) =>
-        new(lease ?? fixture.NewLease(), silent, chat, clusterer, tally, logger);
+    // SPEC.md §9 "Rule generation in learn" (DECISIONS P3-7 (a), (e)): generation runs after clustering; its counts are
+    // in the run.
+    [Fact]
+    public async Task FR07_Learn_AfterClustering_GeneratesCandidates_AndCountsThem()
+    {
+        AwaitingGeneration(4, 9);
+        generator.Results[4] = Result<RuleGeneration>.Success(RuleGeneration.NotExpressible);
+        generator.Results[9] = Result<RuleGeneration>.Success(new RuleGeneration(CandidateFakes.Rule(fixture.Database.Redactor, "use-const")));
+
+        var run = await Service().RunAsync(Token);
+
+        Assert.Equal(["silent", "chat", "cluster", "list", "generate 4", "generate 9"], steps.Take(6));
+        Assert.Equal((LearnOutcome.Done, 1, 1), (run.Outcome, run.CandidatesProposed, run.NotExpressible));
+    }
+
+    // P2-32 (c): a budget stop during clustering runs no later step.
+    [Fact]
+    public async Task Learn_WhenClusteringUsesUpTheBudget_RunsNoGeneration()
+    {
+        clusterer.Run = Result<ClusteringRun>.Success(new ClusteringRun(1, 0, 0, BudgetUsedUp: true));
+
+        await Service().RunAsync(Token);
+
+        Assert.DoesNotContain("list", steps);
+    }
+
+    // DECISIONS P3-7, agent's choice: refused corrections do not stop generation.
+    [Fact]
+    public async Task Learn_WithRefusedCorrections_StillGenerates()
+    {
+        clusterer.Run = Result<ClusteringRun>.Success(new ClusteringRun(2, 0, 1, BudgetUsedUp: false));
+
+        var run = await Service().RunAsync(Token);
+
+        Assert.Contains("list", steps);
+        Assert.Equal((LearnOutcome.Done, 1), (run.Outcome, run.Refused));
+    }
+
+    [Fact]
+    public async Task FR07_Learn_WhenGenerationUsesUpTheBudget_StopsCleanly_WithItsCounts()
+    {
+        AwaitingGeneration(4, 9);
+        generator.Results[4] = Result<RuleGeneration>.Success(RuleGeneration.NotExpressible);
+        generator.Results[9] = Result<RuleGeneration>.Failure(new Error(ErrorCode.LlmBudgetUsedUp, "budget"));
+
+        var run = await Service().RunAsync(Token);
+
+        Assert.Equal((LearnOutcome.BudgetUsedUp, 0, 1, null), (run.Outcome, run.CandidatesProposed, run.NotExpressible, run.Failure));
+        Assert.Null(await fixture.RowAsync());
+    }
+
+    [Fact]
+    public async Task FR07_Learn_WhenGenerationFails_ReportsTheFailure_AndReleasesTheLease()
+    {
+        AwaitingGeneration(4);
+        generator.Results[4] = Result<RuleGeneration>.Failure(new Error(ErrorCode.Timeout, "slow"));
+
+        var run = await Service().RunAsync(Token);
+
+        Assert.Equal((LearnOutcome.Failed, true, ErrorCode.Timeout), (run.Outcome, run.TookLease, run.Failure!.Code));
+        Assert.Null(await fixture.RowAsync());
+    }
+
+    [Fact]
+    public void Candidates_HasTheWordingOfSpec()
+    {
+        var run = new LearnRun(LearnOutcome.Done, true, 0, 0, 0, 0, 0, 2, 3, null, new LlmUsageTotals(0, 0, LlmTokenCounts.None));
+
+        Assert.Equal("tenet: learn: 2 candidate(s) proposed, 3 cluster(s) closed as not expressible.", LearnMessages.Candidates(run));
+    }
+
+    private void AwaitingGeneration(params long[] ids) =>
+        clusters.Awaiting = Result<IReadOnlyList<Cluster>>.Success([.. ids.Select(CandidateFakes.Proposed)]);
+
+    private LearnService Service(LearnLease? lease = null)
+    {
+        lease ??= fixture.NewLease();
+        var proposer = new CandidateProposer(
+            clusters,
+            generator,
+            new CandidateFakes.Backtester(steps),
+            new CandidateFakes.Judge(steps),
+            new CandidateFakes.Candidates(steps),
+            new CandidateFakes.RuleFiles(),
+            lease,
+            fixture.Database.Redactor,
+            NullLogger<CandidateProposer>.Instance);
+        return new(lease, silent, chat, clusterer, proposer, tally, logger);
+    }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 

@@ -1,0 +1,27 @@
+﻿tenet: 11 rules broken
+[db-via-repository] src/routes/r0.ts:3
+  Database access belongs in src/repositories/. Move this call into a repository
+  function and call that from the route.
+[no-console-log] src/routes/r0.ts:6
+  Use logger.info from src/log.ts instead of console.log.
+[db-via-repository] src/routes/r0.ts:9
+  Database access belongs in src/repositories/. Move this call into a repository
+  function and call that from the route.
+[db-via-repository] src/routes/r1.ts:1
+  Database access belongs in src/repositories/. Move this call into a repository
+  function and call that from the route.
+[no-console-log] src/routes/r1.ts:4
+  Use logger.info from src/log.ts instead of console.log.
+[db-via-repository] src/routes/r1.ts:7
+  Database access belongs in src/repositories/. Move this call into a repository
+  function and call that from the route.
+[no-console-log] src/routes/r1.ts:10
+  Use logger.info from src/log.ts instead of console.log.
+[no-console-log] src/routes/r2.ts:2
+  Use logger.info from src/log.ts instead of console.log.
+[db-via-repository] src/routes/r2.ts:5
+  Database access belongs in src/repositories/. Move this call into a repository
+  function and call that from the route.
+[no-console-log] src/routes/r2.ts:8
+  Use logger.info from src/log.ts instead of console.log.
+… and 1 more (run tenet check)

@@ -1,8 +1,14 @@
+using System.Globalization;
+using System.Text.Json;
 using Tenet.Cli.Tests.Capture;
 using Tenet.Cli.Tests.Doctor;
 using Tenet.Cli.Tests.Learn;
 using Tenet.Core.Capture;
 using Tenet.Core.Config;
+using Tenet.Core.Domain;
+using Tenet.Core.Redaction;
+using Tenet.Core.Storage;
+using Tenet.Core.Time;
 
 namespace Tenet.Cli.Tests.Backtest;
 
@@ -96,13 +102,76 @@ public sealed class BacktestVerbTests : IDisposable
         Assert.Contains("current hit  src/\\x1B[31m.ts:1", stdout, StringComparison.Ordinal);
     }
 
-    // DECISIONS P3-6 (b): candidate ids come with PLAN T3.6b.
+    // DECISIONS P3-6b: a proposed candidate is backtested from its stored fields and the new evidence is stored, unlabelled.
     [Fact]
-    public void FR08_ACandidateId_ExitsTwo_UntilT36b()
+    public async Task FR08_ACandidateId_BacktestsTheProposedCandidate_StoresItsEvidence_AndExitsZero()
     {
-        var (exitCode, stdout, stderr) = Backtest("42");
+        Directory.CreateDirectory(Path.Combine(repository.Root, "src"));
+        var added = repository.Commit("src/a.ts", "console.log(1);\n", "add a log");
+        var fixedBy = repository.Commit("src/a.ts", "logger.info(1);\n", "use the logger");
+        repository.Commit("src/b.ts", "x();\nconsole.log(2);\n", "another log");
+        var id = await AddCandidateAsync();
 
-        Assert.Equal((2, "", "tenet: backtest: candidate ids are not supported yet.\n"), (exitCode, stdout, stderr));
+        var (exitCode, stdout, stderr) = Backtest(id.ToString(CultureInfo.InvariantCulture));
+
+        Assert.Equal((0, ""), (exitCode, stderr));
+        Assert.Equal(
+            $"tenet: backtest {id}: 1 past catch(es) in the last 3 commit(s) touching its files; 1 current hit(s).\n"
+            + $"past catch   {added[..12]}  src/a.ts:1  (fixed in {fixedBy[..12]})\n"
+            + "current hit  src/b.ts:2\n"
+            + $"tenet: backtest {id}: evidence stored.\n",
+            stdout);
+        var stored = (await Candidates.GetAsync(id, CaptureRepository.Token)).Value!;
+        using var evidence = JsonDocument.Parse(stored.BacktestJson);
+        Assert.Equal((1, 1, RuleCandidateStatus.Proposed), (
+            evidence.RootElement.GetProperty("past_catch_count").GetInt32(),
+            evidence.RootElement.GetProperty("current_hit_count").GetInt32(),
+            stored.Status));
+        Assert.Equal(JsonValueKind.Null, evidence.RootElement.GetProperty("current_hits")[0].GetProperty("label").ValueKind);
+    }
+
+    [Theory]
+    [InlineData(RuleCandidateStatus.Approved, "candidate {0} is approved: use its rule id (tenet backtest no-console).")]
+    [InlineData(RuleCandidateStatus.Rejected, "candidate {0} is rejected: only a proposed candidate is backtested.")]
+    public async Task FR08_ADecidedCandidate_ExitsTwo_AndItsEvidenceIsKept(RuleCandidateStatus decided, string message)
+    {
+        var id = await AddCandidateAsync();
+        Assert.True((await Candidates.TransitionAsync(id, decided, CaptureRepository.Token)).Value);
+
+        var (exitCode, stdout, stderr) = Backtest(id.ToString(CultureInfo.InvariantCulture));
+
+        Assert.Equal((2, ""), (exitCode, stdout));
+        Assert.Equal($"tenet: backtest failed: {string.Format(CultureInfo.InvariantCulture, message, id)}\n", stderr);
+        Assert.Equal(StoredBacktest, (await Candidates.GetAsync(id, CaptureRepository.Token)).Value!.BacktestJson);
+    }
+
+    // DECISIONS P3-6b (f): a database written by a newer Tenet exits 2, as for tenet sync and tenet learn; it is not changed.
+    [Fact]
+    public async Task FR08_ACandidateIdInADatabaseNewerThanTenet_ExitsTwo()
+    {
+        var id = await AddCandidateAsync();
+        await using (var connection = await repository.Connections.OpenAsync(CaptureRepository.Token))
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "INSERT INTO schema_version (version, applied_at) VALUES (999, '2026-12-13T00:00:00.0000000+00:00');";
+            await command.ExecuteNonQueryAsync(CaptureRepository.Token);
+        }
+
+        var (exitCode, stdout, stderr) = Backtest(id.ToString(CultureInfo.InvariantCulture));
+
+        Assert.Equal((2, ""), (exitCode, stdout));
+        Assert.StartsWith("tenet: backtest failed: The database is at schema version 999,", stderr, StringComparison.Ordinal);
+        Assert.Equal(StoredBacktest, (await Candidates.GetAsync(id, CaptureRepository.Token)).Value!.BacktestJson);
+    }
+
+    [Theory]
+    [InlineData("42")]
+    [InlineData("99999999999999999999999")]
+    public void FR08_AnUnknownCandidateId_ExitsTwo(string id)
+    {
+        var (exitCode, stdout, stderr) = Backtest(id);
+
+        Assert.Equal((2, "", "tenet: backtest failed: no candidate has this id.\n"), (exitCode, stdout, stderr));
     }
 
     [Fact]
@@ -169,6 +238,35 @@ public sealed class BacktestVerbTests : IDisposable
 
         Assert.Equal((1, ""), (exitCode, stdout));
         Assert.StartsWith("tenet: backtest failed: ", stderr, StringComparison.Ordinal);
+    }
+
+    private const string StoredBacktest = """{"version":1}""";
+
+    private SqliteRuleCandidateStore Candidates => new(repository.Connections);
+
+    // A rule from words with the no-console check, stored as tenet learn --rule would (DECISIONS P3-4).
+    private async Task<long> AddCandidateAsync()
+    {
+        Assert.True((await new MigrationRunner(repository.Connections, new SystemClock(), TenetMigrations.CreateReader().Read())
+            .MigrateAsync(CaptureRepository.Token)).IsSuccess);
+        var redactor = Redactor.Create([]).Value;
+        var rule = new NewCandidateRule(
+            "no-console",
+            redactor.Redact("No console.log in src."),
+            redactor.Redact("Logs go through the logger."),
+            "typescript",
+            [redactor.Redact("src/**")],
+            redactor.Redact("""{"pattern":"console.log($$$)"}"""),
+            null,
+            null,
+            redactor.Redact("Use the logger."));
+        NewCandidateExample[] examples =
+        [
+            new(CandidateExampleKind.Invalid, redactor.Redact("console.log(1);"), CandidateExampleSource.Developer),
+            new(CandidateExampleKind.Valid, redactor.Redact("logger.info(1);"), CandidateExampleSource.Developer),
+        ];
+        return (await Candidates.AddAsync(NewRuleCandidate.Words(rule, examples, redactor.Redact(StoredBacktest)), CaptureRepository.Token))
+            .Value!.Value;
     }
 
     private string RulePath(string id) => Path.Combine(repository.Root, ".tenet", "rules", id + ".yml");

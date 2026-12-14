@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Logging;
+using Tenet.Agent.Backtests;
 using Tenet.Agent.Clustering;
 using Tenet.Agent.Corrections;
+using Tenet.Agent.Generation;
 using Tenet.Agent.Learning;
 using Tenet.Agent.Llm;
 using Tenet.Capture.ClaudeCode;
@@ -8,6 +10,10 @@ using Tenet.Capture.Commits;
 using Tenet.Capture.History;
 using Tenet.Capture.Ingest;
 using Tenet.Capture.Sync;
+using Tenet.Checks.AstGrep;
+using Tenet.Checks.Conflicts;
+using Tenet.Checks.RuleFiles;
+using Tenet.Cli.Init;
 using Tenet.Core.Capture;
 using Tenet.Core.Config;
 using Tenet.Core.Git;
@@ -29,6 +35,9 @@ namespace Tenet.Cli;
 /// </summary>
 internal sealed class RepositoryGraph : IDisposable
 {
+    // ast-grep runs of rule generation in learn have the limit of tenet backtest (R-PERF-4; DECISIONS P3-6 (m), P3-7).
+    private static readonly TimeSpan AstGrepTimeout = TimeSpan.FromSeconds(60);
+
     private readonly ILoggerFactory loggers;
     private readonly Func<IClaudeHome, RepositorySync> sync;
     private readonly Parts parts;
@@ -81,33 +90,15 @@ internal sealed class RepositoryGraph : IDisposable
             return Result<RepositoryGraph>.Failure(redactor.Error);
         }
 
-        var database = TenetFolder.DatabasePath(repoRoot);
-        if (!database.IsSuccess)
-        {
-            return Result<RepositoryGraph>.Failure(database.Error);
-        }
-
-        // SPEC.md §5.7: a database a repository committed, or one in a submodule or nested repository at .tenet, is refused
-        // before any connection opens it.
-        var git = new GitClient(gitRunner, repoRoot);
-        if (checkTracked)
-        {
-            var committed = await new CommittedFileGuard(new GitIndex(gitRunner, repoRoot), new Win32ShortNames(), repoRoot)
-                .CheckAsync(TenetFolder.DatabaseFiles, cancellationToken).ConfigureAwait(false);
-            if (!committed.IsSuccess)
-            {
-                return Result<RepositoryGraph>.Failure(committed.Error);
-            }
-        }
-
         IClock clock = new SystemClock();
-        var connections = new SqliteConnectionFactory(database.Value, busyTimeout);
-        var migrated = await new MigrationRunner(connections, clock, TenetMigrations.CreateReader().Read())
-            .MigrateAsync(cancellationToken).ConfigureAwait(false);
-        if (!migrated.IsSuccess)
+        var opened = await RepositoryDatabase.OpenAsync(repoRoot, busyTimeout, gitRunner, checkTracked, clock, cancellationToken).ConfigureAwait(false);
+        if (!opened.IsSuccess)
         {
-            return Result<RepositoryGraph>.Failure(migrated.Error);
+            return Result<RepositoryGraph>.Failure(opened.Error);
         }
+
+        var connections = opened.Value;
+        var git = new GitClient(gitRunner, repoRoot);
 
         var loggers = CompositionRoot.CreateLoggerFactory(repoRoot, redactor.Value, clock);
         var sessions = new SqliteSessionStore(connections);
@@ -133,7 +124,7 @@ internal sealed class RepositoryGraph : IDisposable
             loggers.CreateLogger<RepositorySync>());
 
         return Result<RepositoryGraph>.Success(new RepositoryGraph(
-            config.Value, loggers, session, Sync, new PostCommitCapture(commits), new Parts(repoRoot, connections, redactor.Value, git, clock)));
+            config.Value, loggers, session, Sync, new PostCommitCapture(commits), new Parts(repoRoot, connections, redactor.Value, git, gitRunner, clock)));
     }
 
     /// <summary>
@@ -143,14 +134,16 @@ internal sealed class RepositoryGraph : IDisposable
     public RepositorySync Sync(IClaudeHome claudeHome) => sync(claudeHome);
 
     /// <summary>
-    /// One <c>tenet learn</c> run over <paramref name="clients"/> (SPEC.md §9; DECISIONS P2-32): the learn lease, the
-    /// silent detector, the chat detector and the clusterer. The run's LLM usage goes through the tally of the cost line
-    /// and renews the lease, as does each commit the silent detector stores.
+    /// One <c>tenet learn</c> run over <paramref name="clients"/> (SPEC.md §9; DECISIONS P2-32, P3-7): the learn lease, the
+    /// silent detector, the chat detector, the clusterer and rule generation (generate, backtest, C5 labels, store), with
+    /// ast-grep from <paramref name="astGrep"/>. The run's LLM usage goes through the tally of the cost line and renews the
+    /// lease, as does each commit the silent detector stores and each candidate stored.
     /// </summary>
-    public LearnService Learn(LlmClients clients)
+    public LearnService Learn(LlmClients clients, AstGrepPaths astGrep)
     {
         ArgumentNullException.ThrowIfNull(clients);
-        var (_, connections, redactor, git, clock) = parts;
+        ArgumentNullException.ThrowIfNull(astGrep);
+        var (_, connections, redactor, git, _, clock) = parts;
         var learning = Config.Learning;
         var lease = LearnLease.Create(new SqliteLeaseStore(connections), clock);
         var tally = new LlmUsageTally(new SqliteLlmUsageStore(connections));
@@ -168,16 +161,58 @@ internal sealed class RepositoryGraph : IDisposable
             loggers.CreateLogger<SilentGitCorrectionDetector>());
         var chat = new ChatCorrectionDetector(
             new SqliteEventStore(connections), corrections, runner, redactor, clock, learning.MaxCorrectionLines, loggers.CreateLogger<ChatCorrectionDetector>());
+        var clusters = new SqliteClusterStore(connections);
         var clusterer = new LlmClusterer(
             corrections,
-            new SqliteClusterStore(connections),
+            clusters,
             runner,
             redactor,
             clock,
             loggers.CreateLogger<LlmClusterer>(),
             learning.ClusterThreshold,
             learning.MaxCorrectionLines);
-        return new LearnService(lease, silent, chat, clusterer, tally, loggers.CreateLogger<LearnService>());
+        return new LearnService(
+            lease, silent, chat, clusterer, Proposer(lease, runner, corrections, clusters, astGrep), tally, loggers.CreateLogger<LearnService>());
+    }
+
+    // Rule generation in learn (SPEC.md §9 "Rule generation in learn"; DECISIONS P3-7): its git calls run through the
+    // graph's git runner and its ast-grep runs have the 60 s limit of tenet backtest (P3-6 (m)); stored candidates renew the
+    // lease.
+    private CandidateProposer Proposer(
+        LearnLease lease, LlmCallRunner runner, SqliteCorrectionStore corrections, SqliteClusterStore clusters, AstGrepPaths astGrep)
+    {
+        var (repoRoot, connections, redactor, git, gitRunner, _) = parts;
+        var learning = Config.Learning;
+        var files = new GuardedFiles();
+        var astGrepRunner = new TimeoutProcessRunner(new SystemProcessRunner(), AstGrepTimeout);
+        var engine = new AstGrepCheckEngine(astGrepRunner, astGrep);
+        var parser = new CandidateRuleParser();
+        var ruleFiles = new YamlRuleFileStore(repoRoot, files);
+        var fixValidator = new FixValidator(
+            parser, new AstGrepFixApplier(astGrepRunner, astGrep), engine, new RuleConflictChecker(ruleFiles, engine), redactor);
+        var generator = new LlmRuleGenerator(
+            corrections,
+            clusters,
+            runner,
+            new RuleValidationLadder(parser, engine),
+            fixValidator,
+            parser,
+            redactor,
+            loggers.CreateLogger<LlmRuleGenerator>(),
+            learning.MaxGenerationAttempts,
+            learning.MaxCorrectionLines);
+        var backtester = new Backtester(
+            git, git, new GitIndex(gitRunner, repoRoot), engine, repoRoot, learning.BacktestCommits, loggers.CreateLogger<Backtester>(), BacktestLimits.Default);
+        return new CandidateProposer(
+            clusters,
+            generator,
+            backtester,
+            new LlmBacktestJudge(runner, files, repoRoot, redactor),
+            new LeaseRenewingRuleCandidateStore(new SqliteRuleCandidateStore(connections), lease),
+            ruleFiles,
+            lease,
+            redactor,
+            loggers.CreateLogger<CandidateProposer>());
     }
 
     /// <summary>
@@ -193,5 +228,6 @@ internal sealed class RepositoryGraph : IDisposable
     public void Dispose() => loggers.Dispose();
 
     // What learn and the learn start are built from.
-    private sealed record Parts(string RepoRoot, ISqliteConnectionFactory Connections, IRedactor Redactor, IGitClient Git, IClock Clock);
+    private sealed record Parts(
+        string RepoRoot, ISqliteConnectionFactory Connections, IRedactor Redactor, GitClient Git, IProcessRunner GitRunner, IClock Clock);
 }

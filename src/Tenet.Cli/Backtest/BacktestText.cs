@@ -1,5 +1,6 @@
 using System.Globalization;
 using Tenet.Core.Backtests;
+using Tenet.Core.Text;
 
 namespace Tenet.Cli.Backtest;
 
@@ -46,6 +47,9 @@ internal static class BacktestText
 
         return lines;
     }
+
+    /// <summary>The last line of a candidate's backtest, once its evidence is stored (DECISIONS P3-6b (d)).</summary>
+    public static string Stored(string candidateId) => Text($"tenet: backtest {candidateId}: evidence stored.");
 
     // R-SEC-9: file names and messages come from the repository, so every line is escaped before it is printed.
     private static string Text(FormattableString text) => TerminalText.Escape(text.ToString(CultureInfo.InvariantCulture));
