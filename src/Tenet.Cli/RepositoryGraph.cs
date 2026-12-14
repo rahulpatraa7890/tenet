@@ -242,7 +242,7 @@ internal sealed class RepositoryGraph : IDisposable
     public ReviewService Review(
         AstGrepPaths astGrep, TimeSpan astGrepTimeout, TimeSpan backtestTimeout, IEnvironmentVariables variables, IInteractiveProcessRunner interactive)
     {
-        var (repoRoot, connections, redactor, git, _, clock) = parts;
+        var (repoRoot, connections, redactor, git, _, _, clock) = parts;
         var files = new GuardedFiles();
         var ruleFiles = new YamlRuleFileStore(repoRoot, files);
         var astGrepRunner = new TimeoutProcessRunner(new SystemProcessRunner(), astGrepTimeout);
@@ -278,11 +278,11 @@ internal sealed class RepositoryGraph : IDisposable
     private Backtester EditBacktester(AstGrepPaths astGrep, TimeSpan timeout)
     {
         var runner = new TimeoutProcessRunner(new SystemProcessRunner(), timeout);
-        var git = new GitClient(runner, parts.RepoRoot);
+        var git = new GitClient(runner, parts.Executables, parts.RepoRoot);
         return new Backtester(
             git,
             git,
-            new GitIndex(runner, parts.RepoRoot),
+            new GitIndex(runner, parts.Executables, parts.RepoRoot),
             new AstGrepCheckEngine(new TimeoutProcessRunner(new SystemProcessRunner(), timeout), astGrep),
             parts.RepoRoot,
             Config.Learning.BacktestCommits,

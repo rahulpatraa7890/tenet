@@ -322,7 +322,7 @@ internal static class CompositionRoot
     internal static async Task<Result<ReviewGraph>> OpenReviewAsync(string repositoryRoot, CliEnvironment environment, CancellationToken cancellationToken)
     {
         var opened = await RepositoryGraph.OpenAsync(
-            repositoryRoot, SqliteConnectionFactory.DefaultBusyTimeout, GitRunner(), checkTracked: true, cancellationToken).ConfigureAwait(false);
+            repositoryRoot, SqliteConnectionFactory.DefaultBusyTimeout, GitRunner(), Executables(), checkTracked: true, cancellationToken).ConfigureAwait(false);
         if (!opened.IsSuccess)
         {
             return Result<ReviewGraph>.Failure(opened.Error);
