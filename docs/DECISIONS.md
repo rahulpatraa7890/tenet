@@ -6,6 +6,23 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-14 (merge-queue answers for G4-b, G3-b, T3.9, T3.11b, T4.1, T4.3): W4-e
+
+Before `fix/digit-only-rule-id` (G3-b), `fix/exe-path-lookup` (G4-b) and `task/T3.9` were merged, the owner answered the
+choices their agents had left for review, and questions on later tasks. Only this file and the T3.11b line of PLAN.md
+change here; every other change is made docs-first by the task or fix named in "Recorded in".
+
+| # | Decision | Recorded in |
+|---|---|---|
+| W4-e G4-b | (owner, 2026-12-14) The choices A–E of G4-b are accepted: (A) on Windows only `<name>.exe` is a program, `PATHEXT` is not used; (B) every relative `PATH` entry is skipped; (C) a not-found answer is kept (cached) for the process, like a found one; (D) `doctor` keeps the message "git was not found"; (E) the locator lives in `Tenet.Core`, and the folder of `tenet` itself is no longer searched | SPEC §7.13 (Programs started by name); G4-b |
+| W4-e G3-b | (owner, 2026-12-14) The agent's choice of G3-b is accepted: a pack name made only of digits is refused too, through the shared `RuleId` check; the pre-1.0 format change is listed under Changed in CHANGELOG.md | SPEC §5.3, §5.8; CHANGELOG.md; G3-b |
+| W4-e T3.9 | (owner, 2026-12-14) Follow-up to T3.9, replacing P3-9 (p): approval writes the candidate's fix into the rule file as `check.fix`, and the approval's rule tests check it (§5.4, §7.19 step 3). An edit in `tenet review` that changes `rule` or `files` drops the stored fix and stores `fix_rejected_reason` "the rule was edited". Implemented in a follow-up after T3.9 merges | SPEC §7.7 (applied by the T3.9 follow-up) |
+| W4-e T3.11b | (owner, 2026-12-14) T3.11b also validates a words rule's fix as SPEC §7.19 step 2 already says: the fixed code must equal, after normalising whitespace, a valid example of the candidate | PLAN.md (T3.11b); SPEC §7.19 step 2 (unchanged) |
+| W4-e T4.1 | (owner, 2026-12-14) `violations.session_id` has no foreign key to `sessions`: a hook may record a violation before the session's row exists, and an enforced key would lose that violation (fail open, SPEC §4) | ARCHITECTURE §5 (applied by T4.1) |
+| W4-e T4.3 | (owner, 2026-12-14) A `fixed` violation whose hit comes back (same rule, file, line, source, session and content hash) moves back to `open`: `fixed → open` is a new legal transition, added to W4-d T4.1 (3). The violation status note of ARCHITECTURE §5 lists it | ARCHITECTURE §5; SPEC §7.8 (applied by T4.1 and T4.3) |
+
+Still open: none.
+
 ## Decided by the owner on 2026-12-13 (phase-4 question batch for T4.1, T4.3, T4.5, T4.6, T4.9): W4-d
 
 A read-only pre-flight scan of `main` @ 0f5fb49 (with the committed docs of `task/T4.2`, `task/T4.4` and `task/T3.7`)
