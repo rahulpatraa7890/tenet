@@ -10,6 +10,8 @@ namespace Tenet.Agent.Learning;
 /// <param name="Clustered">Corrections that joined or started a cluster.</param>
 /// <param name="Proposed">Clusters that became proposed.</param>
 /// <param name="Refused">Corrections left unclustered because C2's output failed validation three times.</param>
+/// <param name="CandidatesProposed">Rule candidates stored as proposed (SPEC.md §9 "Rule generation in learn"; DECISIONS P3-7).</param>
+/// <param name="NotExpressible">Clusters closed as <c>not_expressible</c>.</param>
 /// <param name="Failure">Why the run stopped, when <paramref name="Outcome"/> is <see cref="LearnOutcome.Failed"/>.</param>
 /// <param name="Usage">The LLM usage of the run.</param>
 public sealed record LearnRun(
@@ -20,5 +22,7 @@ public sealed record LearnRun(
     int Clustered,
     int Proposed,
     int Refused,
+    int CandidatesProposed,
+    int NotExpressible,
     Error? Failure,
     LlmUsageTotals Usage);

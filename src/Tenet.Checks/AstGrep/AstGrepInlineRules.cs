@@ -18,7 +18,13 @@ internal static class AstGrepInlineRules
     public static string Join(IEnumerable<string> lines) => string.Join(Separator, lines);
 
     /// <summary>One rule as one line of JSON.</summary>
-    public static string Line(RuleCheck rule)
+    public static string Line(RuleCheck rule) => Line(rule, fix: null);
+
+    /// <summary>
+    /// One rule as one line of JSON, with <paramref name="fix"/> as its <c>fix</c> template when given (SPEC.md §7.19): a
+    /// JSON string, so it is plain text and cannot add a key either. Only the fix applier passes a fix.
+    /// </summary>
+    public static string Line(RuleCheck rule, string? fix)
     {
         using var buffer = new MemoryStream();
         using (var writer = new Utf8JsonWriter(buffer))
@@ -35,6 +41,11 @@ internal static class AstGrepInlineRules
             writer.WriteEndArray();
             writer.WritePropertyName("rule");
             rule.Rule.WriteTo(writer);
+            if (fix is not null)
+            {
+                writer.WriteString("fix", fix);
+            }
+
             writer.WriteEndObject();
         }
 

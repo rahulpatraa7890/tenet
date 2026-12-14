@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Tenet.Agent.Learning;
 using Tenet.Agent.Llm;
+using Tenet.Checks.AstGrep;
 using Tenet.Core.Config;
 using Tenet.Core.Processes;
 using Tenet.Core.Redaction;
@@ -33,22 +34,31 @@ internal sealed partial class LearnHandler
     private readonly TextWriter error;
     private readonly Func<string> workingDirectory;
     private readonly ConfigFolders configFolders;
+    private readonly AstGrepPaths astGrep;
     private readonly ILearnLlm llm;
     private readonly IDetachedTenetStarter starter;
 
     public LearnHandler(
-        TextWriter output, TextWriter error, Func<string> workingDirectory, ConfigFolders configFolders, ILearnLlm llm, IDetachedTenetStarter starter)
+        TextWriter output,
+        TextWriter error,
+        Func<string> workingDirectory,
+        ConfigFolders configFolders,
+        AstGrepPaths astGrep,
+        ILearnLlm llm,
+        IDetachedTenetStarter starter)
     {
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
         ArgumentNullException.ThrowIfNull(workingDirectory);
         ArgumentNullException.ThrowIfNull(configFolders);
+        ArgumentNullException.ThrowIfNull(astGrep);
         ArgumentNullException.ThrowIfNull(llm);
         ArgumentNullException.ThrowIfNull(starter);
         this.output = output;
         this.error = error;
         this.workingDirectory = workingDirectory;
         this.configFolders = configFolders;
+        this.astGrep = astGrep;
         this.llm = llm;
         this.starter = starter;
     }
@@ -112,7 +122,7 @@ internal sealed partial class LearnHandler
             return await FailAsync(clients.Error, failure => Failed(graph.CreateLogger<LearnHandler>(), failure.Message)).ConfigureAwait(false);
         }
 
-        var run = await graph.Learn(clients.Value).RunAsync(cancellationToken).ConfigureAwait(false);
+        var run = await graph.Learn(clients.Value, astGrep).RunAsync(cancellationToken).ConfigureAwait(false);
         return await ReportAsync(run).ConfigureAwait(false);
     }
 
@@ -134,6 +144,7 @@ internal sealed partial class LearnHandler
         else
         {
             await output.WriteLineAsync(LearnMessages.Summary(run)).ConfigureAwait(false);
+            await output.WriteLineAsync(LearnMessages.Candidates(run)).ConfigureAwait(false);
             if (run.Refused > 0)
             {
                 await error.WriteLineAsync(LearnMessages.Refused(run.Refused)).ConfigureAwait(false);
