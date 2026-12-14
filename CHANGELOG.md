@@ -239,6 +239,10 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   an AGENTS.md with a carriage return not followed by a line feed, behind which a block could be missed.
 - The begin marker is recognised only as `<!-- tenet:begin` followed by a space or `-->`; a line such as
   `<!-- tenet:beginners -->` is now left alone as your own text.
+- A rule id may not be made only of digits (such as `2024`), because `tenet backtest` reads such an argument as a
+  candidate id; `2024-2` and `v2` are still ids. A rule file `2024.yml` is now reported and not loaded, such a rule is
+  not saved, `tenet rule test 2024` exits 2, and a pack name or `learned_from` `source_rule` of only digits is refused
+  (the messages say "not only digits").
 
 ### Fixed
 

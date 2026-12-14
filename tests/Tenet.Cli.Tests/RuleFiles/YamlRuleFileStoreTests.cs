@@ -95,6 +95,24 @@ public sealed class YamlRuleFileStoreTests : IDisposable
         Assert.Null(failure.RuleId);
     }
 
+    // DECISIONS G3-b: an id of only digits would be read as a candidate id by `tenet backtest`, so `123.yml` with
+    // `id: 123` is not loaded, and the reason says so.
+    [Fact]
+    public async Task FR19_ARuleFileWhoseIdIsOnlyDigits_IsNotLoaded_SayingWhy()
+    {
+        WriteRule("a-rule", RuleText("a-rule"));
+        WriteRule("123", RuleText("123"));
+
+        var loaded = (await Store.LoadAllAsync(Token)).Value;
+
+        Assert.Equal("a-rule", Assert.Single(loaded.Rules).Id);
+        var failure = Assert.Single(loaded.Failures);
+        Assert.Equal(ErrorCode.ConfigInvalid, failure.Error.Code);
+        Assert.Contains("not only digits", failure.Error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("123", failure.Error.Message, StringComparison.Ordinal);
+        Assert.Null(failure.RuleId);
+    }
+
     [Fact]
     public async Task FR19_AFolderNamedLikeARuleFile_IsReported()
     {
@@ -247,6 +265,17 @@ public sealed class YamlRuleFileStoreTests : IDisposable
         var saved = await Store.SaveAsync(Sample("saved-rule") with { Id = id }, Token);
 
         Assert.False(saved.IsSuccess);
+        Assert.Empty(Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories));
+    }
+
+    // DECISIONS G3-b: a rule whose id is only digits is not saved, even when its check belongs to it.
+    [Fact]
+    public async Task FR19_SavingARuleWhoseIdIsOnlyDigits_IsRefused_SayingWhy()
+    {
+        var saved = await Store.SaveAsync(Sample("2024"), Token);
+
+        Assert.False(saved.IsSuccess);
+        Assert.Contains("not only digits", saved.Error.Message, StringComparison.Ordinal);
         Assert.Empty(Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories));
     }
 

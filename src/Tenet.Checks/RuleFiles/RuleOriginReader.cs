@@ -60,7 +60,7 @@ internal static partial class RuleOriginReader
         KeyFormat.CheckSessionId(session) is null ? null : "must be a session id: 8 to 64 lowercase hex digits and dashes.";
 
     private static string? CheckSlug(string slug) =>
-        RuleId.IsValid(slug) ? null : $"must be a slug of at most {RuleId.MaxLength} characters (lowercase letters, digits, single dashes).";
+        RuleId.IsValid(slug) ? null : $"must be a slug of at most {RuleId.MaxLength} characters (lowercase letters, digits, single dashes; not only digits).";
 
     [GeneratedRegex(@"\A[0-9a-f]{7,64}\z", RegexOptions.CultureInvariant)]
     private static partial Regex CommitPattern();
