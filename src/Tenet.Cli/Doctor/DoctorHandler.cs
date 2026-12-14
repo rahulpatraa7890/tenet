@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Tenet.Core.Doctor;
+using Tenet.Core.Text;
 
 namespace Tenet.Cli.Doctor;
 

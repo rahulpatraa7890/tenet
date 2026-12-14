@@ -42,12 +42,39 @@ public sealed class BacktestHandlerTests : IDisposable
         Assert.Equal("tenet: backtest failed: bad \\x1B[2J path\\x0Anext\n", stderr);
     }
 
+    // DECISIONS P3-6b (d), (f): a busy database is exit 1; a database newer than Tenet, a refused database (ConfigInvalid), an
+    // unknown or undecided candidate are exit 2; so is a linked database (PathIsLink; owner, 2026-12-12). Any other failure is
+    // exit 1. The rule's service is not used.
+    [Theory]
+    [InlineData(ErrorCode.DatabaseBusy, 1)]
+    [InlineData(ErrorCode.PathIsLink, 2)]
+    [InlineData(ErrorCode.DatabaseNewerThanTenet, 2)]
+    [InlineData(ErrorCode.ConfigInvalid, 2)]
+    [InlineData(ErrorCode.TransitionNotAllowed, 2)]
+    [InlineData(ErrorCode.FileNotFound, 2)]
+    public async Task FR08_ACandidateFailure_ExitsByItsCode(ErrorCode code, int expected)
+    {
+        using var stdout = new StringWriter { NewLine = "\n" };
+        using var stderr = new StringWriter { NewLine = "\n" };
+        var service = new RuleBacktestService(new OneRule(), new FailingBacktester(new Error(ErrorCode.GitFailed, "the rule path was taken.")));
+        var handler = new BacktestHandler(
+            stdout,
+            stderr,
+            () => root,
+            _ => Result<BacktestGraph>.Success(new BacktestGraph(
+                service, _ => Task.FromResult(Result<CandidateBacktestService>.Failure(new Error(code, "database refused."))), new Nothing())));
+
+        var exitCode = await handler.RunAsync("12", TestContext.Current.CancellationToken);
+
+        Assert.Equal((expected, "", "tenet: backtest failed: database refused.\n"), (exitCode, stdout.ToString(), stderr.ToString()));
+    }
+
     private async Task<(int ExitCode, string Stdout, string Stderr)> RunAsync(Error failure)
     {
         using var stdout = new StringWriter { NewLine = "\n" };
         using var stderr = new StringWriter { NewLine = "\n" };
         var service = new RuleBacktestService(new OneRule(), new FailingBacktester(failure));
-        var handler = new BacktestHandler(stdout, stderr, () => root, _ => Result<BacktestGraph>.Success(new BacktestGraph(service, new Nothing())));
+        var handler = new BacktestHandler(stdout, stderr, () => root, _ => Result<BacktestGraph>.Success(new BacktestGraph(service, _ => throw new InvalidOperationException("no candidate here."), new Nothing())));
         var exitCode = await handler.RunAsync("no-console", TestContext.Current.CancellationToken);
         return (exitCode, stdout.ToString(), stderr.ToString());
     }

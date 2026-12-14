@@ -2,6 +2,7 @@ using System.Collections.Frozen;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Tenet.Core.Domain;
+using Tenet.Core.Redaction;
 using Tenet.Core.Results;
 
 namespace Tenet.Core.Storage;
@@ -51,8 +52,13 @@ public sealed class SqliteRuleCandidateStore : IRuleCandidateStore
 
     private const string UpdateStatus = "UPDATE rule_candidates SET status = $status WHERE id = $id;";
 
+    private const string UpdateBacktest = "UPDATE rule_candidates SET backtest_json = $backtest_json WHERE id = $id;";
+
     private static readonly Error RuleIdInUse = new(
         ErrorCode.RuleIdInUse, "Another proposed rule candidate already has this rule id. Nothing was stored.");
+
+    private static readonly Error NotProposed = new(
+        ErrorCode.TransitionNotAllowed, "Only a proposed rule candidate's backtest can be replaced. Nothing was stored.");
 
     // DECISIONS P3-4 c: the cluster's close reason for each decision. Only decisions are keys: the lifecycle never moves
     // a candidate to proposed, so no close reason exists for it.
@@ -146,6 +152,33 @@ public sealed class SqliteRuleCandidateStore : IRuleCandidateStore
                 return Result<bool>.Success(true);
             },
             cancellationToken);
+
+    /// <inheritdoc />
+    public Task<Result<bool>> UpdateBacktestAsync(long id, Redacted<string> backtestJson, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(backtestJson);
+        return SqliteStatements.InTransactionAsync(
+            connections,
+            async transaction =>
+            {
+                if (await SqliteStatements.ScalarAsync(transaction, SelectStatus, [("$id", id)], cancellationToken).ConfigureAwait(false)
+                    is not string status)
+                {
+                    return Result<bool>.Success(false);
+                }
+
+                if (ColumnValues.RuleCandidateStatus.FromText(status) != RuleCandidateStatus.Proposed)
+                {
+                    return Result<bool>.Failure(NotProposed);
+                }
+
+                await SqliteStatements.ExecuteAsync(
+                    transaction, UpdateBacktest, [("$backtest_json", backtestJson.Value), ("$id", id)], cancellationToken).ConfigureAwait(false);
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                return Result<bool>.Success(true);
+            },
+            cancellationToken);
+    }
 
     // DECISIONS P3-4 c: deciding a learned candidate closes its cluster, through the cluster's own lifecycle, with the
     // decision's close reason (CloseReasons) as the cluster's close reason. Other origins have no

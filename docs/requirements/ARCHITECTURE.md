@@ -347,7 +347,7 @@ Everything under `check.rule` is passed to ast-grep unchanged, so it must be a v
   - to cluster and write a rule: the correction diffs;
   - to judge a borderline backtest hit: the rule and the matched code snippet;
   - to turn a rule stated in words into examples and a check: the statement and the examples the developer gave.
-- **Local models (Ollama)** are supported for teams that cannot send code out; then nothing leaves the machine.
+- **Local models (Ollama)** are supported for teams that cannot send code out; with Ollama's default local endpoint (`http://localhost:11434/v1`) nothing leaves the machine, while a custom `base_url` sends the inputs to that host (owner decision P6-6).
 - **API keys come from environment variables only.** `.tenet/config.yml` is committed and never holds a key.
 - **A repository is untrusted data.** Repo config cannot set the LLM endpoint, key source or any command. Tenet's own git calls disable the git config options that run code (`core.fsmonitor`, external diff, textconv). Rule files cannot load code or libraries, and Tenet never loads ast-grep project config from the repository. Rule messages shown to the model are short plain text inside a fixed template. LLM calls offer the model no tools.
 - **Network.** Only `tenet learn` opens a network connection, and only to the LLM endpoint in the user config. No telemetry, no update check.
