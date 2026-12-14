@@ -38,7 +38,10 @@ internal sealed class ReviewFakes
         Engine = new FakeEngine();
         Editor = new FakeEditor();
         Document = new FakeDocument();
+        Backtester = new FakeBacktester(Log);
     }
+
+    public FakeBacktester Backtester { get; }
 
     public List<string> Log { get; } = [];
 
@@ -142,7 +145,21 @@ internal sealed class ReviewFakes
         {
             log.Add("update");
             Updates.Add((id, update));
-            return Task.FromResult(Result<bool>.Success(Stored.ContainsKey(id)));
+            if (!Stored.TryGetValue(id, out var candidate))
+            {
+                return Task.FromResult(Result<bool>.Success(false));
+            }
+
+            Stored[id] = candidate with
+            {
+                Summary = update.Summary.Value,
+                Rationale = update.Rationale.Value,
+                Files = [.. update.Files.Select(file => file.Value)],
+                CheckBody = update.CheckBody.Value,
+                Message = update.Message.Value,
+                BacktestJson = update.BacktestJson.Value,
+            };
+            return Task.FromResult(Result<bool>.Success(true));
         }
     }
 
@@ -183,7 +200,7 @@ internal sealed class ReviewFakes
         public Task<Result<bool>> HasHeadCommitAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("not used by review");
     }
 
-    internal sealed class FakeRules(List<string> log) : IRuleFileStore
+    internal sealed class FakeRules(List<string> log) : IRuleFileStore, IRuleFileCreation
     {
         public List<RuleFile> Files { get; } = [];
 
@@ -191,7 +208,11 @@ internal sealed class ReviewFakes
 
         public Error? LoadFailure { get; set; }
 
-        public Error? SaveFailure { get; set; }
+        public RuleIdUse InUse { get; set; } = RuleIdUse.None;
+
+        public Error? InUseFailure { get; set; }
+
+        public Error? CreateFailure { get; set; }
 
         public Error? SaveTestsFailure { get; set; }
 
@@ -203,10 +224,16 @@ internal sealed class ReviewFakes
             ? Result<RuleFileSet>.Failure(failure)
             : Result<RuleFileSet>.Success(new RuleFileSet([.. Files], [.. Failures])));
 
-        public Task<Result> SaveAsync(RuleFile rule, CancellationToken cancellationToken)
+        public Task<Result> SaveAsync(RuleFile rule, CancellationToken cancellationToken) => throw new InvalidOperationException("approval creates, never saves over");
+
+        public Task<Result<RuleIdUse>> IdInUseAsync(string ruleId, CancellationToken cancellationToken) => Task.FromResult(InUseFailure is { } failure
+            ? Result<RuleIdUse>.Failure(failure)
+            : Result<RuleIdUse>.Success(InUse));
+
+        public Task<Result> CreateAsync(RuleFile rule, CancellationToken cancellationToken)
         {
             log.Add("save rule");
-            if (SaveFailure is { } failure)
+            if (CreateFailure is { } failure)
             {
                 return Task.FromResult(Result.Failure(failure));
             }
@@ -327,6 +354,22 @@ internal sealed class ReviewFakes
             var pattern = rules[0].Rule.GetProperty("pattern").GetString()!.Replace("($$$)", string.Empty, StringComparison.Ordinal);
             IReadOnlyList<Hit> hits = snippet.Contains(pattern, StringComparison.Ordinal) ? [new Hit(rules[0].RuleId, string.Empty, 1)] : [];
             return Task.FromResult(Result<IReadOnlyList<Hit>>.Success(hits));
+        }
+    }
+
+    // DECISIONS P3-9 (v): the backtest of an edited rule; answers 5 past catches and 3 current hits unless told otherwise.
+    internal sealed class FakeBacktester(List<string> log) : IBacktester
+    {
+        public Result<BacktestEvidence> Answer { get; set; } =
+            Result<BacktestEvidence>.Success(new BacktestEvidence(20, 500, false, 0, 0, 5, [], false, 3, [], false));
+
+        public List<RuleCheck> Ran { get; } = [];
+
+        public Task<Result<BacktestEvidence>> RunAsync(RuleCheck rule, CancellationToken cancellationToken)
+        {
+            log.Add("backtest");
+            Ran.Add(rule);
+            return Task.FromResult(Answer);
         }
     }
 

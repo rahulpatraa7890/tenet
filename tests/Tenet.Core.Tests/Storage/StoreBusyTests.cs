@@ -144,7 +144,7 @@ public sealed class StoreBusyTests : IAsyncLifetime
     public async Task RuleCandidateStore_UpdateRule_WhileLocked_ReturnsDatabaseBusy() =>
         AssertBusy(await new SqliteRuleCandidateStore(shortWait).UpdateRuleAsync(
             1,
-            new CandidateRuleUpdate(database.Redact("s"), database.Redact("r"), [database.Redact("src/*.ts")], database.Redact("{}"), database.Redact("m")),
+            new CandidateRuleUpdate(database.Redact("s"), database.Redact("r"), [database.Redact("src/*.ts")], database.Redact("{}"), database.Redact("m"), database.Redact("{}")),
             Token));
 
     private static CancellationToken Token => StoreDatabase.Token;

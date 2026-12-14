@@ -30,9 +30,9 @@ public interface IRuleCandidateStore
     Task<Result<bool>> TransitionAsync(long id, RuleCandidateStatus to, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Replaces the edited fields of candidate <paramref name="id"/> (summary, rationale, globs, rule object, message) after a
-    /// developer's edit in <c>tenet review</c> (SPEC.md §7.7; DECISIONS P3-9 (b)), in one transaction. False when no such
-    /// candidate is stored. Fails with TransitionNotAllowed when the candidate is no longer proposed (nothing changes), and
+    /// Replaces the edited fields of candidate <paramref name="id"/> (summary, rationale, globs, rule object, message) and its
+    /// backtest evidence after a developer's edit in <c>tenet review</c> (SPEC.md §7.7; DECISIONS P3-9 (b), (v)), in one
+    /// transaction. False when no such candidate is stored. Fails with TransitionNotAllowed when the candidate is no longer proposed (nothing changes), and
     /// with DatabaseBusy.
     /// </summary>
     Task<Result<bool>> UpdateRuleAsync(long id, CandidateRuleUpdate update, CancellationToken cancellationToken);

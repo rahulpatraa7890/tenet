@@ -106,29 +106,52 @@ public sealed class RuleApprovalTests
         Assert.Empty(fakes.Log);
     }
 
-    // DECISIONS P3-9 (d): a rule file of that id, loaded or not, is never overwritten; a rules folder failure refuses too.
+    // DECISIONS P3-9 (d), (x): a rule file of that id (any letter case, loaded or not) is never overwritten; the message
+    // asks to edit or remove that file, or to reject the candidate. A folder that cannot be listed refuses too.
     [Fact]
     public async Task FR09_ARuleIdUsedByARuleFile_RefusesApproval_AndNothingIsOverwritten()
     {
-        fakes.Rules.Files.Add(ExistingRule(CandidateRuleId));
+        fakes.Rules.InUse = RuleIdUse.RuleFile;
 
-        await AssertRefusedAsync(await Approval().ApproveAsync(1, Token), "already exists");
+        var approved = await Approval().ApproveAsync(1, Token);
+
+        await AssertRefusedAsync(approved, $".tenet/rules/{CandidateRuleId}.yml already exists");
+        Assert.Contains("edit or remove the existing file, or reject the candidate", approved.Value.Message, StringComparison.Ordinal);
     }
 
+    // DECISIONS P3-9 (y): an existing rule test file also means the id is in use.
     [Fact]
-    public async Task FR09_ARuleIdUsedByARuleFileThatDoesNotLoad_RefusesApproval()
+    public async Task FR09_ARuleIdUsedByARuleTestFile_RefusesApproval_AndNothingIsOverwritten()
     {
-        fakes.Rules.Failures.Add(new RuleFileFailure(CandidateRuleId, new Error(ErrorCode.ConfigInvalid, "bad")));
+        fakes.Rules.InUse = RuleIdUse.TestFile;
 
-        await AssertRefusedAsync(await Approval().ApproveAsync(1, Token), "already exists");
+        var approved = await Approval().ApproveAsync(1, Token);
+
+        await AssertRefusedAsync(approved, $".tenet/rules/tests/{CandidateRuleId}.test.yml already exists");
+        Assert.Contains("edit or remove the existing file, or reject the candidate", approved.Value.Message, StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task FR09_ARulesFolderFailure_RefusesApproval()
     {
-        fakes.Rules.LoadFailure = new Error(ErrorCode.PathIsLink, ".tenet/rules is a link.");
+        fakes.Rules.InUseFailure = new Error(ErrorCode.PathIsLink, ".tenet/rules is a link.");
 
         await AssertRefusedAsync(await Approval().ApproveAsync(1, Token), ".tenet/rules is a link.");
+    }
+
+    // DECISIONS P3-9 (w): a rule file that appeared after the pre-check is not overwritten; the test file written is named.
+    [Fact]
+    public async Task FR09_ARuleFileThatAppearsBeforeTheWrite_RefusesApproval_AndIsNotOverwritten()
+    {
+        fakes.Rules.CreateFailure = new Error(ErrorCode.RuleIdInUse, $".tenet/rules/{CandidateRuleId}.yml already exists.");
+
+        var approved = await Approval().ApproveAsync(1, Token);
+
+        Assert.Equal(ReviewOutcomeKind.Refused, approved.Value.Kind);
+        Assert.Contains("already exists", approved.Value.Message, StringComparison.Ordinal);
+        Assert.Contains($".tenet/rules/tests/{CandidateRuleId}.test.yml was written", approved.Value.Message, StringComparison.Ordinal);
+        Assert.Empty(fakes.Rules.Saved);
+        Assert.Equal(RuleCandidateStatus.Proposed, fakes.Candidates.Stored[1].Status);
     }
 
     // Backtest evidence that does not read refuses approval (the rule file's numbers come from it).
@@ -239,7 +262,7 @@ public sealed class RuleApprovalTests
     [Fact]
     public async Task FR09_ARuleFileThatCannotBeWritten_RefusesApproval_AndTheCandidateStaysProposed()
     {
-        fakes.Rules.SaveFailure = new Error(ErrorCode.FileWriteFailed, "disk full");
+        fakes.Rules.CreateFailure = new Error(ErrorCode.FileWriteFailed, "disk full");
 
         var approved = await Approval().ApproveAsync(1, Token);
 
@@ -248,13 +271,21 @@ public sealed class RuleApprovalTests
         Assert.Equal(RuleCandidateStatus.Proposed, fakes.Candidates.Stored[1].Status);
     }
 
-    // A database failure at the transition stops the session (exit 1).
+    // A database failure at the transition stops the session (exit 1); DECISIONS P3-9 (z): the message says both files
+    // now exist while the candidate is still proposed, and what to do.
     [Fact]
-    public async Task FR09_ADatabaseFailureAtTheTransition_IsAFailure()
+    public async Task FR09_ADatabaseFailureAtTheTransition_IsAFailure_ThatNamesTheWrittenFiles()
     {
-        fakes.Candidates.TransitionFailure = new Error(ErrorCode.DatabaseBusy, "busy");
+        fakes.Candidates.TransitionFailure = new Error(ErrorCode.DatabaseBusy, "The database is busy.");
 
-        Assert.Equal(ErrorCode.DatabaseBusy, (await Approval().ApproveAsync(1, Token)).Error.Code);
+        var approved = await Approval().ApproveAsync(1, Token);
+
+        Assert.Equal(ErrorCode.DatabaseBusy, approved.Error.Code);
+        Assert.Contains("The database is busy.", approved.Error.Message, StringComparison.Ordinal);
+        Assert.Contains($".tenet/rules/{CandidateRuleId}.yml", approved.Error.Message, StringComparison.Ordinal);
+        Assert.Contains($".tenet/rules/tests/{CandidateRuleId}.test.yml", approved.Error.Message, StringComparison.Ordinal);
+        Assert.Contains("still proposed", approved.Error.Message, StringComparison.Ordinal);
+        Assert.Contains("remove both files and approve again", approved.Error.Message, StringComparison.Ordinal);
     }
 
     // After the transition, a failure is a note and the approval stands; no block in AGENTS.md is a note to run tenet init.
@@ -291,6 +322,7 @@ public sealed class RuleApprovalTests
             fakes.Conflicts,
             fakes.Tester,
             fakes.Rules,
+            fakes.Rules,
             Refresh(new FailingAfterSave(fakes.Rules)),
             fakes.Redactor).ApproveAsync(1, Token);
 
@@ -305,6 +337,7 @@ public sealed class RuleApprovalTests
         Draft(mode),
         fakes.Conflicts,
         fakes.Tester,
+        fakes.Rules,
         fakes.Rules,
         Refresh(fakes.Rules),
         fakes.Redactor);

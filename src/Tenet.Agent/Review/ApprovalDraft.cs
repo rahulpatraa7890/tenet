@@ -21,13 +21,13 @@ public sealed class ApprovalDraft
         + "format characters; set it (git config user.name \"Your Name\") and approve again.";
 
     private readonly IGitClient git;
-    private readonly IRuleFileStore ruleFiles;
+    private readonly IRuleFileCreation ruleFiles;
     private readonly ICandidateRuleParser parser;
     private readonly IClock clock;
     private readonly RuleMode initialMode;
 
     /// <summary>A draft that writes new rules in <paramref name="initialMode"/> (the repo config's <c>rules.initial_mode</c>).</summary>
-    public ApprovalDraft(IGitClient git, IRuleFileStore ruleFiles, ICandidateRuleParser parser, IClock clock, RuleMode initialMode)
+    public ApprovalDraft(IGitClient git, IRuleFileCreation ruleFiles, ICandidateRuleParser parser, IClock clock, RuleMode initialMode)
     {
         ArgumentNullException.ThrowIfNull(git);
         ArgumentNullException.ThrowIfNull(ruleFiles);
@@ -93,21 +93,26 @@ public sealed class ApprovalDraft
             null));
     }
 
-    // DECISIONS P3-9 (d), (q): a rule file of that id, or one of that id that does not load, is never overwritten; a
-    // failure of the rules folder refuses too.
+    // DECISIONS P3-9 (d), (q), (x), (y): a rule file or a rule test file of that id, in any letter case and whether or not
+    // it loads, is never overwritten; a folder that cannot be listed refuses too.
     private async Task<string?> IdInUseAsync(string ruleId, CancellationToken cancellationToken)
     {
-        var loaded = await ruleFiles.LoadAllAsync(cancellationToken).ConfigureAwait(false);
-        if (!loaded.IsSuccess)
+        var used = await ruleFiles.IdInUseAsync(ruleId, cancellationToken).ConfigureAwait(false);
+        if (!used.IsSuccess)
         {
-            return "approval refused: the rule files cannot be read: " + loaded.Error.Message;
+            return "approval refused: the rule files cannot be read: " + used.Error.Message;
         }
 
-        return loaded.Value.Rules.Any(rule => string.Equals(rule.Id, ruleId, StringComparison.Ordinal))
-            || loaded.Value.Failures.Any(failure => string.Equals(failure.RuleId, ruleId, StringComparison.Ordinal))
-            ? $"approval refused: a rule file .tenet/rules/{ruleId}.yml already exists and is never overwritten; edit or remove that rule file, or reject this candidate."
-            : null;
+        return used.Value switch
+        {
+            RuleIdUse.RuleFile => InUse($"the rule file .tenet/rules/{ruleId}.yml"),
+            RuleIdUse.TestFile => InUse($"the rule test file .tenet/rules/tests/{ruleId}.test.yml"),
+            _ => null,
+        };
     }
+
+    private static string InUse(string file) =>
+        $"approval refused: {file} already exists and is never overwritten (a name that differs only in letter case counts); edit or remove the existing file, or reject the candidate.";
 
     private static Result<Drafted> Refused(string reason) => Result<Drafted>.Success(new Drafted(null, reason));
 }

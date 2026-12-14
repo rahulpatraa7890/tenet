@@ -22,6 +22,7 @@ public sealed class RuleApproval
     private readonly IRuleConflictChecker conflicts;
     private readonly IRuleTester tester;
     private readonly IRuleFileStore ruleFiles;
+    private readonly IRuleFileCreation creation;
     private readonly ApprovedRulesRefresh refresh;
     private readonly IRedactor redactor;
 
@@ -32,6 +33,7 @@ public sealed class RuleApproval
         IRuleConflictChecker conflicts,
         IRuleTester tester,
         IRuleFileStore ruleFiles,
+        IRuleFileCreation creation,
         ApprovedRulesRefresh refresh,
         IRedactor redactor)
     {
@@ -41,6 +43,7 @@ public sealed class RuleApproval
         ArgumentNullException.ThrowIfNull(conflicts);
         ArgumentNullException.ThrowIfNull(tester);
         ArgumentNullException.ThrowIfNull(ruleFiles);
+        ArgumentNullException.ThrowIfNull(creation);
         ArgumentNullException.ThrowIfNull(refresh);
         ArgumentNullException.ThrowIfNull(redactor);
         this.candidates = candidates;
@@ -49,6 +52,7 @@ public sealed class RuleApproval
         this.conflicts = conflicts;
         this.tester = tester;
         this.ruleFiles = ruleFiles;
+        this.creation = creation;
         this.refresh = refresh;
         this.redactor = redactor;
     }
@@ -164,7 +168,8 @@ public sealed class RuleApproval
             return Refused("approval refused at writing the rule test file: " + tests.Error.Message);
         }
 
-        var saved = await ruleFiles.SaveAsync(rule, cancellationToken).ConfigureAwait(false);
+        // Created, never written over: a rule file that appeared since the pre-check refuses the approval (DECISIONS P3-9 (w)).
+        var saved = await creation.CreateAsync(rule, cancellationToken).ConfigureAwait(false);
         if (!saved.IsSuccess)
         {
             return Refused($"approval refused at writing the rule file: {saved.Error.Message} The test file .tenet/rules/tests/{rule.Id}.test.yml was written.");
@@ -173,7 +178,11 @@ public sealed class RuleApproval
         var moved = await candidates.TransitionAsync(candidateId, RuleCandidateStatus.Approved, cancellationToken).ConfigureAwait(false);
         if (!moved.IsSuccess && moved.Error.Code != ErrorCode.TransitionNotAllowed)
         {
-            return Result<ReviewOutcome>.Failure(moved.Error);
+            // DECISIONS P3-9 (z): the session stops, and the developer learns that both files now exist.
+            return Result<ReviewOutcome>.Failure(new Error(
+                moved.Error.Code,
+                $"{moved.Error.Message} .tenet/rules/{rule.Id}.yml and .tenet/rules/tests/{rule.Id}.test.yml were written, but the candidate is "
+                + "still proposed: remove both files and approve again, or keep them and reject the candidate."));
         }
 
         if (!moved.IsSuccess || !moved.Value)

@@ -135,6 +135,23 @@ public sealed class ReviewVerbTests : IDisposable
         Assert.Equal("not a rule\n", File.ReadAllText(RulePath));
     }
 
+    // DECISIONS P3-9 (x), (y): a rule test file of the id, in another letter case, also refuses approval and is kept.
+    [Fact]
+    public async Task FR09_ATestFileOfTheIdInAnotherLetterCase_RefusesApproval_AndIsKept()
+    {
+        await AddCandidateAsync();
+        var testFile = Path.Combine(Path.GetDirectoryName(RulePath)!, "tests", "NO-CONSOLE.test.yml");
+        Directory.CreateDirectory(Path.GetDirectoryName(testFile)!);
+        File.WriteAllText(testFile, "kept\n");
+
+        var (exitCode, stdout, _) = Review("a\nq\n");
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains(".tenet/rules/tests/no-console.test.yml already exists and is never overwritten", stdout, StringComparison.Ordinal);
+        Assert.Equal("kept\n", File.ReadAllText(testFile));
+        Assert.False(File.Exists(RulePath));
+    }
+
     [Fact]
     public void FR09_NoCandidate_ExitsZero()
     {

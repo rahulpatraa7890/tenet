@@ -1,5 +1,6 @@
 using Tenet.Agent.Generation;
 using Tenet.Agent.Review;
+using Tenet.Core.Backtests;
 using Tenet.Core.Checks;
 using Tenet.Core.Domain;
 using Tenet.Core.Results;
@@ -40,6 +41,52 @@ public sealed class CandidateEditingTests
             (id, update.Summary.Value, update.Rationale.Value, update.CheckBody.Value, update.Message.Value));
         Assert.Equal(["src/**/*.ts", "lib/*.ts"], update.Files.Select(file => file.Value));
         Assert.Equal(["orders.list();"], Assert.Single(fakes.Conflicts.Asked));
+    }
+
+    // DECISIONS P3-9 (v): the edited rule is backtested again and its new evidence is saved with the edit, so the evidence
+    // shown and the rule file's backtest numbers are those of the stored rule.
+    [Fact]
+    public async Task FR08_AValidEdit_IsBacktestedAgain_AndItsNewEvidenceIsSavedWithIt()
+    {
+        fakes.Editor.Edit = _ => Result<string>.Success("""New summary.|New rationale.|src/**/*.ts|{"pattern":"db.query"}|New message.""");
+
+        await Editing().EditAsync(1, Token);
+
+        var backtested = Assert.Single(fakes.Backtester.Ran);
+        Assert.Equal((CandidateRuleId, "typescript", "src/**/*.ts"), (backtested.RuleId, backtested.Language, Assert.Single(backtested.Files)));
+        Assert.Equal("""{"pattern":"db.query"}""", backtested.Rule.GetRawText());
+        var evidence = BacktestEvidenceJson.Parse(Assert.Single(fakes.Candidates.Updates).Update.BacktestJson.Value).Value;
+        Assert.Equal((5, 3), (evidence.PastCatchCount, evidence.CurrentHitCount));
+        Assert.Equal(["conflicts", "backtest", "update"], fakes.Log);
+    }
+
+    // A rule that fails the ladder or conflicts is not backtested.
+    [Fact]
+    public async Task FR08_AnEditThatIsRefused_IsNotBacktested()
+    {
+        fakes.Editor.Edit = _ => Result<string>.Success("""s|r|src/**/*.ts|{"pattern":"orders.list"}|m""");
+
+        await Editing().EditAsync(1, Token);
+
+        Assert.Empty(fakes.Backtester.Ran);
+        Assert.Empty(fakes.Candidates.Updates);
+    }
+
+    // A backtest failure stops the session and saves nothing: git or a timeout as it is (exit 1), ast-grep as a check
+    // engine failure (exit 3).
+    [Theory]
+    [InlineData(ErrorCode.GitFailed)]
+    [InlineData(ErrorCode.Timeout)]
+    [InlineData(ErrorCode.CheckEngineFailed)]
+    public async Task FR08_ABacktestFailure_IsAFailure_AndNothingIsSaved(ErrorCode code)
+    {
+        fakes.Editor.Edit = _ => Result<string>.Success("""s|r|src/**/*.ts|{"pattern":"db.query"}|m""");
+        fakes.Backtester.Answer = Result<BacktestEvidence>.Failure(new Error(code, "failed"));
+
+        var edited = await Editing().EditAsync(1, Token);
+
+        Assert.Equal(code, edited.Error.Code);
+        Assert.Empty(fakes.Candidates.Updates);
     }
 
     // The id and language are passed through the ladder unchanged (they cannot be edited).
@@ -170,6 +217,7 @@ public sealed class CandidateEditingTests
         fakes.Document,
         new RuleValidationLadder(fakes.Parser, fakes.Engine),
         fakes.Conflicts,
+        fakes.Backtester,
         fakes.Redactor);
 
     private async Task AssertNothingSavedAsync(Result<ReviewOutcome> edited, ReviewOutcomeKind kind, string reason)

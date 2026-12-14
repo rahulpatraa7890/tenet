@@ -11,6 +11,7 @@ public sealed class SqliteRuleCandidateStoreTests : IAsyncLifetime
     private const string CheckBody = """{"pattern":"db.$METHOD($$$)"}""";
 
     private const string Backtest = """{"past_catches":2,"current_hits":0}""";
+    private const string NewBacktest = """{"past_catches":5,"current_hits":3}""";
 
     private CorrectionStoreFixture fixture = null!;
 
@@ -292,10 +293,10 @@ public sealed class SqliteRuleCandidateStoreTests : IAsyncLifetime
         Assert.False(moved.Value);
     }
 
-    // SPEC.md §7.7, DECISIONS P3-9 (b): an edit replaces the editable fields only; id, language, origin, examples,
-    // backtest and status stay.
+    // SPEC.md §7.7, DECISIONS P3-9 (b), (v): an edit replaces the editable fields and the backtest evidence; id, language,
+    // origin, examples and status stay.
     [Fact]
-    public async Task FR09_UpdateRule_ReplacesTheEditedFields_AndKeepsTheRest()
+    public async Task FR09_UpdateRule_ReplacesTheEditedFieldsAndTheEvidence_AndKeepsTheRest()
     {
         var id = await AddWordsAsync("db-via-repository");
         var update = new CandidateRuleUpdate(
@@ -303,7 +304,8 @@ public sealed class SqliteRuleCandidateStoreTests : IAsyncLifetime
             Database.Redact("One place for queries."),
             [Database.Redact("src/**/*.ts")],
             Database.Redact("""{"pattern":"db.query($$$)"}"""),
-            Database.Redact("Use orderRepository."));
+            Database.Redact("Use orderRepository."),
+            Database.Redact(NewBacktest));
 
         var updated = await store.UpdateRuleAsync(id, update, Token);
 
@@ -315,7 +317,7 @@ public sealed class SqliteRuleCandidateStoreTests : IAsyncLifetime
             (candidate.Summary, candidate.Rationale, candidate.CheckBody, candidate.Message));
         Assert.Equal(["src/**/*.ts"], candidate.Files);
         Assert.Equal(
-            ("db-via-repository", "typescript", RuleCandidateOrigin.Words, Backtest, RuleCandidateStatus.Proposed, 2),
+            ("db-via-repository", "typescript", RuleCandidateOrigin.Words, NewBacktest, RuleCandidateStatus.Proposed, 2),
             (candidate.RuleId, candidate.Language, candidate.Origin, candidate.BacktestJson, candidate.Status, candidate.Examples.Count));
     }
 
@@ -343,7 +345,7 @@ public sealed class SqliteRuleCandidateStoreTests : IAsyncLifetime
     private static CancellationToken Token => StoreDatabase.Token;
 
     private CandidateRuleUpdate Update() => new(
-        Database.Redact("s"), Database.Redact("r"), [Database.Redact("src/*.ts")], Database.Redact(CheckBody), Database.Redact("m"));
+        Database.Redact("s"), Database.Redact("r"), [Database.Redact("src/*.ts")], Database.Redact(CheckBody), Database.Redact("m"), Database.Redact(NewBacktest));
 
     private NewCandidateRule Rule(string ruleId) => new(
         ruleId,

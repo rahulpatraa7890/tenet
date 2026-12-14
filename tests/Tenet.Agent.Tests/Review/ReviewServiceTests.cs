@@ -130,10 +130,11 @@ public sealed class ReviewServiceTests
             fakes.Conflicts,
             fakes.Tester,
             fakes.Rules,
+            fakes.Rules,
             new ApprovedRulesRefresh(fakes.Rules, fakes.Index, fakes.Agents, fakes.Redactor),
             fakes.Redactor);
         var editing = new CandidateEditing(
-            fakes.Candidates, materials, fakes.Editor, fakes.Document, new RuleValidationLadder(fakes.Parser, fakes.Engine), fakes.Conflicts, fakes.Redactor);
+            fakes.Candidates, materials, fakes.Editor, fakes.Document, new RuleValidationLadder(fakes.Parser, fakes.Engine), fakes.Conflicts, fakes.Backtester, fakes.Redactor);
         return new ReviewService(fakes.Candidates, materials, fakes.Conflicts, approval, editing, fakes.Redactor);
     }
 }

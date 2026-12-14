@@ -54,7 +54,8 @@ public sealed class SqliteRuleCandidateStore : IRuleCandidateStore
     private const string UpdateRule =
         """
         UPDATE rule_candidates
-        SET summary = $summary, rationale = $rationale, files_json = $files_json, check_body = $check_body, message = $message
+        SET summary = $summary, rationale = $rationale, files_json = $files_json, check_body = $check_body, message = $message,
+            backtest_json = $backtest_json
         WHERE id = $id;
         """;
 
@@ -184,6 +185,7 @@ public sealed class SqliteRuleCandidateStore : IRuleCandidateStore
                         ("$files_json", JsonSerializer.Serialize([.. update.Files.Select(file => file.Value)], StorageJsonContext.Default.StringArray)),
                         ("$check_body", update.CheckBody.Value),
                         ("$message", update.Message.Value),
+                        ("$backtest_json", update.BacktestJson.Value),
                         ("$id", id),
                     ],
                     cancellationToken).ConfigureAwait(false);

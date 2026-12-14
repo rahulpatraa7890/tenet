@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Tenet.Agent.Backtests;
 using Tenet.Agent.Clustering;
 using Tenet.Agent.Corrections;
 using Tenet.Agent.Generation;
@@ -199,10 +200,12 @@ internal sealed class RepositoryGraph : IDisposable
     /// <summary>
     /// <c>tenet review</c> of the repository (SPEC.md §7.7; DECISIONS P3-9): the rule files, the ast-grep at
     /// <paramref name="astGrep"/> (each run limited to <paramref name="astGrepTimeout"/>), the hardened git client for
-    /// <c>user.name</c>, the database, the AGENTS.md block writer, and <c>$EDITOR</c> read from
-    /// <paramref name="variables"/> and run through <paramref name="interactive"/>. No LLM.
+    /// <c>user.name</c>, the database, the AGENTS.md block writer, <c>$EDITOR</c> read from <paramref name="variables"/> and
+    /// run through <paramref name="interactive"/>, and the backtester of an edited rule with the limits of <c>tenet backtest</c>
+    /// (each git call and ast-grep run limited to <paramref name="backtestTimeout"/>; P3-9 (v)). No LLM.
     /// </summary>
-    public ReviewService Review(AstGrepPaths astGrep, TimeSpan astGrepTimeout, IEnvironmentVariables variables, IInteractiveProcessRunner interactive)
+    public ReviewService Review(
+        AstGrepPaths astGrep, TimeSpan astGrepTimeout, TimeSpan backtestTimeout, IEnvironmentVariables variables, IInteractiveProcessRunner interactive)
     {
         var (repoRoot, connections, redactor, git, clock) = parts;
         var files = new GuardedFiles();
@@ -219,6 +222,7 @@ internal sealed class RepositoryGraph : IDisposable
             conflicts,
             new RuleTester(engine),
             ruleFiles,
+            ruleFiles,
             new ApprovedRulesRefresh(ruleFiles, new SqliteRuleIndex(connections), new AgentsBlockWriter(repoRoot, ruleFiles, files, redactor), redactor),
             redactor);
         var editing = new CandidateEditing(
@@ -228,8 +232,26 @@ internal sealed class RepositoryGraph : IDisposable
             new CandidateEditDocument(),
             new RuleValidationLadder(parser, engine),
             conflicts,
+            EditBacktester(astGrep, backtestTimeout),
             redactor);
         return new ReviewService(candidates, materials, conflicts, approval, editing, redactor);
+    }
+
+    // The backtester of `tenet backtest` (SPEC.md §7.6; DECISIONS P3-6 (m)): hardened git and ast-grep, each process with
+    // its own time limit, learning.backtest_commits and the default read limits; it makes no LLM call.
+    private Backtester EditBacktester(AstGrepPaths astGrep, TimeSpan timeout)
+    {
+        var runner = new TimeoutProcessRunner(new SystemProcessRunner(), timeout);
+        var git = new GitClient(runner, parts.RepoRoot);
+        return new Backtester(
+            git,
+            git,
+            new GitIndex(runner, parts.RepoRoot),
+            new AstGrepCheckEngine(new TimeoutProcessRunner(new SystemProcessRunner(), timeout), astGrep),
+            parts.RepoRoot,
+            Config.Learning.BacktestCommits,
+            loggers.CreateLogger<Backtester>(),
+            BacktestLimits.Default);
     }
 
     /// <summary>A logger writing to this repository's redacted log (SPEC.md §5.9).</summary>

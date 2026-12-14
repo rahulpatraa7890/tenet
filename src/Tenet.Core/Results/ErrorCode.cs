@@ -89,4 +89,7 @@ public enum ErrorCode
 
     /// <summary>The editor did not start or exited with a code other than 0; nothing was changed (SPEC.md §7.7; DECISIONS P3-9).</summary>
     EditorFailed,
+
+    /// <summary>A file that is created only if it does not exist already exists; nothing was written (SPEC.md §7.7; DECISIONS P3-9 w).</summary>
+    FileExists,
 }

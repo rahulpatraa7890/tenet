@@ -295,7 +295,8 @@ internal static class CompositionRoot
     /// <summary>
     /// The objects of <c>tenet review</c> for the repository at <paramref name="repositoryRoot"/> (SPEC.md §7.7; DECISIONS
     /// P3-9): the repository graph (config, database refused when committed, hardened git, log), each git call and each
-    /// ast-grep run limited to 30 s, and <c>$EDITOR</c> from the environment's variables. No LLM (R-SEC-14).
+    /// ast-grep run limited to 30 s (60 s when an edited rule is backtested again, P3-9 (v)), and <c>$EDITOR</c> from the
+    /// environment's variables. No LLM (R-SEC-14).
     /// </summary>
     internal static async Task<Result<ReviewGraph>> OpenReviewAsync(string repositoryRoot, CliEnvironment environment, CancellationToken cancellationToken)
     {
@@ -306,7 +307,7 @@ internal static class CompositionRoot
             return Result<ReviewGraph>.Failure(opened.Error);
         }
 
-        var service = opened.Value.Review(environment.AstGrep, AstGrepTimeout, environment.Variables, new SystemProcessRunner());
+        var service = opened.Value.Review(environment.AstGrep, AstGrepTimeout, BacktestProcessTimeout, environment.Variables, new SystemProcessRunner());
         return Result<ReviewGraph>.Success(new ReviewGraph(service, opened.Value));
     }
 
