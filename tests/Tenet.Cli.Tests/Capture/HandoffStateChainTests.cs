@@ -12,6 +12,10 @@ namespace Tenet.Cli.Tests.Capture;
 // database, and the handoff state is built from that database through SqliteHandoffStore and HandoffStateBuilder.
 public sealed class HandoffStateChainTests : IDisposable
 {
+    // How many times as long 80 edited files may take as 2, on 5,000 commits. Measured in the T5.3 review: the single
+    // pass 1.08 to 1.13, the old scan per file 13.4 to 15.5.
+    private const double MaxFilesRatio = 4.0;
+
     private static readonly IRedactor Redactor = Tenet.Core.Redaction.Redactor.Create([]).Value;
 
     private readonly CaptureRepository repository = CaptureRepository.Create();
@@ -49,33 +53,58 @@ public sealed class HandoffStateChainTests : IDisposable
         Assert.Equal("Replace var with let in src/sum.ts and run the tests.", state.Task!.Value);
     }
 
-    // The post-tool-use hook will call the builder (T5.4), so it must stay well inside the hook budget on a repository
-    // with a long history: 5,000 recorded commits, 40 files edited in the session. The bound is generous on purpose; the
-    // measured time is written to the test output.
+    // The post-tool-use hook will call the builder (T5.4), so the half-done query must read the commits once, not once
+    // per edited file. A wall-clock bound would depend on the machine, so the test compares two builds on the same
+    // machine: 5,000 recorded commits with 80 edited files against the same history with 2. One pass over the commits
+    // costs about the same for both; a scan per file costs many times as much for 80 files. The two builds take turns,
+    // and the fastest of each is compared, so a busy moment of the machine does not land on one side only. The measured
+    // times are written to the test output.
     [Fact]
-    public async Task FR13_TheStateBuildsWellUnderTheHookBudget_With5000Commits()
+    public async Task FR13_HalfDoneFiles_ReadTheCommitsOnce_NotOncePerEditedFile()
     {
-        repository.WriteFixtureTranscript("todo-write.jsonl");
-        Assert.Equal((0, "", ""), repository.Hook("claude-code", "post-tool-use", repository.Payload("PostToolUse")));
-        await AddHistoryAsync(commits: 5000, editedFiles: 40);
+        using var few = CaptureRepository.Create();
+        await CaptureHistoryAsync(few, editedFiles: 2);
+        await CaptureHistoryAsync(repository, editedFiles: 80);
 
-        var first = await BuildAsync();
-        var fastest = TimeSpan.MaxValue;
-        for (var run = 0; run < 3; run++)
+        var fewState = await BuildAsync(few);
+        var manyState = await BuildAsync(repository);
+        var fewTime = TimeSpan.MaxValue;
+        var manyTime = TimeSpan.MaxValue;
+        for (var run = 0; run < 5; run++)
         {
-            var watch = Stopwatch.StartNew();
-            await BuildAsync();
-            fastest = watch.Elapsed < fastest ? watch.Elapsed : fastest;
+            fewTime = Min(fewTime, await TimeBuildAsync(few));
+            manyTime = Min(manyTime, await TimeBuildAsync(repository));
         }
 
-        TestContext.Current.TestOutputHelper?.WriteLine($"fastest of 3 builds: {fastest.TotalMilliseconds:F1} ms");
-        Assert.Equal(20, first.HalfDoneFiles.Count);
-        Assert.True(fastest < TimeSpan.FromMilliseconds(500), $"building took {fastest.TotalMilliseconds:F0} ms");
+        var ratio = manyTime.TotalMilliseconds / fewTime.TotalMilliseconds;
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"fastest of 5 builds: 2 files {fewTime.TotalMilliseconds:F1} ms, 80 files {manyTime.TotalMilliseconds:F1} ms, ratio {ratio:F2}");
+        Assert.Single(fewState.HalfDoneFiles);
+        Assert.Equal(40, manyState.HalfDoneFiles.Count);
+        Assert.True(ratio < MaxFilesRatio, $"80 edited files took {ratio:F2} times as long as 2");
     }
 
-    private async Task<HandoffState> BuildAsync()
+    private static TimeSpan Min(TimeSpan left, TimeSpan right) => left < right ? left : right;
+
+    private static async Task CaptureHistoryAsync(CaptureRepository target, int editedFiles)
     {
-        var built = await new HandoffStateBuilder(new SqliteHandoffStore(repository.Connections), Redactor)
+        target.WriteFixtureTranscript("todo-write.jsonl");
+        Assert.Equal((0, "", ""), target.Hook("claude-code", "post-tool-use", target.Payload("PostToolUse")));
+        await AddHistoryAsync(target, commits: 5000, editedFiles);
+    }
+
+    private static async Task<TimeSpan> TimeBuildAsync(CaptureRepository target)
+    {
+        var watch = Stopwatch.StartNew();
+        await BuildAsync(target);
+        return watch.Elapsed;
+    }
+
+    private Task<HandoffState> BuildAsync() => BuildAsync(repository);
+
+    private static async Task<HandoffState> BuildAsync(CaptureRepository target)
+    {
+        var built = await new HandoffStateBuilder(new SqliteHandoffStore(target.Connections), Redactor)
             .BuildAsync(CaptureRepository.SessionId, CaptureRepository.Token);
         Assert.True(built.IsSuccess);
         return built.Value;
@@ -83,11 +112,11 @@ public sealed class HandoffStateChainTests : IDisposable
 
     // Commits are written in one transaction straight into the table, so the setup is fast. The even edited files are
     // committed after their edit (not half-done); the odd ones only before it (half-done).
-    private async Task AddHistoryAsync(int commits, int editedFiles)
+    private static async Task AddHistoryAsync(CaptureRepository target, int commits, int editedFiles)
     {
         var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
         var editedAt = start.AddMinutes(commits / 2);
-        var aiEdits = new SqliteAiEditStore(repository.Connections);
+        var aiEdits = new SqliteAiEditStore(target.Connections);
         for (var file = 0; file < editedFiles; file++)
         {
             Assert.True((await aiEdits.AddAsync(
@@ -97,7 +126,7 @@ public sealed class HandoffStateChainTests : IDisposable
                 CaptureRepository.Token)).Value);
         }
 
-        await using var connection = await repository.Connections.OpenAsync(CaptureRepository.Token);
+        await using var connection = await target.Connections.OpenAsync(CaptureRepository.Token);
         await using var transaction = connection.BeginTransaction();
         await using var insert = connection.CreateCommand();
         insert.Transaction = transaction;
