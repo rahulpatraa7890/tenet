@@ -92,4 +92,7 @@ public enum ErrorCode
 
     /// <summary>A file that is created only if it does not exist already exists; nothing was written (SPEC.md §7.7; DECISIONS P3-9 w).</summary>
     FileExists,
+
+    /// <summary>An example or statement of a rule from words is blank, over its limits, or the examples lack an invalid or a valid one (SPEC.md §7.17; DECISIONS P3-11).</summary>
+    ExampleInvalid,
 }

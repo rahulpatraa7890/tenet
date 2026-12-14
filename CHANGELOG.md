@@ -150,6 +150,10 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   summary, cost line, failures and "already running" are written to `.tenet/logs/`; "learning is off" is not. It
   is started only when the running program is `tenet` itself (not `dotnet`), and without git's per-hook variables
   (`GIT_INDEX_FILE`, `GIT_DIR` and the like).
+- `tenet learn` accepts `--rule "<statement>"` with `--bad <file>` and `--good <file>` (each at most once). `--bad` or
+  `--good` without `--rule`, and `--rule` with `--detach`, are usage errors (exit 2). Until the confirmation dialogue
+  arrives, `tenet learn --rule` prints `tenet: learn --rule needs its confirmation dialogue, which comes with PLAN
+  T3.11b; nothing was sent.` and exits 2 before opening anything or calling the LLM.
 - The Claude Code Stop hook and the git post-commit hook start `tenet learn` in the background when `learning.auto` is
   on (the default) and the hook's own work succeeded. The background run never holds the hook's output open, so the
   AI tool and git do not wait for it; a start that fails, or a hook already out of time, is logged and the hook goes
