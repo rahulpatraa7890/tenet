@@ -147,6 +147,29 @@ public sealed class StoreBusyTests : IAsyncLifetime
             new CandidateRuleUpdate(database.Redact("s"), database.Redact("r"), [database.Redact("src/*.ts")], database.Redact("{}"), database.Redact("m"), database.Redact("{}")),
             Token));
 
+    [Fact]
+    public async Task ViolationStore_Record_WhileLocked_ReturnsDatabaseBusy() =>
+        AssertBusy(await new SqliteViolationStore(shortWait).RecordAsync(
+            [
+                new NewViolation(
+                    "no-db", RuleMode.Warn, database.Redact("m"), AiTool.ClaudeCode, ViolationSource.Hook, TestKeys.Session1,
+                    database.Redact("src/a.ts"), 1, TestKeys.ContentHash, At, ViolationStatus.Open, null),
+            ],
+            Token));
+
+    [Fact]
+    public async Task ViolationStore_Transition_WhileLocked_ReturnsDatabaseBusy() =>
+        AssertBusy(await new SqliteViolationStore(shortWait).TransitionAsync([1], ViolationStatus.Wrong, null, Token));
+
+    [Fact]
+    public async Task RuleHealthStore_Demote_WhileLocked_ReturnsDatabaseBusy() =>
+        AssertBusy(await new SqliteRuleHealthStore(shortWait).DemoteAsync(
+            new RuleLocalDemotion("no-db", RuleMode.Warn, 0.4, 20, At), Token));
+
+    [Fact]
+    public async Task RuleHealthStore_ClearDemotion_WhileLocked_ReturnsDatabaseBusy() =>
+        AssertBusy(await new SqliteRuleHealthStore(shortWait).ClearDemotionAsync("no-db", Token));
+
     private static CancellationToken Token => StoreDatabase.Token;
 
     private static void AssertBusy<T>(Result<T> result)
