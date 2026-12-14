@@ -1,4 +1,4 @@
--- Migration 009 (T4.1; numbered in merge order, DECISIONS P2-1; becomes 010 if T5.3's 009 merges first): the
+-- Migration 010 (T4.1; numbered in merge order, DECISIONS P2-1; T5.3's handoffs took 009): the
 -- violations and rule_local_demotions tables of ARCHITECTURE.md §5 (DECISIONS W4-d). Never edit this file once
 -- committed; add a new numbered migration instead. Every timestamp is ISO 8601 text in UTC, "O" format (SPEC.md §5.7),
 -- so text order is time order.
