@@ -61,13 +61,19 @@ internal sealed class RepositoryGraph : IDisposable
     /// <summary>
     /// Builds the graph for the repository at <paramref name="repoRoot"/> (which has <c>.tenet/</c>): database
     /// connections wait at most <paramref name="busyTimeout"/> for a lock (SPEC.md §5.7), and git runs through
-    /// <paramref name="gitRunner"/>, which carries the time limit (R-PERF-4). The database is refused when it or a journal
+    /// <paramref name="gitRunner"/>, which carries the time limit (R-PERF-4), by the full path <paramref name="executables"/>
+    /// finds in PATH (DECISIONS G4-b). The database is refused when it or a journal
     /// file is a link, and, when <paramref name="checkTracked"/>, when git tracks it or <c>.tenet</c> is a submodule or
     /// nested repository (SPEC.md §5.7: session-start, post-commit and sync only, so edit-time hooks start no git
     /// process). Fails with the config, link or database error; nothing is written then.
     /// </summary>
     public static async Task<Result<RepositoryGraph>> OpenAsync(
-        string repoRoot, TimeSpan busyTimeout, IProcessRunner gitRunner, bool checkTracked, CancellationToken cancellationToken)
+        string repoRoot,
+        TimeSpan busyTimeout,
+        IProcessRunner gitRunner,
+        IExecutableLocator executables,
+        bool checkTracked,
+        CancellationToken cancellationToken)
     {
         var config = new YamlRepoConfig(repoRoot).Load();
         if (!config.IsSuccess)
@@ -89,10 +95,10 @@ internal sealed class RepositoryGraph : IDisposable
 
         // SPEC.md §5.7: a database a repository committed, or one in a submodule or nested repository at .tenet, is refused
         // before any connection opens it.
-        var git = new GitClient(gitRunner, repoRoot);
+        var git = new GitClient(gitRunner, executables, repoRoot);
         if (checkTracked)
         {
-            var committed = await new CommittedFileGuard(new GitIndex(gitRunner, repoRoot), new Win32ShortNames(), repoRoot)
+            var committed = await new CommittedFileGuard(new GitIndex(gitRunner, executables, repoRoot), new Win32ShortNames(), repoRoot)
                 .CheckAsync(TenetFolder.DatabaseFiles, cancellationToken).ConfigureAwait(false);
             if (!committed.IsSuccess)
             {

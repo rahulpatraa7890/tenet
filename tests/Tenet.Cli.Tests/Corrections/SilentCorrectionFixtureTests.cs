@@ -141,7 +141,7 @@ public sealed class SilentCorrectionFixtureTests : IDisposable
 
     private static CancellationToken Token => CaptureRepository.Token;
 
-    private IGitClient Git => new GitClient(repository.GitProcesses, repository.Root);
+    private IGitClient Git => new GitClient(repository.GitProcesses, GitLocators.OnPath(), repository.Root);
 
     private async Task MigrateAsync() =>
         Assert.True((await new MigrationRunner(repository.Connections, new SystemClock(), TenetMigrations.CreateReader().Read())

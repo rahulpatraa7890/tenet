@@ -83,7 +83,7 @@ public sealed class GitIndexTests : IAsyncLifetime
     {
         var real = new SystemProcessRunner();
         var recording = new RecordingProcessRunner(request => real.RunAsync(request, Token).GetAwaiter().GetResult());
-        IGitIndex hardened = new GitIndex(recording, repository.Root);
+        IGitIndex hardened = new GitIndex(recording, GitLocators.OnPath(), repository.Root);
 
         var result = await hardened.EntriesAsync([".tenet", "TENET~1/tenet.db"], Token);
 

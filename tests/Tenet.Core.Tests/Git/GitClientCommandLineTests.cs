@@ -40,7 +40,7 @@ public sealed class GitClientCommandLineTests
         Assert.NotEmpty(runner.Requests);
         Assert.All(runner.Requests, request =>
         {
-            Assert.Equal("git", request.FileName);
+            Assert.Equal(GitLocators.FixedPath, request.FileName);
             Assert.Equal(
                 ["-C", Root, "--no-lazy-fetch", "--work-tree=" + Root, "-c", "core.fsmonitor=false",
                  "-c", "core.pager=cat", "-c", "core.attributesFile=/dev/null"],
@@ -295,8 +295,9 @@ public sealed class GitClientCommandLineTests
     public void Constructor_RejectsMissingArguments()
     {
         var runner = Scripted(string.Empty);
-        Assert.Throws<ArgumentNullException>(() => new GitClient(null!, Root));
-        Assert.Throws<ArgumentException>(() => new GitClient(runner, " "));
+        Assert.Throws<ArgumentNullException>(() => new GitClient(null!, GitLocators.Fixed(), Root));
+        Assert.Throws<ArgumentNullException>(() => new GitClient(runner, null!, Root));
+        Assert.Throws<ArgumentException>(() => new GitClient(runner, GitLocators.Fixed(), " "));
     }
 
     [Fact]
@@ -387,9 +388,29 @@ public sealed class GitClientCommandLineTests
             entries.Value);
     }
 
-    private static GitClient Client(RecordingProcessRunner runner) => new(runner, Root);
+    // DECISIONS G4-b: git is started only by the full path found in PATH; when there is none, nothing runs, and the call
+    // fails as the start of a missing git does, so hooks fail open and CI fails closed as before (SPEC.md §4).
+    [Fact]
+    public async Task FR19_GitNotFoundInPath_StartsNothing_AndIsAProcessStartFailure()
+    {
+        var runner = Scripted(TwoFilters);
+        var client = new GitClient(runner, new NoPath(), Root);
 
-    private static GitIndex Index(RecordingProcessRunner runner) => new(runner, Root);
+        var results = new[]
+        {
+            (await client.VersionAsync(Token)).Error,
+            (await client.DiffAsync(1 << 24, Token)).Error,
+            (await client.HooksLocationAsync(Token)).Error,
+            (await new GitIndex(runner, new NoPath(), Root).EntriesAsync([".tenet"], Token)).Error,
+        };
+
+        Assert.Empty(runner.Requests);
+        Assert.All(results, error => Assert.Equal(ErrorCode.ProcessStartFailed, error.Code));
+    }
+
+    private static GitClient Client(RecordingProcessRunner runner) => new(runner, GitLocators.Fixed(), Root);
+
+    private static GitIndex Index(RecordingProcessRunner runner) => new(runner, GitLocators.Fixed(), Root);
 
     // The config call gets the given config answer; every other call gets a one-commit log answer.
     private static RecordingProcessRunner Scripted(string configOutput) =>
@@ -417,4 +438,10 @@ public sealed class GitClientCommandLineTests
         "index entries" => Index(runner).EntriesAsync([".tenet/tenet.db"], Token),
         _ => throw new ArgumentOutOfRangeException(nameof(operation)),
     };
+
+    private sealed class NoPath : IExecutableLocator
+    {
+        public Result<string> Locate(string name) =>
+            Result<string>.Failure(new Error(ErrorCode.ProcessStartFailed, $"'{name}' was not found in any folder listed in PATH."));
+    }
 }

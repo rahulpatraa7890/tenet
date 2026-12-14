@@ -98,7 +98,7 @@ internal sealed partial class LearnHandler
 
         var llmConfig = userConfig.Value.Llm;
         var opened = await RepositoryGraph.OpenAsync(
-                repoRoot, SqliteConnectionFactory.DefaultBusyTimeout, new TimeoutProcessRunner(new SystemProcessRunner(), GitTimeout), checkTracked: true, cancellationToken)
+                repoRoot, SqliteConnectionFactory.DefaultBusyTimeout, new TimeoutProcessRunner(new SystemProcessRunner(), GitTimeout), CompositionRoot.Executables(), checkTracked: true, cancellationToken)
             .ConfigureAwait(false);
         if (!opened.IsSuccess)
         {

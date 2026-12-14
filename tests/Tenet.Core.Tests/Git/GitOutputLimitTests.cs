@@ -47,7 +47,7 @@ public sealed class GitOutputLimitTests
         await Client(runner).HooksLocationAsync(Token);
         await Client(runner).HasHeadCommitAsync(Token);
         await Client(runner).LogAsync("HEAD", 2, Token);
-        await new GitIndex(runner, Root).EntriesAsync([".tenet"], Token);
+        await new GitIndex(runner, GitLocators.Fixed(), Root).EntriesAsync([".tenet"], Token);
 
         var matching = runner.Requests.Where(request => Matches(request, call)).ToList();
         Assert.NotEmpty(matching);
@@ -129,7 +129,7 @@ public sealed class GitOutputLimitTests
         Assert.Single(runner.Requests);
     }
 
-    private static GitClient Client(RecordingProcessRunner runner) => new(runner, Root);
+    private static GitClient Client(RecordingProcessRunner runner) => new(runner, GitLocators.Fixed(), Root);
 
     private static string Commit(string sha, string message) =>
         "\0" + sha + "\0" + "2026-11-25T10:00:00+00:00\0" + "Ann\0" + message + "\n\0" + "\nf.txt\0";

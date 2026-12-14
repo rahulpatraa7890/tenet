@@ -6,6 +6,18 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-13 (programs found in PATH only, branch `fix/exe-path-lookup`): G4-b
+
+Tenet started git by the bare name `git`. On Windows, `Process.Start` (CreateProcess) looks for a bare name in the
+folder of the running program and then in the current folder before PATH; .NET on Linux and macOS also looks in the
+current folder before PATH. For a hook and most verbs the current folder is the repository root, which is untrusted
+(R-SEC-9), so a `git.exe` (Windows) or executable `git` (Unix) committed at the root of a repository ran in place of
+git on every hook call.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| G4-b | (owner, 2026-12-13) A program Tenet starts by a bare name is found through the folders the `PATH` environment variable lists, in order, and nothing else: never the current folder, the folder of `tenet` itself or anything from the repository. One reusable locator, `IExecutableLocator` in `Tenet.Core` (implementation `PathExecutableLocator`), does this; git is its first user and `$EDITOR` (T3.9) will use it too. The hardened git builder starts git by the full path the locator returns. Rules: an empty or relative PATH entry (`""`, `.`, `bin`, on Windows also `C:bin`) names a folder below the current one and is skipped; a name with a folder, a drive or a `.`/`..` is refused; on Windows only `<name>.exe` is a program (as CreateProcess already did for a bare name; `PATHEXT` is not used, because a `.cmd` or `.bat` runs through `cmd.exe`, which reads the arguments as a shell would, R-AOT-5), and quotes around a PATH entry are removed; on Unix the file must have an execute bit. The answer is kept for the locator's lifetime; the composition roots make one per object graph, so a hook looks for git once per process. Not found: the git call fails with `ProcessStartFailed` before any process starts, exactly as the start of a missing git did, so `doctor` reports "git was not found" and a hook fails open (§4). Tests: `PathExecutableLocatorTests` (PATH rules) and `PlantedGitProgramTests` (a real `tenet doctor` run in a repository whose root holds a planted git program, on Windows a copy of `hostname.exe` named `git.exe`, on Unix a marker-writing script; it fails without this change) | SPEC §7.13 (Programs started by name), this file |
+
 ## Decided by the owner on 2026-12-12 (T4.2 review recommendations, branch `task/T4.2`): W4-c
 
 | # | Decision | Recorded in |
