@@ -67,7 +67,7 @@ internal static class HookCompositionRoot
             startTimestamp,
             new SystemProcessRunner());
         var code = Guard(() => RunAsync(args, openInput, output, error, workingDirectory, settings), WatchdogLimit(elapsed));
-        HookDiagnostics.Mark("exit");
+        HookDiagnostics.Mark("exit opens=" + Tenet.Core.Storage.SqliteConnectionFactory.DiagOpens);
         HookDiagnostics.Flush(string.Join(' ', args));
         return code;
     }

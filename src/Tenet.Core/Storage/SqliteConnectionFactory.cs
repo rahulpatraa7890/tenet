@@ -113,8 +113,11 @@ public sealed class SqliteConnectionFactory : ISqliteConnectionFactory
         return uri.ToString();
     }
 
+    public static int DiagOpens; // TEMPORARY diagnostic
+
     private async Task<SqliteConnection> OpenAsync(string connectionString, string pragmas, CancellationToken cancellationToken)
     {
+        Interlocked.Increment(ref DiagOpens);
         var connection = Create(connectionString);
         try
         {
