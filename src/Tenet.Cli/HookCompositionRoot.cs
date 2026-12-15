@@ -153,6 +153,7 @@ internal static class HookCompositionRoot
         Func<string> workingDirectory,
         HookSettings settings)
     {
+        HookDiagnostics.Mark("runasync-start");
         var registry = new HookAdapterRegistry([new ClaudeCodeHookAdapter(), new GitHookAdapter()]);
         var usage = $"usage: tenet hook <{string.Join('|', registry.Tools)}> <event>";
 
@@ -181,6 +182,7 @@ internal static class HookCompositionRoot
 
         var entryPoint = new HookEntryPoint(
             adapter.Value, (request, cancellationToken) => CaptureAsync(request, settings, cancellationToken), settings.Budget, settings.MaximumBudget);
+        HookDiagnostics.Mark("entry-built");
         using var input = openInput();
         var result = await entryPoint.RunAsync(hookEvent, input, workingDirectory(), CancellationToken.None).ConfigureAwait(false);
         return await WriteAsync(result, output, error).ConfigureAwait(false);
@@ -192,6 +194,7 @@ internal static class HookCompositionRoot
     /// </summary>
     private static async Task<Result<HookResponse>> CaptureAsync(HookRequest request, HookSettings settings, CancellationToken cancellationToken)
     {
+        HookDiagnostics.Mark("payload-read");
         if (TenetFolder.FindRepositoryRoot(request.WorkingDirectory) is not { } repoRoot)
         {
             return Result<HookResponse>.Success(HookResponse.Nothing);
