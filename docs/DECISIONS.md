@@ -6,6 +6,16 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-15 (violations key without the line): T4.3-1
+
+A review for T4.3 found that the violations key of W4-d T4.1 (2) holds `line`. A line inserted above an unchanged
+violation would then store a second open row at the new line, and the old row would never be fixed, because a hit
+with the same content hash still exists (W4-d T4.3 (1)). Migration 010 had not reached `main`, so it is changed in place.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| T4.3-1 | (owner, 2026-12-15, option a) The violations unique key is `(rule_id, file, coalesce(session_id,''), source, content_hash, occurrence)`, replacing W4-d T4.1 (2). `occurrence` is the 0-based index of that content hash among the rule's hits in that file, in line order, so identical lines stay distinct. `line` stays a plain column: when a hit matches a stored row, the row is kept and its line is updated to the latest position. The "same … line" of W4-e T4.3 now means the same key. Rejected: (b) reuse a row found at another line before inserting; (c) accept the duplicates and dedupe them in health and profiles | SPEC §7.8 step 6; ARCHITECTURE §5 (applied by T4.1; migration 010 changed in place before it reached `main`) |
+
 ## Decided by the owner on 2026-12-13 (phase-4 question batch for T4.1, T4.3, T4.5, T4.6, T4.9): W4-d
 
 A read-only pre-flight scan of `main` @ 0f5fb49 (with the committed docs of `task/T4.2`, `task/T4.4` and `task/T3.7`)
