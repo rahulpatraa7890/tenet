@@ -30,7 +30,7 @@ internal static class HookDiagnostics
     {
         if (Environment.GetEnvironmentVariable("TENET_DIAG_TIMINGS") is { Length: > 0 } path)
         {
-            File.AppendAllText(path, DateTime.UtcNow.ToString("HH:mm:ss.fff") + " pid " + Environment.ProcessId + " " + label + "\n" + Lines);
+            File.AppendAllText(path, DateTime.UtcNow.ToString("HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture) + " pid " + Environment.ProcessId + " " + label + "\n" + Lines);
         }
     }
 }
