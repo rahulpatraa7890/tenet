@@ -5,8 +5,8 @@ using Tenet.Core.Storage;
 namespace Tenet.Core.Tests.Storage;
 
 // SPEC.md §7.8 steps 4, 6 and 7, ARCHITECTURE.md §5 and DECISIONS W4-d T4.1: violations are recorded once per rule,
-// file, line, session, source and content hash, each batch in one short transaction, and move only through the
-// violation lifecycle (R-PAT-8).
+// file, session, source, content hash and occurrence (not line; DECISIONS T4.3-1), each batch in one short
+// transaction, and move only through the violation lifecycle (R-PAT-8).
 public sealed class SqliteViolationStoreTests : IAsyncLifetime
 {
     private const string OtherHash = "1f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
@@ -35,7 +35,7 @@ public sealed class SqliteViolationStoreTests : IAsyncLifetime
         var violation = Assert.Single(recorded.Value);
         Assert.Equal(
             new Violation(violation.Id, "no-db", RuleMode.Warn, "claude-opus", AiTool.ClaudeCode, ViolationSource.Hook, TestKeys.Session1,
-                "src/routes/a.ts", 12, TestKeys.ContentHash, At, ViolationStatus.Open, null),
+                "src/routes/a.ts", 12, TestKeys.ContentHash, 0, At, ViolationStatus.Open, null),
             violation);
         Assert.Equal(violation, (await store.GetAsync(violation.Id, Token)).Value);
     }
@@ -50,6 +50,34 @@ public sealed class SqliteViolationStoreTests : IAsyncLifetime
         Assert.Equal(first.Value, second.Value);
         Assert.Equal(1L, await database.ScalarAsync("SELECT COUNT(*) FROM violations;"));
     }
+
+    // DECISIONS T4.3-1: a line inserted above an unchanged violation keeps its row; only the line moves.
+    [Fact]
+    public async Task FR10_AViolationMovedToAnotherLine_KeepsItsRow_WithTheLineUpdated()
+    {
+        var first = (await store.RecordAsync([New()], Token)).Value[0];
+
+        var moved = (await store.RecordAsync([New() with { Line = 13, Timestamp = At.AddMinutes(1) }], Token)).Value[0];
+
+        Assert.Equal(first with { Line = 13 }, moved);
+        Assert.Equal(moved, (await store.GetAsync(first.Id, Token)).Value);
+        Assert.Equal(1L, await database.ScalarAsync("SELECT COUNT(*) FROM violations;"));
+    }
+
+    // DECISIONS T4.3-1: identical lines in one file are told apart by their occurrence.
+    [Fact]
+    public async Task FR10_TwoIdenticalLinesInOneFile_AreTwoViolations()
+    {
+        var recorded = (await store.RecordAsync([New(), New() with { Line = 14, Occurrence = 1 }], Token)).Value;
+
+        Assert.NotEqual(recorded[0].Id, recorded[1].Id);
+        Assert.Equal([(12, 0), (14, 1)], recorded.Select(violation => (violation.Line, violation.Occurrence)));
+        Assert.Equal(2L, await database.ScalarAsync("SELECT COUNT(*) FROM violations;"));
+    }
+
+    [Fact]
+    public async Task Record_ANegativeOccurrence_IsABug() =>
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.RecordAsync([New() with { Occurrence = -1 }], Token));
 
     [Fact]
     public async Task FR10_ASessionlessViolation_IsAlsoRecordedOnce()
@@ -230,7 +258,7 @@ public sealed class SqliteViolationStoreTests : IAsyncLifetime
     [Fact]
     public async Task FR21_Transition_ToBypassed_KeepsTheReason()
     {
-        var ids = (await store.RecordAsync([New(), New() with { Line = 30 }], Token)).Value.Select(violation => violation.Id).ToList();
+        var ids = (await store.RecordAsync([New(), New() with { Line = 30, Occurrence = 1 }], Token)).Value.Select(violation => violation.Id).ToList();
 
         var moved = await store.TransitionAsync(ids, ViolationStatus.Bypassed, database.Redact("release hotfix"), Token);
 
@@ -245,7 +273,7 @@ public sealed class SqliteViolationStoreTests : IAsyncLifetime
     [Fact]
     public async Task FR12_MarkingAWrongViolationAgain_IsTransitionNotAllowed_AndChangesNothing()
     {
-        var ids = (await store.RecordAsync([New(), New() with { Line = 30 }], Token)).Value.Select(violation => violation.Id).ToList();
+        var ids = (await store.RecordAsync([New(), New() with { Line = 30, Occurrence = 1 }], Token)).Value.Select(violation => violation.Id).ToList();
         await store.TransitionAsync([ids[0]], ViolationStatus.Wrong, null, Token);
 
         var moved = await store.TransitionAsync(ids, ViolationStatus.NotWanted, null, Token);
@@ -310,6 +338,7 @@ public sealed class SqliteViolationStoreTests : IAsyncLifetime
         database.Redact("src/routes/a.ts"),
         12,
         TestKeys.ContentHash,
+        0,
         At,
         ViolationStatus.Open,
         null);

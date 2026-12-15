@@ -143,6 +143,7 @@ public sealed class SqliteRuleHealthStoreTests : IAsyncLifetime
                     database.Redact("src/a.ts"),
                     line,
                     TestKeys.ContentHash,
+                    line,
                     at ?? Now.AddDays(-1),
                     start,
                     start == ViolationStatus.Suppressed ? database.Redact("ok") : null),

@@ -8,21 +8,22 @@ namespace Tenet.Core.Storage;
 /// <summary>The <c>violations</c> table behind <see cref="IViolationStore"/> (R-PAT-4; ARCHITECTURE.md §5; DECISIONS W4-d).</summary>
 public sealed class SqliteViolationStore : IViolationStore
 {
-    private const string Columns = "id, rule_id, mode, model, tool, source, session_id, file, line, content_hash, ts, status, reason";
+    private const string Columns = "id, rule_id, mode, model, tool, source, session_id, file, line, content_hash, occurrence, ts, status, reason";
 
-    // DO NOTHING on the unique key violations_key only: a CHECK failure is still an error.
+    // On the unique key violations_key only, the stored row is kept and only its line moves to the hit's latest
+    // position (DECISIONS T4.3-1); a CHECK failure is still an error.
     private const string Insert =
         """
-        INSERT INTO violations (rule_id, mode, model, tool, source, session_id, file, line, content_hash, ts, status, reason)
-        VALUES ($rule_id, $mode, $model, $tool, $source, $session_id, $file, $line, $content_hash, $ts, $status, $reason)
-        ON CONFLICT DO NOTHING;
+        INSERT INTO violations (rule_id, mode, model, tool, source, session_id, file, line, content_hash, occurrence, ts, status, reason)
+        VALUES ($rule_id, $mode, $model, $tool, $source, $session_id, $file, $line, $content_hash, $occurrence, $ts, $status, $reason)
+        ON CONFLICT (rule_id, file, coalesce(session_id, ''), source, content_hash, occurrence) DO UPDATE SET line = excluded.line;
         """;
 
     private const string SelectByKey =
         $"""
         SELECT {Columns} FROM violations
-        WHERE rule_id = $rule_id AND file = $file AND line = $line AND coalesce(session_id, '') = coalesce($session_id, '')
-          AND source = $source AND content_hash = $content_hash;
+        WHERE rule_id = $rule_id AND file = $file AND coalesce(session_id, '') = coalesce($session_id, '')
+          AND source = $source AND content_hash = $content_hash AND occurrence = $occurrence;
         """;
 
     private const string SelectById = $"SELECT {Columns} FROM violations WHERE id = $id;";
@@ -143,7 +144,7 @@ public sealed class SqliteViolationStore : IViolationStore
             cancellationToken);
     }
 
-    // A wrong mode, line or reason is the caller's bug, not an expected failure (R-PAT-9).
+    // A wrong mode, line, occurrence or reason is the caller's bug, not an expected failure (R-PAT-9).
     private static void CheckArguments(NewViolation violation)
     {
         ArgumentNullException.ThrowIfNull(violation);
@@ -155,6 +156,7 @@ public sealed class SqliteViolationStore : IViolationStore
         }
 
         ArgumentOutOfRangeException.ThrowIfLessThan(violation.Line, 1, nameof(violation));
+        ArgumentOutOfRangeException.ThrowIfNegative(violation.Occurrence, nameof(violation));
         CheckReason(violation.Status, violation.Reason);
     }
 
@@ -186,6 +188,7 @@ public sealed class SqliteViolationStore : IViolationStore
         ("$file", violation.File.Value),
         ("$line", violation.Line),
         ("$content_hash", violation.ContentHash),
+        ("$occurrence", violation.Occurrence),
         ("$ts", StoredTime.ToText(violation.Timestamp)),
         ("$status", ColumnValues.ViolationStatus.ToText(violation.Status)),
         ("$reason", violation.Reason?.Value),
@@ -202,7 +205,8 @@ public sealed class SqliteViolationStore : IViolationStore
         reader.GetString(7),
         reader.GetInt32(8),
         reader.GetString(9),
-        StoredTime.FromText(reader.GetString(10)),
-        ColumnValues.ViolationStatus.FromText(reader.GetString(11)),
-        reader.GetStringOrNull(12));
+        reader.GetInt32(10),
+        StoredTime.FromText(reader.GetString(11)),
+        ColumnValues.ViolationStatus.FromText(reader.GetString(12)),
+        reader.GetStringOrNull(13));
 }
