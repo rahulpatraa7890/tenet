@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 using Tenet.Core.Domain;
 using Tenet.Core.Handoff;
@@ -12,9 +11,8 @@ namespace Tenet.Cli.Tests.Capture;
 // database, and the handoff state is built from that database through SqliteHandoffStore and HandoffStateBuilder.
 public sealed class HandoffStateChainTests : IDisposable
 {
-    // How many times as long 80 edited files may take as 2, on 5,000 commits. Measured in the T5.3 review: the single
-    // pass 1.08 to 1.13, the old scan per file 13.4 to 15.5.
-    private const double MaxFilesRatio = 4.0;
+    // How many times the SQLite work of 2 edited files the build for 80 may do, on 5,000 commits.
+    private const double MaxWorkRatio = 4.0;
 
     private static readonly IRedactor Redactor = Tenet.Core.Redaction.Redactor.Create([]).Value;
 
@@ -54,11 +52,10 @@ public sealed class HandoffStateChainTests : IDisposable
     }
 
     // The post-tool-use hook will call the builder (T5.4), so the half-done query must read the commits once, not once
-    // per edited file. A wall-clock bound would depend on the machine, so the test compares two builds on the same
-    // machine: 5,000 recorded commits with 80 edited files against the same history with 2. One pass over the commits
-    // costs about the same for both; a scan per file costs many times as much for 80 files. The two builds take turns,
-    // and the fastest of each is compared, so a busy moment of the machine does not land on one side only. The measured
-    // times are written to the test output.
+    // per edited file. The test counts SQLite's work (virtual machine steps, through SQLite's progress hook) instead of
+    // timing it, so the result does not depend on the machine or how busy it is: 5,000 recorded commits with 80 edited
+    // files against the same history with 2. One pass over the commits costs about the same for both; a scan per file
+    // costs many times as much for 80 files. The counts are written to the test output.
     [Fact]
     public async Task FR13_HalfDoneFiles_ReadTheCommitsOnce_NotOncePerEditedFile()
     {
@@ -66,25 +63,17 @@ public sealed class HandoffStateChainTests : IDisposable
         await CaptureHistoryAsync(few, editedFiles: 2);
         await CaptureHistoryAsync(repository, editedFiles: 80);
 
-        var fewState = await BuildAsync(few);
-        var manyState = await BuildAsync(repository);
-        var fewTime = TimeSpan.MaxValue;
-        var manyTime = TimeSpan.MaxValue;
-        for (var run = 0; run < 5; run++)
-        {
-            fewTime = Min(fewTime, await TimeBuildAsync(few));
-            manyTime = Min(manyTime, await TimeBuildAsync(repository));
-        }
+        var (fewState, fewWork) = await CountBuildAsync(few);
+        var (manyState, manyWork) = await CountBuildAsync(repository);
 
-        var ratio = manyTime.TotalMilliseconds / fewTime.TotalMilliseconds;
+        var ratio = (double)manyWork / fewWork;
         TestContext.Current.TestOutputHelper?.WriteLine(
-            $"fastest of 5 builds: 2 files {fewTime.TotalMilliseconds:F1} ms, 80 files {manyTime.TotalMilliseconds:F1} ms, ratio {ratio:F2}");
+            $"SQLite work in progress calls of {CountingConnectionFactory.InstructionsPerCall} steps: 2 files {fewWork}, 80 files {manyWork}, ratio {ratio:F2}");
         Assert.Single(fewState.HalfDoneFiles);
         Assert.Equal(40, manyState.HalfDoneFiles.Count);
-        Assert.True(ratio < MaxFilesRatio, $"80 edited files took {ratio:F2} times as long as 2");
+        Assert.True(fewWork > 0, "the progress hook counted no work");
+        Assert.True(ratio < MaxWorkRatio, $"80 edited files took {ratio:F2} times the SQLite work of 2");
     }
-
-    private static TimeSpan Min(TimeSpan left, TimeSpan right) => left < right ? left : right;
 
     private static async Task CaptureHistoryAsync(CaptureRepository target, int editedFiles)
     {
@@ -93,18 +82,18 @@ public sealed class HandoffStateChainTests : IDisposable
         await AddHistoryAsync(target, commits: 5000, editedFiles);
     }
 
-    private static async Task<TimeSpan> TimeBuildAsync(CaptureRepository target)
+    private static async Task<(HandoffState State, long Work)> CountBuildAsync(CaptureRepository target)
     {
-        var watch = Stopwatch.StartNew();
-        await BuildAsync(target);
-        return watch.Elapsed;
+        var counting = new CountingConnectionFactory(target.Connections);
+        var state = await BuildAsync(counting);
+        return (state, counting.Calls);
     }
 
-    private Task<HandoffState> BuildAsync() => BuildAsync(repository);
+    private Task<HandoffState> BuildAsync() => BuildAsync(repository.Connections);
 
-    private static async Task<HandoffState> BuildAsync(CaptureRepository target)
+    private static async Task<HandoffState> BuildAsync(ISqliteConnectionFactory connections)
     {
-        var built = await new HandoffStateBuilder(new SqliteHandoffStore(target.Connections), Redactor)
+        var built = await new HandoffStateBuilder(new SqliteHandoffStore(connections), Redactor)
             .BuildAsync(CaptureRepository.SessionId, CaptureRepository.Token);
         Assert.True(built.IsSuccess);
         return built.Value;
