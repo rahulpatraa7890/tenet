@@ -11,10 +11,12 @@ using Tenet.Cli.Doctor;
 using Tenet.Cli.Init;
 using Tenet.Cli.Learn;
 using Tenet.Cli.Logging;
+using Tenet.Cli.ModeChange;
 using Tenet.Cli.Review;
 using Tenet.Cli.RuleTest;
 using Tenet.Cli.Sync;
 using Tenet.Cli.Uninstall;
+using Tenet.Cli.Wrong;
 using Tenet.Core.Config;
 using Tenet.Core.Doctor;
 using Tenet.Core.Git;
@@ -28,6 +30,7 @@ using Tenet.Core.Results;
 using Tenet.Core.Storage;
 using Tenet.Core.Time;
 using Tenet.Handoff.AgentsBlock;
+using Tenet.Profiles.Feedback;
 
 namespace Tenet.Cli;
 
@@ -111,7 +114,11 @@ internal static class CompositionRoot
             environment.Error,
             () => environment.WorkingDirectory,
             (repositoryRoot, cancellationToken) => OpenReviewAsync(repositoryRoot, environment, cancellationToken))));
+        root.Subcommands.Add(WrongCommand.Create((id, reason, cancellationToken) =>
+            new WrongHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, OpenWrongAsync).RunAsync(id, reason, cancellationToken)));
         var rule = new Command("rule", "Work with the approved rules in .tenet/rules.");
+        rule.Subcommands.Add(RuleModeCommand.Create((ruleId, mode, cancellationToken) =>
+            new RuleModeHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, OpenRuleModeChange).RunAsync(ruleId, mode, cancellationToken)));
         rule.Subcommands.Add(RuleTestCommand.Create((ruleId, cancellationToken) => RunRuleTestAsync(environment, ruleId, cancellationToken)));
         root.Subcommands.Add(rule);
         return root;
@@ -330,6 +337,63 @@ internal static class CompositionRoot
 
         var service = opened.Value.Review(environment.AstGrep, AstGrepTimeout, BacktestProcessTimeout, environment.Variables, new SystemProcessRunner());
         return Result<ReviewGraph>.Success(new ReviewGraph(service, opened.Value));
+    }
+
+    /// <summary>
+    /// The marking of <c>tenet wrong</c> for the repository at <paramref name="repositoryRoot"/> (SPEC.md §7.12; DECISIONS
+    /// W4-d T4.9 (1)): its database, refused when it is a link or git tracks it (§5.7), or null when there is none yet,
+    /// which is not created. No config, git history, ast-grep or LLM.
+    /// </summary>
+    internal static async Task<Result<FalseAlarmMarking?>> OpenWrongAsync(string repositoryRoot, CancellationToken cancellationToken)
+    {
+        var database = await RepositoryDatabase.OpenExistingAsync(repositoryRoot, GitRunner(), Executables(), new SystemClock(), cancellationToken)
+            .ConfigureAwait(false);
+        if (!database.IsSuccess)
+        {
+            return Result<FalseAlarmMarking?>.Failure(database.Error);
+        }
+
+        return Result<FalseAlarmMarking?>.Success(database.Value is { } connections ? new FalseAlarmMarking(new SqliteViolationStore(connections)) : null);
+    }
+
+    /// <summary>
+    /// The change of <c>tenet rule mode</c> for the repository at <paramref name="repositoryRoot"/> (SPEC.md §2, §5.5, §7.12;
+    /// DECISIONS W4-d T4.9): the rule files, the AGENTS.md block writer with the repo config's redaction, and the database,
+    /// opened only after the rule file is written and never created. No rule test, ast-grep or LLM; an invalid config is
+    /// the failure.
+    /// </summary>
+    internal static Result<RuleModeChange> OpenRuleModeChange(string repositoryRoot)
+    {
+        var config = new YamlRepoConfig(repositoryRoot).Load();
+        if (!config.IsSuccess)
+        {
+            return Result<RuleModeChange>.Failure(config.Error);
+        }
+
+        var redactor = Redactor.Create(config.Value.Redaction.ExtraPatterns);
+        if (!redactor.IsSuccess)
+        {
+            return Result<RuleModeChange>.Failure(redactor.Error);
+        }
+
+        async Task<Result<RuleModeStores?>> OpenDatabaseAsync(CancellationToken cancellationToken)
+        {
+            var database = await RepositoryDatabase.OpenExistingAsync(repositoryRoot, GitRunner(), Executables(), new SystemClock(), cancellationToken)
+                .ConfigureAwait(false);
+            if (!database.IsSuccess)
+            {
+                return Result<RuleModeStores?>.Failure(database.Error);
+            }
+
+            return Result<RuleModeStores?>.Success(database.Value is { } connections
+                ? new RuleModeStores(new SqliteRuleHealthStore(connections), new SqliteRuleIndex(connections))
+                : null);
+        }
+
+        var files = new GuardedFiles();
+        var ruleFiles = new YamlRuleFileStore(repositoryRoot, files);
+        return Result<RuleModeChange>.Success(
+            new RuleModeChange(ruleFiles, new AgentsBlockWriter(repositoryRoot, ruleFiles, files, redactor.Value), OpenDatabaseAsync, redactor.Value));
     }
 
     private static GitClient CreateGitClient(string repositoryRoot, IExecutableLocator executables) =>

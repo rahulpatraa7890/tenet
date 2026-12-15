@@ -254,6 +254,18 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   <n> cluster(s) closed as not expressible.` (also logged). Running out of `llm.call_budget` stops it cleanly (exit 0,
   candidates already stored are kept); any other failure while generating, backtesting, labelling or storing stops it
   with exit 1, keeping the candidates already stored. Its git calls and ast-grep runs each have a 60 s limit.
+- `tenet wrong <violation-id> --reason mismatch|not-wanted` marks one violation as a false alarm: `mismatch` when the
+  pattern matched wrongly, `not-wanted` when the rule is right but not wanted there. It prints
+  `tenet: violation <id> marked <reason>.` (exit 0). An unknown id, or no Tenet database yet, is exit 1; so is a
+  violation that is not open or fixed, or one of a rule in shadow mode, with the reason. An id that is not a number or
+  another reason word is exit 2. It does not create the database.
+- `tenet rule mode <rule-id> <off|shadow|warn|block>` sets a rule's mode in `.tenet/rules/<rule-id>.yml` (only `mode`
+  changes; `approved_by` and `approved_at` stay), clears the rule's local demotion (with a note), rebuilds the rules
+  index and updates the AGENTS.md block (with a note to run `tenet init` when AGENTS.md has no block). It runs no rule
+  test and no ast-grep. It prints `tenet: <id> mode set to <mode>.`, or `tenet: <id> is already <mode>.` and writes
+  nothing. A database or AGENTS.md step that fails after the rule file was written is a note, so `off` always works.
+  Exit 1 for an unknown rule id or a rule file that cannot be written; exit 2 for an id that is not a rule id, a mode
+  word that is not one of the four, a rule file or rules folder that does not load, or an invalid repo config.
 
 ### Changed
 

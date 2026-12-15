@@ -6,6 +6,19 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Proposed on 2026-12-15 (T4.9 agent's choices, for the owner's review): T4.9-a
+
+Building `tenet wrong` and `tenet rule mode` on W4-d T4.9 (1)-(4) and W4-f T4.9-1 needed the choices below, where the
+documents are silent. They are written into SPEC §7.12 (Details) and wait for the owner's approval.
+
+| # | Choice | Reason | Recorded in |
+|---|---|---|---|
+| T4.9-a1 | (proposed) `tenet rule mode` writes the rule file first, then clears the local demotion, rebuilds the rules index (it holds `mode`) and updates the AGENTS.md block. A failure of any later step, also a database that cannot be opened, is a note and the exit stays 0; a rule file that cannot be written is exit 1 and nothing else is touched | W4-d T4.9 (2) "`off` must always work"; the approval precedent P3-9 (q); clearing the demotion before the file could raise the effective mode when the write then fails | SPEC §7.12 (Details) |
+| T4.9-a2 | (proposed) Setting the current mode also keeps an existing local demotion: "writes nothing" includes the database. The developer clears it in `tenet review` (T4.10) or sets another mode | Literal reading of W4-d T4.9 (4) | SPEC §7.12 (Details) |
+| T4.9-a3 | (proposed) Neither verb creates `.tenet/tenet.db`. With no database, `tenet wrong` is "unknown id" (W4-d T4.9 (1)) and `tenet rule mode` has no demotion to clear and no index to rebuild. An existing database is opened with the link and git-tracked checks of §5.7 and migrated, as `tenet review` does; a setup error (link, tracked database, newer database, config) is exit 2 and another database failure exit 1, as in `tenet review` (P3-9 (r)) | §5.7's list of where the git-tracked check runs does not name the developer verbs; `review`, `backtest` and `learn` already run it | SPEC §7.12 (Details) |
+| T4.9-a4 | (proposed) The health evaluation at the end of `tenet wrong` (W4-f T4.9-1, T4.10-1) and its demotion announcement (T4.10-5) are wired by T4.10, which builds `IRuleHealthService`; T4.9 only marks the row | Plan order: the health service does not exist before T4.10 | SPEC §7.12 (Details) |
+| T4.9-a5 | (proposed) `RuleModeLifecycle` (R-PAT-8, Core): the one transition function of a rule's mode, with the actor `Developer` (any other mode) or `Tenet` (only lower); `tenet rule mode` moves as `Developer`, and T4.10's demotion is to move as `Tenet` | R-PAT-8 names the rule-mode lifecycle; hard rule 12 | Code (`Tenet.Core/Domain`) |
+
 ## Decided by the owner on 2026-12-15 (spec-gap sweep for T4.3 … T6.7): W4-f
 
 A read-only pre-flight scan of `main` @ bdf0c54 (with `merge/queue`, `task/T4.7`, `task/T6.9` and `task/T3.13`) asked 64
