@@ -12,7 +12,8 @@ namespace Tenet.Cli.Check;
 /// folder and prints the report in the chosen format. Exit codes, the highest that applies: 3 when the check could not run
 /// (a git, engine or database failure, a refused database under <c>--ci</c>, a shallow CI checkout); 2 for a usage or config
 /// error (two modes, a bad <c>--files</c> path, no <c>.tenet/</c>, an invalid repo config, a rule file or the rules
-/// folder that does not load, the other rules still being checked); 1 for a block-mode violation or a failing rule test; else 0.
+/// folder that does not load, the other rules still being checked); 1 for a block-mode violation or a failing rule test; else 0. After a
+/// plain check, rule health demotions and a health failure note go to stderr and never change the exit code.
 /// </summary>
 internal sealed class CheckHandler
 {
@@ -103,9 +104,25 @@ internal sealed class CheckHandler
 
         var report = checkedReport.Value;
         await writers[options.Format].WriteAsync(report, output, error).ConfigureAwait(false);
+        await AnnounceHealthAsync(report).ConfigureAwait(false);
         return report.RuleFileFailures.Count > 0 ? VerbExitCode.UsageOrConfigError
             : report.HasBlockViolation || report.RuleTestFailed ? VerbExitCode.NotDone
             : VerbExitCode.Success;
+    }
+
+    // Rule health after a plain check (SPEC.md §7.8, §7.12): each demotion is announced, and a failure is only a note; neither
+    // changes the exit code. Both go to stderr in every format, so stdout stays the report (DECISIONS T4.5-a6).
+    private async Task AnnounceHealthAsync(CheckReport report)
+    {
+        if (report.HealthFailure is { } failure)
+        {
+            await error.WriteLineAsync("tenet check: note: rule health was not evaluated: " + TerminalText.Escape(failure.Message.ReplaceLineEndings(" "))).ConfigureAwait(false);
+        }
+
+        foreach (var notice in report.Demotions)
+        {
+            await error.WriteLineAsync(TerminalText.Escape(notice.Text)).ConfigureAwait(false);
+        }
     }
 
     // A missing ast-grep beside tenet is named, so the fix is clear (DECISIONS P3-3 d).

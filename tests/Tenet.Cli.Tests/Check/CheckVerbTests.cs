@@ -128,6 +128,36 @@ public sealed class CheckVerbTests : IDisposable
         Assert.Contains("\"file\": \"src/routes/a.ts\"", stdout, StringComparison.Ordinal);
     }
 
+    // SPEC.md §7.8 Details, §7.12: rule health is evaluated after a plain check for the rules it ran; a demotion is announced
+    // on stderr, so stdout (text, JSON) stays the report (DECISIONS T4.5-a6).
+    [Fact]
+    public void FR17_APlainCheck_EvaluatesRuleHealth_AndAnnouncesADemotion()
+    {
+        Write(".tenet/config.yml", "version: 1\nrules:\n  health_min_sample: 1\n  max_false_alarm_rate: 0.10\n");
+        Write("src/routes/a.ts", "db.query(1);\n// tenet-ignore: no-db reviewed\ndb.query(2);\n");
+
+        var (exitCode, stdout, stderr) = Check("--format", "json");
+
+        Assert.True(exitCode == 0, stdout + stderr);
+        Assert.Contains("tenet: rule no-db demoted locally to shadow (false alarms 1/2); see tenet review", stderr, StringComparison.Ordinal);
+        Assert.DoesNotContain("demoted", stdout, StringComparison.Ordinal);
+    }
+
+    // CI always uses the mode in the rule file: no health evaluation, no demotion (SPEC.md §7.8, §7.12).
+    [Fact]
+    public void FR17_ACiCheck_NeverEvaluatesRuleHealth()
+    {
+        Write(".tenet/config.yml", "version: 1\nrules:\n  health_min_sample: 1\n  max_false_alarm_rate: 0.10\n");
+        WriteRuleTests("no-db");
+        Commit("src/routes/a.ts", "db.query(1);\n// tenet-ignore: no-db reviewed\ndb.query(2);\n");
+
+        var (exitCode, stdout, stderr) = Check("--ci");
+
+        Assert.True(exitCode == 0, stdout + stderr);
+        Assert.DoesNotContain("demoted", stderr, StringComparison.Ordinal);
+        Assert.Contains("src/routes/a.ts:1", stdout, StringComparison.Ordinal);
+    }
+
     // --all: every line of every tracked and untracked file, and unused tenet-ignore comments.
     [Fact]
     public void FR10_All_ChecksEveryLine_AndReportsUnusedSuppressions()

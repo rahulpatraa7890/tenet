@@ -1,5 +1,6 @@
 using Tenet.Checks.RuleTests;
 using Tenet.Core.Checks;
+using Tenet.Core.Results;
 
 namespace Tenet.Checks.Runs;
 
@@ -18,4 +19,10 @@ public sealed record CheckReport(CheckRunResult Run, IReadOnlyList<RuleFileFailu
     /// one of <see cref="RuleFileFailures"/> instead).
     /// </summary>
     public bool RuleTestFailed => RuleTests is { } tests && (tests.Rules.Any(rule => !rule.Passed) || tests.TestProblems.Count > 0);
+
+    /// <summary>The local demotions the rule health evaluation after a plain check applied (SPEC.md §7.12; DECISIONS T4.5-a6).</summary>
+    public IReadOnlyList<RuleDemotionNotice> Demotions { get; init; } = [];
+
+    /// <summary>Why rule health could not be evaluated; null when it was, or under <c>--ci</c>, where it never is.</summary>
+    public Error? HealthFailure { get; init; }
 }
