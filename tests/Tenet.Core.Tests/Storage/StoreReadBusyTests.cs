@@ -46,6 +46,10 @@ public sealed class StoreReadBusyTests : IAsyncLifetime
         AssertBusy(await new SqliteAiEditStore(shortWait).ListBySessionAsync(TestKeys.Session1, Token));
 
     [Fact]
+    public async Task AiEditStore_ListNewestByFile_WhileLocked_ReturnsDatabaseBusy() =>
+        AssertBusy(await new SqliteAiEditStore(shortWait).ListNewestByFileAsync("src/a.ts", 200, Token));
+
+    [Fact]
     public async Task CommitStore_Get_WhileLocked_ReturnsDatabaseBusy() =>
         AssertBusy(await new SqliteCommitStore(shortWait).GetAsync(TestKeys.Sha, Token));
 

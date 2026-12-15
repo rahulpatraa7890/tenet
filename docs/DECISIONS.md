@@ -17,6 +17,31 @@ the covering index `violations_health` of migration 010 and read every violation
 | T4.10-r2 | (owner, 2026-12-15) The `w` key of the health listing changes the mode through T4.9's shared `RuleModeChange` with the Tenet actor, which may only lower a mode; the target is the lower of the demotion and the file's mode. T4.10 keeps no copy of that code | SPEC §7.12 (Details) |
 | T4.10-r3 | (owner, 2026-12-15) T4.10 wires the health evaluation at the end of `tenet wrong` (W4-f T4.9-1; T4.9-a4) and prints each `RuleDemotionNotice` line | SPEC §7.12 (Details) |
 
+## T5.1 attribution line matching (2026-12-15, agent's reading, accepted by the independent review)
+
+Not an owner decision: the agent's reading of SPEC §7.9 Details (DECISIONS W4-f T5.1-1) where the text left room, accepted by the reviewer of `task/T5.1` (6f89b74).
+
+| # | Decision | Reason | Recorded in |
+|---|---|---|---|
+| T5.1-a | Each written line is trimmed at both ends like the hit's line; LF-normalising turns CRLF and a lone CR into LF; "letter or digit" is a Unicode letter or decimal digit (`char.IsLetterOrDigit`) | Trimming only the hit's line would never match an indented line | SPEC §7.9 (Details) |
+| T5.1-b | Open for later: a database failure is returned to the caller, not turned into `unknown`; T4.5 and T4.6 say how it maps under SPEC §4 (suggested: pre-commit falls back to `unknown` and logs, fail open) | The attributor does not know its enforcement point | T4.5, T4.6 |
+| T5.1-c | Open for later: `ai_edits.file` has no index; T4.12 measures the query before any migration | A migration is outside T5.1 | T4.12 |
+
+## Decided by the owner on 2026-12-15 (T4.9 agent's choices): T4.9-a
+
+Building `tenet wrong` and `tenet rule mode` on W4-d T4.9 (1)-(4) and W4-f T4.9-1 needed the choices below, where the
+documents are silent. The owner accepted them on 2026-12-15 after the review of 96b3bf3, changing a2 to option (iii) and
+adding a6. They are written into SPEC §7.12 (Details).
+
+| # | Choice | Reason | Recorded in |
+|---|---|---|---|
+| T4.9-a1 | (owner, 2026-12-15) `tenet rule mode` writes the rule file first, then clears the local demotion, rebuilds the rules index (it holds `mode`) and updates the AGENTS.md block. A failure of any later step, also a database that cannot be opened, is a note and the exit stays 0; a rule file that cannot be written is exit 1 and nothing else is touched | W4-d T4.9 (2) "`off` must always work"; the approval precedent P3-9 (q); clearing the demotion before the file could raise the effective mode when the write then fails | SPEC §7.12 (Details) |
+| T4.9-a2 | (owner, 2026-12-15, option (iii)) Setting the current mode still writes nothing, not even the database: an existing local demotion is kept. When the rule has a local demotion below that mode, a note says so (`a local demotion to <mode> still applies; clear it in tenet review`); the exit stays 0. When the database cannot be opened or read, a note says the demotion could not be checked | W4-d T4.9 (4) "writes nothing", and the developer should not believe the mode they asked for is in effect when a demotion still lowers it | SPEC §7.12 (Details) |
+| T4.9-a3 | (owner, 2026-12-15) Neither verb creates `.tenet/tenet.db`. With no database, `tenet wrong` is "unknown id" (W4-d T4.9 (1)) and `tenet rule mode` has no demotion to clear and no index to rebuild. An existing database is opened with the link and git-tracked checks of §5.7 and migrated, as `tenet review` does; a setup error (link, tracked database, newer database, config) is exit 2 and another database failure exit 1, as in `tenet review` (P3-9 (r)) | §5.7's list of where the git-tracked check runs does not name the developer verbs; `review`, `backtest` and `learn` already run it | SPEC §7.12 (Details) |
+| T4.9-a4 | (owner, 2026-12-15) The health evaluation at the end of `tenet wrong` (W4-f T4.9-1, T4.10-1) and its demotion announcement (T4.10-5) are wired by T4.10, which builds `IRuleHealthService`; T4.9 only marks the row | Plan order: the health service does not exist before T4.10 | SPEC §7.12 (Details) |
+| T4.9-a5 | (owner, 2026-12-15) `RuleModeLifecycle` (R-PAT-8, Core): the one transition function of a rule's mode, with the actor `Developer` (any other mode) or `Tenet` (only lower); `tenet rule mode` moves as `Developer`, and T4.10's demotion is to move as `Tenet` | R-PAT-8 names the rule-mode lifecycle; hard rule 12 | Code (`Tenet.Core/Domain`) |
+| T4.9-a6 | (owner, 2026-12-15) `RuleModeChange` (`Tenet.Checks`, behind `IRuleModeChange` in `Tenet.Core/Checks`) is the one shared implementation of setting a rule's mode in its file: `tenet rule mode` calls it with the actor `Developer`, and T4.10's `w` key in `tenet review` is to call it with the actor `Tenet`. The actor is passed in; a move the lifecycle refuses (Tenet raising a mode) is its own outcome, never "already in mode" | One place writes a rule's mode, clears the demotion and refreshes the index and AGENTS.md; `Tenet.Agent` reaches it through a Core interface (R-SOLID-D) | Code (`Tenet.Core/Checks`, `Tenet.Checks/RuleFiles`) |
+
 ## Decided by the owner on 2026-12-15 (spec-gap sweep for T4.3 … T6.7): W4-f
 
 A read-only pre-flight scan of `main` @ bdf0c54 (with `merge/queue`, `task/T4.7`, `task/T6.9` and `task/T3.13`) asked 64
