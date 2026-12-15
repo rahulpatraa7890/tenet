@@ -55,6 +55,28 @@ public sealed class AstGrepHitAdapterTests
         Assert.Equal([new Hit("r", string.Empty, 1)], result.Value);
     }
 
+    // SPEC.md §7.8 step 2; DECISIONS W4-f T4.15-1, T4.3-6: a hit of a rule run with its fix carries ast-grep's replacement.
+    [Fact]
+    public void FR24_AHitWithAReplacement_CarriesIt()
+    {
+        var line = """{"range":{"start":{"line":0,"column":0}},"file":"a.ts","ruleId":"r","replacement":"logger.info(x)"}""" + "\n";
+
+        var result = AstGrepHitAdapter.ReadFiles(line, ["a.ts"], windowsPaths: false);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal([new Hit("r", "a.ts", 1, "logger.info(x)")], result.Value);
+    }
+
+    [Fact]
+    public void FR24_AReplacementThatIsNotText_IsCheckEngineFailed()
+    {
+        var line = """{"range":{"start":{"line":0,"column":0}},"file":"a.ts","ruleId":"r","replacement":42}""" + "\n";
+
+        var result = AstGrepHitAdapter.ReadFiles(line, ["a.ts"], windowsPaths: false);
+
+        Assert.Equal(ErrorCode.CheckEngineFailed, result.Error.Code);
+    }
+
     private static string HitLine(string file) =>
         $$$"""{"range":{"start":{"line":0,"column":0}},"file":"{{{file}}}","ruleId":"r"}""" + "\n";
 }

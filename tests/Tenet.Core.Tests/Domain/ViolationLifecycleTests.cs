@@ -4,7 +4,9 @@ using Tenet.Core.Results;
 namespace Tenet.Core.Tests.Domain;
 
 // R-PAT-8 (DECISIONS W4-d T4.1 (3)): a violation moves open → fixed / wrong / not_wanted / suppressed / bypassed and
-// fixed → wrong / not_wanted / open (the hit came back; owner decision 2026-12-14), through one transition function;
+// fixed → wrong / not_wanted / open (the hit came back; owner decision 2026-12-14), and suppressed → open and
+// bypassed → open (the comment was removed, or a later commit was made without TENET_BYPASS; DECISIONS W4-f T4.3-3),
+// through one transition function;
 // a new one starts as open or suppressed; any other move, including marking a wrong violation again, is an error.
 public sealed class ViolationLifecycleTests
 {
@@ -17,6 +19,8 @@ public sealed class ViolationLifecycleTests
     [InlineData(ViolationStatus.Fixed, ViolationStatus.Wrong)]
     [InlineData(ViolationStatus.Fixed, ViolationStatus.NotWanted)]
     [InlineData(ViolationStatus.Fixed, ViolationStatus.Open)]
+    [InlineData(ViolationStatus.Suppressed, ViolationStatus.Open)]
+    [InlineData(ViolationStatus.Bypassed, ViolationStatus.Open)]
     public void FR12_TheLifecycleSteps_AreAllowed(ViolationStatus from, ViolationStatus to)
     {
         var moved = ViolationLifecycle.Transition(from, to);
@@ -37,6 +41,8 @@ public sealed class ViolationLifecycleTests
             (ViolationStatus.Fixed, ViolationStatus.Wrong),
             (ViolationStatus.Fixed, ViolationStatus.NotWanted),
             (ViolationStatus.Fixed, ViolationStatus.Open),
+            (ViolationStatus.Suppressed, ViolationStatus.Open),
+            (ViolationStatus.Bypassed, ViolationStatus.Open),
         };
         var data = new TheoryData<ViolationStatus, ViolationStatus>();
         foreach (var from in Enum.GetValues<ViolationStatus>())

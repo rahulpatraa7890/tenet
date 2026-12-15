@@ -289,6 +289,62 @@ public sealed class SqliteViolationStoreTests : IAsyncLifetime
         Assert.Equal(ViolationStatus.Open, (await store.GetAsync(id, Token)).Value!.Status);
     }
 
+    // DECISIONS W4-f T4.3-3: a suppressed row whose comment was removed, or a bypassed row whose hit is committed again
+    // without TENET_BYPASS, moves back to open.
+    [Theory]
+    [InlineData(ViolationStatus.Suppressed)]
+    [InlineData(ViolationStatus.Bypassed)]
+    public async Task FR12_ASuppressedOrBypassedViolation_CanBeReopened(ViolationStatus closed)
+    {
+        var id = (await store.RecordAsync([New()], Token)).Value[0].Id;
+        await store.TransitionAsync([id], closed, database.Redact("legacy"), Token);
+
+        var reopened = await store.TransitionAsync([id], ViolationStatus.Open, null, Token);
+
+        Assert.True(reopened.Value);
+        Assert.Equal(ViolationStatus.Open, (await store.GetAsync(id, Token)).Value!.Status);
+    }
+
+    // DECISIONS T4.3-8: any move back to open clears the stored reason, so an open row never has one.
+    [Theory]
+    [InlineData(ViolationStatus.Suppressed)]
+    [InlineData(ViolationStatus.Bypassed)]
+    public async Task FR12_AMoveBackToOpen_ClearsTheStoredReason(ViolationStatus closed)
+    {
+        var id = (await store.RecordAsync([New()], Token)).Value[0].Id;
+        await store.TransitionAsync([id], closed, database.Redact("legacy"), Token);
+
+        await store.TransitionAsync([id], ViolationStatus.Open, null, Token);
+
+        var reopened = (await store.GetAsync(id, Token)).Value!;
+        Assert.Equal((ViolationStatus.Open, (string?)null), (reopened.Status, reopened.Reason));
+    }
+
+    // DECISIONS W4-d T4.3 (3): the wrong and not_wanted marks of one file, whatever the session or source, are the ones that
+    // hide later hits of the same rule and content.
+    [Fact]
+    public async Task FR12_ListMarked_ReturnsTheWrongAndNotWantedViolationsOfThatFile_InAnySessionOrSource()
+    {
+        var recorded = (await store.RecordAsync(
+        [
+            New(),
+            New() with { SessionId = TestKeys.Session2, ContentHash = OtherHash },
+            New() with { Source = ViolationSource.PreCommit, SessionId = null },
+            New() with { File = database.Redact("src/routes/b.ts") },
+            New() with { RuleId = "no-console" },
+        ],
+            Token)).Value;
+        await store.TransitionAsync([recorded[0].Id, recorded[3].Id], ViolationStatus.Wrong, null, Token);
+        await store.TransitionAsync([recorded[1].Id], ViolationStatus.NotWanted, null, Token);
+        await store.TransitionAsync([recorded[2].Id], ViolationStatus.Fixed, null, Token);
+
+        var marked = await store.ListMarkedAsync(database.Redact("src/routes/a.ts"), Token);
+
+        Assert.Equal(
+            [recorded[0] with { Status = ViolationStatus.Wrong }, recorded[1] with { Status = ViolationStatus.NotWanted }],
+            marked.Value);
+    }
+
     [Fact]
     public async Task FR21_Transition_ToBypassed_KeepsTheReason()
     {

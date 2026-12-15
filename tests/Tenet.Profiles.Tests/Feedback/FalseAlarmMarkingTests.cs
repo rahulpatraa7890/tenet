@@ -147,5 +147,8 @@ public sealed class FalseAlarmMarkingTests
         public Task<Result<IReadOnlyList<Violation>>> ListOpenAsync(
             Redacted<string> file, ViolationSource source, string? sessionId, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("not used by tenet wrong");
+
+        public Task<Result<IReadOnlyList<Violation>>> ListMarkedAsync(Redacted<string> file, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("not used by tenet wrong");
     }
 }

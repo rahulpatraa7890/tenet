@@ -112,7 +112,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 
 - [x] **T4.1** Next migration (numbered in merge order): violations (with mode, content hash, reason and the statuses in ARCHITECTURE.md §5), rule_local_demotions. `IViolationStore`, `IRuleHealthStore` and status transitions.
 - [x] **T4.2** `IHitFilter` chain: `ChangedLinesFilter`, `SuppressionFilter` (reason required).
-- [ ] **T4.3** `ICheckRunner` per SPEC.md §7.8: modes, idempotency, fixed detection, unused suppressions.
+- [x] **T4.3** `ICheckRunner` per SPEC.md §7.8: modes, idempotency, fixed detection, unused suppressions.
 - [x] **T4.4** Failure message renderer per SPEC.md §4.3: model-facing and human-facing variants, size cap (FR-11).
 - [ ] **T4.5** `tenet check` with `--changed`, `--staged`, `--all`, `--files`, `--format text|json|github`, `--ci`; exit codes per SPEC.md §4; `--ci` also runs rule tests.
 - [ ] **T4.6** Checks in `tenet hook claude-code post-tool-use`; `tenet hook git pre-commit` with `TENET_BYPASS`.
