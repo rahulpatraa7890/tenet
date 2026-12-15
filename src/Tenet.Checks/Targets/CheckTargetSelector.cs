@@ -1,3 +1,4 @@
+using System.Text;
 using Tenet.Core.Checks;
 using Tenet.Core.Git;
 using Tenet.Core.Results;
@@ -10,7 +11,7 @@ namespace Tenet.Checks.Targets;
 /// untracked, non-ignored files, which are wholly changed (with no <c>HEAD</c>, only the untracked files); under
 /// <c>--ci</c>, the diff is <c>HEAD^1..HEAD</c>, a real root commit is wholly changed and a shallow clone fails.
 /// <c>--staged</c>: the files of the staged diff, filtered by its hunks; a file with unstaged changes too is read from the
-/// index. <c>--all</c>: every tracked file, listed in pages, plus the untracked ones, every line. Only files that exist as
+/// index (a partly staged file over the 1 MiB snippet limit is skipped with a notice, DECISIONS T4.5-a9). <c>--all</c>: every tracked file, listed in pages, plus the untracked ones, every line. Only files that exist as
 /// plain files with no link on their path are kept (a file read from the index needs no working-tree copy).
 /// </summary>
 public sealed class CheckTargetSelector
@@ -70,7 +71,10 @@ public sealed class CheckTargetSelector
         return Result<CheckTargets>.Success(new CheckTargets(
             files,
             changedLinesOnly ? targets.ChangedLines : null,
-            targets.StagedFiles.Where(entry => files.Contains(entry.Key, StringComparer.Ordinal)).ToDictionary(StringComparer.Ordinal)));
+            targets.StagedFiles.Where(entry => files.Contains(entry.Key, StringComparer.Ordinal)).ToDictionary(StringComparer.Ordinal))
+        {
+            Notices = [.. targets.Notices.Where(notice => only is null || only.Contains(notice.File, StringComparer.Ordinal))],
+        });
     }
 
     private async Task<Result<CheckTargets>> ChangedAsync(bool ci, CancellationToken cancellationToken)
@@ -157,9 +161,18 @@ public sealed class CheckTargetSelector
         var partlyStaged = unstaged.Value.Select(hunk => hunk.File).ToHashSet(StringComparer.Ordinal);
         var folders = new Dictionary<string, bool>(StringComparer.Ordinal);
         var staged = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var file in files.Where(file => partlyStaged.Contains(file) || !IsPlainFile(file, folders)))
+        var skipped = new List<HitFilterNotice>();
+        foreach (var file in files.Where(file => partlyStaged.Contains(file) || !IsPlainFile(file, folders)).ToList())
         {
+            // Staged content over the 1 MiB snippet limit is skipped with a notice and the run goes on (DECISIONS T4.5-a9).
             var text = await changes.ShowStagedFileAsync(file, cancellationToken).ConfigureAwait(false);
+            if (text.IsSuccess ? Encoding.UTF8.GetByteCount(text.Value) > ICheckEngine.MaxSnippetBytes : text.Error.Code == ErrorCode.ProcessOutputTooLarge)
+            {
+                files.Remove(file);
+                skipped.Add(new HitFilterNotice(file, 0, $"could not check {file}: its staged content is over 1 MiB"));
+                continue;
+            }
+
             if (!text.IsSuccess)
             {
                 return Result<CheckTargets>.Failure(text.Error);
@@ -168,7 +181,7 @@ public sealed class CheckTargetSelector
             staged.Add(file, text.Value);
         }
 
-        return Result<CheckTargets>.Success(new CheckTargets(files, ChangedLines.FromDiff(diff.Value, files, []), staged));
+        return Result<CheckTargets>.Success(new CheckTargets(files, ChangedLines.FromDiff(diff.Value, files, []), staged) { Notices = skipped });
     }
 
     private async Task<Result<CheckTargets>> AllAsync(CancellationToken cancellationToken)

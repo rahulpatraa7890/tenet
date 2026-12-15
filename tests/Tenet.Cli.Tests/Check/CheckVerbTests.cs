@@ -158,6 +158,26 @@ public sealed class CheckVerbTests : IDisposable
         Assert.Contains("src/routes/a.ts:1", stdout, StringComparison.Ordinal);
     }
 
+    // DECISIONS T4.5-a9: a partly staged file over the 1 MiB snippet limit is skipped with a notice and the run goes on;
+    // a fully staged file of the same size is still checked as a file.
+    [Fact]
+    public void FR10_Staged_APartlyStagedFileOver1MiB_IsSkippedWithANotice_AndAFullyStagedOneIsChecked()
+    {
+        var big = "db.query(1);\n" + string.Concat(Enumerable.Repeat("// " + new string('x', 1021) + "\n", 1100));
+        Commit("src/routes/partly.ts", "ok();\n");
+        Write("src/routes/partly.ts", big);
+        Write("src/routes/whole.ts", big);
+        repository.Git("add", "--", "src/routes/partly.ts", "src/routes/whole.ts");
+        Write("src/routes/partly.ts", big + "more();\n");
+
+        var (exitCode, stdout, stderr) = Check("--staged", "--format", "json");
+
+        Assert.True(exitCode == 0, stdout + stderr);
+        Assert.Contains("\"message\": \"could not check src/routes/partly.ts: its staged content is over 1 MiB\"", stdout, StringComparison.Ordinal);
+        Assert.Contains("\"file\": \"src/routes/whole.ts\",\n      \"line\": 1,", stdout.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        Assert.DoesNotContain("\"file\": \"src/routes/partly.ts\",\n      \"line\": 1,", stdout.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+    }
+
     // --all: every line of every tracked and untracked file, and unused tenet-ignore comments.
     [Fact]
     public void FR10_All_ChecksEveryLine_AndReportsUnusedSuppressions()

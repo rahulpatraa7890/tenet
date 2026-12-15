@@ -31,6 +31,6 @@ public interface IGitChanges
     /// <summary>True when the repository is a shallow clone (<c>rev-parse --is-shallow-repository</c>).</summary>
     Task<Result<bool>> IsShallowAsync(CancellationToken cancellationToken);
 
-    /// <summary>The text of the staged (stage 0) version of the repository-relative <paramref name="path"/>, at most 4 MiB.</summary>
+    /// <summary>The text of the staged (stage 0) version of the repository-relative <paramref name="path"/>, at most 1 MiB (the snippet limit; DECISIONS T4.5-a9); more is <see cref="ErrorCode.ProcessOutputTooLarge"/>.</summary>
     Task<Result<string>> ShowStagedFileAsync(string path, CancellationToken cancellationToken);
 }

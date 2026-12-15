@@ -288,7 +288,8 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   word that is not one of the four, a rule file or rules folder that does not load, or an invalid repo config.
 - `tenet check [--changed | --staged | --all] [--files <path>…] [--format text|json|github] [--ci]` runs the approved
   rules. `--changed` (the default) checks the lines changed against `HEAD` and every untracked, non-ignored file;
-  `--staged` checks what the next commit would hold (a file with unstaged changes too is checked from the index);
+  `--staged` checks what the next commit would hold (a file with unstaged changes too is checked from the index, and is
+  skipped with a notice when its staged content is over 1 MiB);
   `--all` checks every line of every tracked and untracked file and reports unused `tenet-ignore` comments. `--files`
   narrows the check to the given files (relative to the current folder; a path outside the repository, with `..` or
   through a link is exit 2). `--ci` checks the last commit (`HEAD^1..HEAD`; a root commit is wholly checked, a shallow

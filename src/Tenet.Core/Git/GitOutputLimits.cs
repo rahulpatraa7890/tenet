@@ -30,6 +30,9 @@ internal static class GitOutputLimits
     /// </summary>
     public const int Diff = 16 * 1024 * 1024;
 
-    /// <summary><c>show</c> of one file: 4 MiB (SPEC.md §7.13; DECISIONS P2-6), also a staged file of <c>--staged</c> (W4-d T4.5 (8)).</summary>
-    public const int ShowFile = 4 * 1024 * 1024;
+    /// <summary>
+    /// <c>show :0:&lt;path&gt;</c> of a partly staged file of <c>--staged</c>: 1 MiB, the snippet limit it is checked with
+    /// (SPEC.md §7.13; DECISIONS T4.5-a9).
+    /// </summary>
+    public const int StagedFile = 1024 * 1024;
 }

@@ -326,7 +326,7 @@ public sealed class GitClient : IGitClient, IGitHistory, IGitChanges
 
         // `:0:<path>` is the stage-0 entry of exactly that path; a bare `:<path>` would read a path such as `1:a` as stage 1.
         var show = await git.RunAsync(
-            GitCommandLine.History(safety.Value, "show", ["--end-of-options", $":0:{path}", "--"], GitOutputLimits.ShowFile),
+            GitCommandLine.History(safety.Value, "show", ["--end-of-options", $":0:{path}", "--"], GitOutputLimits.StagedFile),
             cancellationToken).ConfigureAwait(false);
         return show.IsSuccess ? Result<string>.Success(show.Value.StandardOutput) : Result<string>.Failure(show.Error);
     }

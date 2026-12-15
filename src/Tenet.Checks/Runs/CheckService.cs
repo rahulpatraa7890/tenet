@@ -86,6 +86,9 @@ public sealed class CheckService
             return Result<CheckReport>.Failure(run.Error);
         }
 
+        // A selected file that could not be checked is reported with the run's own notices (DECISIONS T4.5-a9).
+        var result = run.Value with { Notices = [.. selected.Value.Notices, .. run.Value.Notices] };
+
         RuleTestReport? tested = null;
         if (request.Ci)
         {
@@ -100,16 +103,16 @@ public sealed class CheckService
 
         if (request.Ci)
         {
-            return Result<CheckReport>.Success(new CheckReport(run.Value, failures, tested));
+            return Result<CheckReport>.Success(new CheckReport(result, failures, tested));
         }
 
         // Rule health after every check run except under --ci, for the rules the run touched, from the modes their rule files
         // set (SPEC.md §7.8, §7.12). The check stands whatever happens here, so a failure is reported, not returned.
-        var touched = run.Value.CheckedRuleIds.ToHashSet(StringComparer.Ordinal);
+        var touched = result.CheckedRuleIds.ToHashSet(StringComparer.Ordinal);
         var evaluated = await health.EvaluateAsync(
             rules.Where(rule => touched.Contains(rule.Id)).ToDictionary(rule => rule.Id, rule => rule.Mode, StringComparer.Ordinal), cancellationToken)
             .ConfigureAwait(false);
-        return Result<CheckReport>.Success(new CheckReport(run.Value, failures, null)
+        return Result<CheckReport>.Success(new CheckReport(result, failures, null)
         {
             Demotions = evaluated.IsSuccess ? evaluated.Value : [],
             HealthFailure = evaluated.IsSuccess ? null : evaluated.Error,

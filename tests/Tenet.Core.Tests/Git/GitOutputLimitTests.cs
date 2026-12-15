@@ -38,7 +38,7 @@ public sealed class GitOutputLimitTests
         { "rev-parse --is-shallow-repository", 64 * KiB },
         { "ls-files --others", 1 * MiB },
         { "diff --unified=0", 16 * MiB },
-        { "show --end-of-options", 4 * MiB },
+        { "show --end-of-options", 1 * MiB },
     };
 
     [Theory]
