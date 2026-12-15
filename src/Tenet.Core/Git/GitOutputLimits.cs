@@ -23,4 +23,13 @@ internal static class GitOutputLimits
 
     /// <summary><c>patch-id --stable</c>: 1 MiB.</summary>
     public const int PatchIds = 1024 * 1024;
+
+    /// <summary>
+    /// The diffs of <c>tenet check</c> and the hooks that check (<c>diff HEAD</c>, <c>diff --cached</c>, the unstaged diff
+    /// and a commit's diff): 16 MiB (DECISIONS W4-d T4.3 (5), T4.3-10).
+    /// </summary>
+    public const int Diff = 16 * 1024 * 1024;
+
+    /// <summary><c>show</c> of one file: 4 MiB (SPEC.md §7.13; DECISIONS P2-6), also a staged file of <c>--staged</c> (W4-d T4.5 (8)).</summary>
+    public const int ShowFile = 4 * 1024 * 1024;
 }
