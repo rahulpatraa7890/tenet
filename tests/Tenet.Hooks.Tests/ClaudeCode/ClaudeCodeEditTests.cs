@@ -141,6 +141,20 @@ public sealed class ClaudeCodeEditTests
         Assert.Same(HookEdit.Unreadable, request.Edit);
     }
 
+    // Review F2 (DECISIONS T4.6-d): a NUL character makes the path unusable; the edit is unreadable, nothing throws.
+    [Fact]
+    public async Task FR10_APathWithANulCharacter_IsUnreadable()
+    {
+        using var payload = ClaudeCodePayloads.FromText(
+            ClaudeCodePayloads.MinimalJson[..^1] + ",\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":"
+            + Tenet.Tests.Shared.ClaudeCodeHookFixtures.JsonString(FilePath + "\0x.ts")
+            + "},\"tool_response\":{\"structuredPatch\":[]}}");
+
+        var request = await ReadAsync("post-tool-use", payload);
+
+        Assert.Same(HookEdit.Unreadable, request.Edit);
+    }
+
     // Only post-tool-use reads the edit; the other events never carry one.
     [Theory]
     [InlineData("session-start")]

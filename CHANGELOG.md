@@ -278,7 +278,8 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
 - `tenet hook git pre-commit` checks the staged lines of the staged files a rule matches, records violations with the
   source `pre-commit` and the model of the AI edit that wrote the line (`unknown` when none matches or the database
   cannot say), prints the message on stderr, and stops the commit (exit 1) on a block violation. When Claude Code runs
-  the commit (`CLAUDECODE=1`) the message leaves out the `tenet wrong` line. Rule files that do not load and
+  the commit (`CLAUDECODE=1`) the message leaves out the `tenet wrong` line, the `tenet: …` notes are logged instead of
+  printed, and `TENET_BYPASS` is not honoured. Rule files that do not load and
   suppression notices are printed as `tenet: …` lines. A staged file that also has unstaged changes is not checked
   there, with a note to run `tenet check --staged`.
 - `TENET_BYPASS="<reason>" git commit` lets a commit with block violations go on: the block violations are recorded

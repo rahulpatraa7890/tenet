@@ -89,6 +89,47 @@ public sealed class PreCommitCheckTests
         Assert.DoesNotContain("tenet wrong", response.ViolationMessage, StringComparison.Ordinal);
     }
 
+    // DECISIONS T4.6-Q1 (owner, 2026-12-15): an agent that runs the commit cannot bypass; the block stands and the note is
+    // logged, not shown to it.
+    [Fact]
+    public async Task FR21_TenetBypass_IsNotHonoured_WhenAnAgentRunsTheCommit()
+    {
+        Reports(RuleMode.Block);
+        environment.Values["CLAUDECODE"] = "1";
+        environment.Values["TENET_BYPASS"] = "hotfix for the outage";
+
+        var response = await RunAsync();
+
+        Assert.True(response.HasBlockModeViolation);
+        Assert.Null(response.DeveloperNotes);
+        Assert.Empty(violations.Moves);
+        Assert.Contains(logger.Entries, entry => entry.Message.Contains("TENET_BYPASS is not honoured when an AI agent runs the commit", StringComparison.Ordinal));
+        Assert.DoesNotContain(logger.Entries, entry => entry.Message.Contains("hotfix", StringComparison.Ordinal));
+    }
+
+    // DECISIONS T4.6-e (owner, 2026-12-15): when an agent runs the commit, the notes are logged and only the message is shown.
+    [Fact]
+    public async Task FR11_WhenAnAgentRunsTheCommit_NotesAreLogged_NotPrinted()
+    {
+        rules.Failures.Add(new RuleFileFailure("broken", new Error(ErrorCode.RuleInvalid, ".tenet/rules/broken.yml: line 3 is not valid.")));
+        runner.Result = Result<CheckRunResult>.Success(new CheckRunResult(
+            [FakeRunner.Reported(7, "no-db", "src/a.ts", 2, RuleMode.Block)],
+            [new HitFilterNotice("src/a.ts", 2, "suppression for no-db has no reason; not honoured")],
+            [],
+            ["no-db"]));
+        environment.Values["CLAUDECODE"] = "1";
+        environment.Values["TENET_BYPASS"] = " ";
+
+        var response = await RunAsync();
+
+        Assert.True(response.HasBlockModeViolation);
+        Assert.NotNull(response.ViolationMessage);
+        Assert.Null(response.DeveloperNotes);
+        Assert.Contains(logger.Entries, entry => entry.Message.Contains("line 3 is not valid.", StringComparison.Ordinal));
+        Assert.Contains(logger.Entries, entry => entry.Message.Contains("src/a.ts:2: suppression for no-db has no reason; not honoured", StringComparison.Ordinal));
+        Assert.Contains(logger.Entries, entry => entry.Message.Contains("TENET_BYPASS needs a reason; not honoured", StringComparison.Ordinal));
+    }
+
     // DECISIONS W4-d T4.6 (2): TENET_BYPASS marks only the block violations bypassed; the message is still printed, with
     // the final line, and the commit goes on.
     [Fact]

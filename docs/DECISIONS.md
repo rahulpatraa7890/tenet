@@ -6,10 +6,25 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-15 (T4.6 review, branch `task/T4.6`): T4.6-a … T4.6-g, T4.6-Q1 … Q4, T4.6-F3
+
+Answers to the independent review of 249ee65 (pack `reviews/T4.6.md`, APPROVE WITH COMMENTS).
+
+| # | Decision | Reason | Recorded in |
+|---|---|---|---|
+| T4.6-a | (owner) **Accepted**: the lines an edit wrote are its `+` lines | As below | SPEC §3.2, §7.8 |
+| T4.6-b | (owner) **Rejected** as written: comparing hunk ranges of the staged and working-tree diffs misses a staged line rewritten in place in the working tree, which would then be committed unchecked (review F1). Pre-commit uses T4.5's staged selection (`CheckTargetSelector`, `CheckMode.Staged`, the index blob) once T4.5 is on main; until then the interim skip stays on this branch only | Security: the committed content must be what is checked | SPEC §7.8 Details (replaced at the rebase on T4.5) |
+| T4.6-c, f, g | (owner) **Accepted** | As below | As below |
+| T4.6-d | (owner) **Accepted**, Decided once review F2 is fixed: a NUL character in the edited path is `Unreadable` too, so capture still runs | W4-d T4.6 (1) | code (`ClaudeCodeEditReader`) |
+| T4.6-e | (owner) **Changed**: when `CLAUDECODE=1`, pre-commit logs its `tenet:` notes (notices, rule files that do not load, the `TENET_BYPASS` notes) instead of printing them; the agent sees only the §4.3 message | A "has no reason" note invites the agent to add a reason, as T4.6-4 said for agent hooks | SPEC §4.2 |
+| T4.6-Q1 | (owner) When `CLAUDECODE=1`, pre-commit does not honour `TENET_BYPASS`: the block stands, nothing becomes `bypassed`, and the note `TENET_BYPASS is not honoured when an AI agent runs the commit` is logged | The pre-tool-use guard's string match (T4.7) can be avoided by a script; this is defence in depth (review F4) | SPEC §7.16 |
+| T4.6-Q2 | (owner) Known limit of v1: a violating line inserted directly below a developer's existing `tenet-ignore` for that rule is suppressed (the comment is a context line of the edit) | Closing it would also report AI edits of legitimately suppressed lines; decide a follow-up later | SPEC §7.8 Details |
+| T4.6-Q3 | (owner) Known limit of v1 (residual risk of W4-f T4.6-3): an agent can suppress across edits (comment in one edit, violation in a later one), and pre-commit honours every suppression | Closing it is new behaviour (for example attribution of the comment line via `ai_edits`); decide a follow-up later | SPEC §7.8 Details |
+| T4.6-F3 | (owner) Accepted residual: an exception thrown by a step after the check (or a cancellation of the whole hook) fails the hook open and loses that call's exit 2; R-CODE-6 forbids a catch-all; each later step maps its expected exceptions to a returned failure | Exit 2 still wins over every returned failure and the step's own time limit | SPEC §3.3 |
+
 ## T4.6 checks in hooks (2026-12-15, agent's choices, branch `task/T4.6`): T4.6-a … T4.6-g
 
-Status: **Proposed**, waiting for the owner's review (R-REV-4). Where the documents left room or the live capture
-contradicted them, the agent chose as below.
+Status: superseded by the owner's answers above (a, c, d, f, g accepted; b rejected; e changed). Kept for the reasons.
 
 | # | Choice | Reason | Recorded in |
 |---|---|---|---|

@@ -17,7 +17,8 @@ namespace Tenet.Hooks.Checks;
 /// source <c>pre-commit</c>. The message is for the developer, or for the model when an agent runs the commit (Claude Code
 /// sets <c>CLAUDECODE=1</c> in its Bash tool; DECISIONS W4-f T4.6-1). Notices and rule files that do not load are printed
 /// for the developer (T4.6-4). <c>TENET_BYPASS</c> with a reason marks the block violations <c>bypassed</c> and lets the
-/// commit go on (DECISIONS W4-d T4.6 (2), (3)). A file with unstaged changes is not checked from the working tree, which
+/// commit go on (DECISIONS W4-d T4.6 (2), (3)), except when an agent runs the commit (T4.6-Q1); then the notes are logged, not
+/// printed (T4.6-e). A file with unstaged changes is not checked from the working tree, which
 /// is not what is committed; a note says so (DECISIONS T4.6-b). No LLM is involved (R-ARCH-5).
 /// </summary>
 public sealed partial class PreCommitCheck
@@ -149,7 +150,7 @@ public sealed partial class PreCommitCheck
             return Respond(HookResponse.Nothing, notes);
         }
 
-        var audience = environment.Get(AgentVariable) == "1" ? FailureAudience.Model : FailureAudience.Developer;
+        var audience = AgentRunsTheCommit ? FailureAudience.Model : FailureAudience.Developer;
         var message = renderer.Render([.. reported.Select(violation => violation.Item)], audience);
         var blocking = reported.Where(violation => violation.Mode == RuleMode.Block).Select(violation => violation.Item.ViolationId).ToList();
         if (blocking.Count == 0)
@@ -193,6 +194,13 @@ public sealed partial class PreCommitCheck
             return null;
         }
 
+        // DECISIONS T4.6-Q1: an agent that runs the commit cannot bypass; the pre-tool-use guard's match can be avoided.
+        if (AgentRunsTheCommit)
+        {
+            notes.Add($"{BypassVariable} is not honoured when an AI agent runs the commit");
+            return null;
+        }
+
         var reason = redactor.Redact(value.Trim());
         if (reason.Value.Length <= MaxReasonLength)
         {
@@ -203,9 +211,29 @@ public sealed partial class PreCommitCheck
         return redactor.Redact(reason.Value[..length]);
     }
 
-    // Each note on its own line, escaped for the terminal (R-SEC-9), after the message.
-    private static Result<HookResponse> Respond(HookResponse response, List<string> notes) => Result<HookResponse>.Success(
-        response.WithDeveloperNotes(string.Concat(notes.Select(note => $"tenet: {TerminalText.Escape(note.ReplaceLineEndings(" "))}\n"))));
+    // Claude Code sets CLAUDECODE=1 in its Bash tool's environment (DECISIONS W4-f T4.6-1, confirmed live in T4.6).
+    private bool AgentRunsTheCommit => environment.Get(AgentVariable) == "1";
+
+    // Each note on its own line, escaped for the terminal (R-SEC-9), after the message. When an agent runs the commit the
+    // notes are logged instead, so it sees only the message (DECISIONS T4.6-e).
+    private Result<HookResponse> Respond(HookResponse response, List<string> notes)
+    {
+        if (AgentRunsTheCommit)
+        {
+            foreach (var note in notes)
+            {
+                NoteLogged(logger, note);
+            }
+
+            return Result<HookResponse>.Success(response);
+        }
+
+        return Result<HookResponse>.Success(
+            response.WithDeveloperNotes(string.Concat(notes.Select(note => $"tenet: {TerminalText.Escape(note.ReplaceLineEndings(" "))}\n"))));
+    }
+
+    [LoggerMessage(EventId = 150, Level = LogLevel.Warning, Message = "pre-commit (run by an AI agent): {Note}")]
+    private static partial void NoteLogged(ILogger logger, string note);
 
     [LoggerMessage(EventId = 148, Level = LogLevel.Warning, Message = "pre-commit: TENET_BYPASS recorded {Count} block violation(s) as bypassed")]
     private static partial void Bypassed(ILogger logger, int count);

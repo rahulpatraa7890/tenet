@@ -5,7 +5,7 @@ namespace Tenet.Hooks.ClaudeCode;
 
 /// <summary>
 /// Reads the file edit a Claude Code PostToolUse payload reports (SPEC.md §3.2, §7.8 step 3; DECISIONS W4-d T4.6 (1)). Only
-/// the <c>Edit</c> and <c>Write</c> tools edit files. The file is <c>tool_input.file_path</c>, fully qualified. A
+/// the <c>Edit</c> and <c>Write</c> tools edit files. The file is <c>tool_input.file_path</c>, fully qualified, with no NUL character (review F2). A
 /// <c>Write</c> with <c>tool_response.type: create</c> wrote the whole file; an <c>Edit</c>, and a <c>Write</c> with
 /// <c>type: update</c>, wrote the <c>+</c> lines of the <c>tool_response.structuredPatch</c> hunks, counted on the new
 /// side from each hunk's <c>newStart</c>: the hunks carry up to three context lines on each side (live capture, Claude
@@ -26,7 +26,7 @@ internal static class ClaudeCodeEditReader
         }
 
         if (!root.TryGetProperty("tool_input", out var input) || input.ValueKind != JsonValueKind.Object
-            || TextOf(input, "file_path") is not { } filePath || !Path.IsPathFullyQualified(filePath)
+            || TextOf(input, "file_path") is not { } filePath || filePath.Contains('\0', StringComparison.Ordinal) || !Path.IsPathFullyQualified(filePath)
             || !root.TryGetProperty("tool_response", out var response) || response.ValueKind != JsonValueKind.Object)
         {
             return HookEdit.Unreadable;

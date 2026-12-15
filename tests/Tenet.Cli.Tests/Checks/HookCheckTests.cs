@@ -183,6 +183,34 @@ public sealed class HookCheckTests : IDisposable
         Assert.Equal("bypassed|hotfix for the outage", await repository.ScalarAsync("SELECT status || '|' || reason FROM violations;"));
     }
 
+    // DECISIONS T4.6-Q1, T4.6-e (owner, 2026-12-15): an agent that runs the commit cannot bypass, and sees only the message.
+    [Fact]
+    public async Task FR21_PreCommit_RunByAnAgent_TenetBypassIsNotHonoured()
+    {
+        Rule("block");
+        Stage("src/a.ts", "const a = 1;\nconsole.log(a);\n");
+        environment.Values["CLAUDECODE"] = "1";
+        environment.Values["TENET_BYPASS"] = "hotfix for the outage";
+
+        Assert.Equal((1, "", ModelMessage), PreCommit());
+        Assert.Equal("open", await repository.ScalarAsync("SELECT status FROM violations;"));
+    }
+
+    // Review F2 (DECISIONS T4.6-d): a NUL in the edited path runs no check and fails open, and capture still runs.
+    [Fact]
+    public async Task FR10_AnEditedPathWithANul_FailsOpen_AndStillCaptures()
+    {
+        var payload = JsonNode.Parse(Encoding.UTF8.GetString(Edit("src/a.ts", 1)))!.AsObject();
+        payload["tool_input"]!["file_path"] = Path.Combine(repository.Root, "src", "a\0.ts");
+
+        var (exitCode, stdout, stderr) = repository.Hook("claude-code", "post-tool-use", Encoding.UTF8.GetBytes(payload.ToJsonString()));
+
+        Assert.Equal((1, ""), (exitCode, stdout));
+        Assert.StartsWith("tenet: hook stopped: ", stderr, StringComparison.Ordinal);
+        Assert.DoesNotContain("internal error", stderr, StringComparison.Ordinal);
+        Assert.Equal(1L, await repository.ScalarAsync("SELECT COUNT(*) FROM sessions;"));
+    }
+
     // Only staged lines count: an unstaged violation in another file is not checked at pre-commit.
     [Fact]
     public void FR10_PreCommit_UnstagedFiles_AreNotChecked()
