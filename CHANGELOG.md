@@ -267,6 +267,19 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   in tenet review`). A database or AGENTS.md step that fails after the rule file was written is a note, so `off` always works.
   Exit 1 for an unknown rule id or a rule file that cannot be written; exit 2 for an id that is not a rule id, a mode
   word that is not one of the four, a rule file or rules folder that does not load, or an invalid repo config.
+- `tenet check [--changed | --staged | --all] [--files <path>…] [--format text|json|github] [--ci]` runs the approved
+  rules. `--changed` (the default) checks the lines changed against `HEAD` and every untracked, non-ignored file;
+  `--staged` checks what the next commit would hold (a file with unstaged changes too is checked from the index);
+  `--all` checks every line of every tracked and untracked file and reports unused `tenet-ignore` comments. `--files`
+  narrows the check to the given files (relative to the current folder; a path outside the repository, with `..` or
+  through a link is exit 2). `--ci` checks the last commit (`HEAD^1..HEAD`; a root commit is wholly checked, a shallow
+  clone exits 3 asking for `fetch-depth: 2`), ignores local demotions and marks, refuses a committed or linked
+  `.tenet/tenet.db` (exit 3) and also runs the rule tests. `text` prints the failure message on stdout and notices on
+  stderr, nothing when nothing is broken; `json` prints a version 1 report (`violations`, `unused_suppressions`,
+  `notices`, `rule_tests`); `github` prints GitHub Actions annotations with repository text escaped. Exit codes, the
+  highest that applies: 3 when the check could not run (git, ast-grep or database failure), 2 for a usage or config
+  error (also a rule file that does not load; the other rules are still checked), 1 for a block-mode violation or a
+  failing rule test, else 0.
 
 ### Changed
 

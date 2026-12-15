@@ -6,6 +6,21 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Proposed on 2026-12-15 (T4.5 agent's choices, branch `task/T4.5`): T4.5-a
+
+Building `tenet check` on W4-d T4.5 (1)-(9) and W4-f T4.5-1 … T4.5-3 needed the choices below, where the documents are
+silent. **Proposed**: waiting for the owner's approval before merge.
+
+| # | Choice | Reason | Recorded in |
+|---|---|---|---|
+| T4.5-a1 | The new git calls are two small interfaces split like `IGitHistory` (R-SOLID-I): `IGitChanges` on `GitClient` (unstaged diff, `HEAD^1..HEAD` or empty-tree commit diff, `rev-parse --verify` of a revision, `--is-shallow-repository`, `show :0:<path>`) and `IGitUntrackedFiles` on `GitIndex` (`ls-files -z --others --exclude-standard`; W4-d T4.5 (3) named `IGitIndex`). New limits: check diffs 16 MiB (W4-d T4.3 (5), T4.3-10), `show` of a staged file 4 MiB. `TrackedFileListing` moved from `Tenet.Agent` to `Tenet.Core/Git` so `--all` lists the tracked files in the same 1 MiB pages, with no file cap; an incomplete listing is exit 3 | The existing `IGitClient` and `IGitIndex` fakes do not change; `Tenet.Checks` may reference only Core | SPEC §6 |
+| T4.5-a2 | A database failure of `IModelAttributor` under `tenet check` is exit 3, like any database failure of W4-d T4.5 (6) (answers T5.1-b for T4.5). The attributor is injected into `CheckRunner`: `AiEditLineAttributor` for plain `tenet check`, `UnknownModelAttributor` under `--ci` | W4-d T4.5 (6): "database failure → 3" | SPEC §7.8 |
+| T4.5-a3 | An untracked file that git lists below a nested repository (an entry ending in `/`) is left out; every selected file must exist as a plain file with no link on its path below the root (a file read from the index needs none); `--files` matches whole repo-relative file paths, never a folder prefix | R-SEC-9: ast-grep must not read through a link | SPEC §7.8 (Details of `tenet check`) |
+| T4.5-a4 | A rule file that does not load: JSON notice `file` is `.tenet/rules/<id>.yml`, or `.tenet/rules` when its name is not a valid id or the folder failed, with the error message; in text, `tenet: rule file not loaded: <message>` on stderr. A rule test file problem that belongs to no loaded rule is `{"rule_id": null, "problems": [<problem>]}`; rule-test file problems of rules that did not load are not repeated in `rule_tests` (they already are notices). Text notices and unused suppressions go to stderr; a github `::notice` for line 0 has no `line` property | W4-f T4.5-3 gives the shapes, not these values | SPEC §7.8 (Details of `tenet check`) |
+| T4.5-a5 | A partly staged file is checked with `RunOnSnippetAsync` on its staged text, with the rules whose globs and language (by extension) match it, as a file run would pick them (§7.8 step 2); its hits get the file's path back. Its lines (content hash, suppressions) are read from the same staged text | W4-d T4.5 (8) | SPEC §7.8 |
+| T4.5-a6 | Rule health after a non-CI check (§7.8 Details) is wired by T4.10, which builds `IRuleHealthService` (as T4.9-a4) | Plan order | SPEC §7.12 |
+| T4.5-a7 | A new error code `PathOutsideRepository` for a `--files` path outside the root or with `..` (exit 2), beside `PathIsLink` for a link | A usage error needs its own code; `ConfigInvalid` is a config error | Code (`ErrorCode`) |
+
 ## T5.1 attribution line matching (2026-12-15, agent's reading, accepted by the independent review)
 
 Not an owner decision: the agent's reading of SPEC §7.9 Details (DECISIONS W4-f T5.1-1) where the text left room, accepted by the reviewer of `task/T5.1` (6f89b74).
