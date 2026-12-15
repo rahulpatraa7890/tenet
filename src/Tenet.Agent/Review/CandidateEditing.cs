@@ -15,14 +15,17 @@ namespace Tenet.Agent.Review;
 /// Edits a candidate in <c>$EDITOR</c> (SPEC.md §7.7 "Edit"; DECISIONS P3-9 (b), (l), (n)). Each edit starts from the
 /// stored candidate. The edited values are redacted, then checked with the validation of §7.5 step 2 on the review's
 /// examples and with the conflict check; only when both pass is the edited rule backtested again and the candidate updated
-/// with its new evidence (P3-9 (v)). An editor that is missing or
-/// fails, an unchanged file, or a document that does not read changes nothing. A check engine or database failure is the
+/// with its new evidence (P3-9 (v)); an edit of the rule or the globs drops the stored fix (DECISIONS W4-e). An editor
+/// that is missing or fails, an unchanged file, or a document that does not read changes nothing. A check engine or database failure is the
 /// result's failure.
 /// </summary>
 public sealed class CandidateEditing
 {
     private const string RedactionWouldChange =
         "edit refused: the rule object holds text that redaction changes (it looks like a secret), so it cannot be stored as validated; remove it and edit again.";
+
+    // The stored fix_rejected_reason when an edit drops the fix (DECISIONS W4-e).
+    private const string RuleEdited = "the rule was edited";
 
     private readonly IRuleCandidateStore candidates;
     private readonly ReviewMaterials materials;
@@ -151,8 +154,27 @@ public sealed class CandidateEditing
 
         return await SaveAsync(
             candidate.Id,
-            update with { CheckBody = redactor.Redact(body), BacktestJson = BacktestEvidenceJson.Serialize(evidence.Value, redactor) },
+            update with
+            {
+                CheckBody = redactor.Redact(body),
+                BacktestJson = BacktestEvidenceJson.Serialize(evidence.Value, redactor),
+                DroppedFixReason = FixStillHolds(candidate, check, update) ? null : redactor.Redact(RuleEdited),
+            },
             cancellationToken).ConfigureAwait(false);
+    }
+
+    // DECISIONS W4-e: the stored fix was validated against the stored rule and globs, so an edit of either drops it. The rule
+    // object is compared as a JSON tree and the globs as the same list in the same order. No fix stored: nothing to drop.
+    private static bool FixStillHolds(RuleCandidate candidate, RuleCheck check, CandidateRuleUpdate update)
+    {
+        if (candidate.Fix is null)
+        {
+            return true;
+        }
+
+        using var stored = JsonDocument.Parse(candidate.CheckBody);
+        return JsonElement.DeepEquals(stored.RootElement, check.Rule)
+            && candidate.Files.SequenceEqual(update.Files.Select(file => file.Value), StringComparer.Ordinal);
     }
 
     private async Task<Result<ReviewOutcome>> SaveAsync(long candidateId, CandidateRuleUpdate update, CancellationToken cancellationToken)

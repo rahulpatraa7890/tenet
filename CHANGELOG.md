@@ -204,10 +204,13 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   the rule conflicts with an approved rule, or when the rule's tests fail. An approved rule gets
   `.tenet/rules/tests/<id>.test.yml` (the first 100 examples of each kind) and `.tenet/rules/<id>.yml` in
   `rules.initial_mode`, then the rules index and the AGENTS.md block are updated (with no block, a note says to run
-  `tenet init`). Edit opens a temporary file `.tenet/logs/edit-<random>.yml` holding `summary`, `rationale`, `files`,
+  `tenet init`). A candidate's auto-fix is written to the rule file as `check.fix`, and the rule's tests apply it
+  before approval, so a fix that fails them refuses the approval. Edit opens a temporary file
+  `.tenet/logs/edit-<random>.yml` holding `summary`, `rationale`, `files`,
   `rule` and `message` in the program named by `EDITOR` (one executable path, run without a shell); the edit is saved
   only when it passes validation and the conflict check, and the edited rule is then backtested again (as
-  `tenet backtest` does), so the evidence shown and the rule file's backtest numbers belong to the edited rule.
+  `tenet backtest` does), so the evidence shown and the rule file's backtest numbers belong to the edited rule. An
+  edit that changes `rule` or `files` drops the candidate's auto-fix, which was checked against the old rule.
   Reject closes the candidate. Exit 0 when the session ends (also when approvals were refused), 1 when a database or
   git failure stopped it (when the database fails after the rule files were written, the message names both files
   and says what to do), 2 for no `.tenet/` or an invalid

@@ -1,4 +1,5 @@
 using Tenet.Core.Domain;
+using Tenet.Core.Redaction;
 using Tenet.Core.Results;
 using Tenet.Core.Storage;
 
@@ -324,6 +325,31 @@ public sealed class SqliteRuleCandidateStoreTests : IAsyncLifetime
             (candidate.RuleId, candidate.Language, candidate.Origin, candidate.BacktestJson, candidate.Status, candidate.Examples.Count));
     }
 
+    // DECISIONS W4-e: an edit of the rule or the globs drops the stored fix and stores the reason, in the same update.
+    [Fact]
+    public async Task FR24_UpdateRule_WithADroppedFixReason_ClearsTheFix_AndStoresTheReason()
+    {
+        var id = await AddWordsAsync("db-via-repository", Database.Redact("orderRepository.$METHOD($$$)"));
+
+        var updated = await store.UpdateRuleAsync(id, Update() with { DroppedFixReason = Database.Redact("the rule was edited") }, Token);
+
+        Assert.True(updated.Value);
+        var candidate = (await store.GetAsync(id, Token)).Value!;
+        Assert.Equal(((string?)null, "the rule was edited", "s"), (candidate.Fix, candidate.FixRejectedReason, candidate.Summary));
+    }
+
+    // DECISIONS W4-e: any other edit keeps the stored fix.
+    [Fact]
+    public async Task FR24_UpdateRule_WithoutADroppedFixReason_KeepsTheFix()
+    {
+        var id = await AddWordsAsync("db-via-repository", Database.Redact("orderRepository.$METHOD($$$)"));
+
+        await store.UpdateRuleAsync(id, Update(), Token);
+
+        var candidate = (await store.GetAsync(id, Token)).Value!;
+        Assert.Equal(("orderRepository.$METHOD($$$)", (string?)null), (candidate.Fix, candidate.FixRejectedReason));
+    }
+
     [Fact]
     public async Task FR09_UpdateRule_OfADecidedCandidate_IsTransitionNotAllowed_AndChangesNothing()
     {
@@ -408,8 +434,8 @@ public sealed class SqliteRuleCandidateStoreTests : IAsyncLifetime
         Example(CandidateExampleKind.Valid, "orderRepository.list();", CandidateExampleSource.Pack),
     ];
 
-    private async Task<long> AddWordsAsync(string ruleId) =>
-        (await store.AddAsync(NewRuleCandidate.Words(Rule(ruleId), PackExamples(), Database.Redact(Backtest)), Token)).Value!.Value;
+    private async Task<long> AddWordsAsync(string ruleId, Redacted<string>? fix = null) =>
+        (await store.AddAsync(NewRuleCandidate.Words(Rule(ruleId) with { Fix = fix }, PackExamples(), Database.Redact(Backtest)), Token)).Value!.Value;
 
     private async Task<long> ProposedClusterAsync(long lineOffset)
     {

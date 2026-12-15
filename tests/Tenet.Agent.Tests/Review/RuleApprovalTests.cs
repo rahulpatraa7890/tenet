@@ -237,6 +237,43 @@ public sealed class RuleApprovalTests
         await AssertRefusedAsync(await Approval().ApproveAsync(1, Token), "invalid case 2 is not hit");
     }
 
+    // DECISIONS W4-e: the candidate's stored fix becomes the rule file's check.fix; it is checked with the stored rule's
+    // text rules and the in-memory rule tests apply it.
+    [Fact]
+    public async Task FR24_Approval_WritesTheCandidatesFix_AsCheckFix_AndTheRuleTestsApplyIt()
+    {
+        fakes.Candidates.Stored[1] = Learned() with { Fix = "orders.list()" };
+
+        var approved = await Approval().ApproveAsync(1, Token);
+
+        Assert.Equal(ReviewOutcomeKind.Approved, approved.Value.Kind);
+        Assert.Equal("orders.list()", Assert.Single(fakes.Rules.Saved).Fix);
+        Assert.Equal("orders.list()", Assert.Single(fakes.Tester.Fixes));
+        Assert.Equal("orders.list()", Assert.Single(fakes.Parser.Parsed).Fix);
+    }
+
+    // A candidate without a fix gets no check.fix, and its tests run without one.
+    [Fact]
+    public async Task FR24_Approval_OfACandidateWithoutAFix_WritesNoCheckFix()
+    {
+        await Approval().ApproveAsync(1, Token);
+
+        Assert.Null(Assert.Single(fakes.Rules.Saved).Fix);
+        Assert.Null(Assert.Single(fakes.Tester.Fixes));
+    }
+
+    // SPEC.md §7.7 step 4 (DECISIONS W4-e): a fix that fails the rule tests refuses approval like any failing rule test;
+    // nothing is written and the candidate stays proposed.
+    [Fact]
+    public async Task FR24_AFixThatFailsTheRuleTests_RefusesApproval_BeforeAnyFileIsWritten()
+    {
+        fakes.Candidates.Stored[1] = Learned() with { Fix = "db.query()" };
+        fakes.Tester.FixProblems = ["invalid case 1 is still hit after its fix"];
+
+        await AssertRefusedAsync(await Approval().ApproveAsync(1, Token), "invalid case 1 is still hit after its fix");
+        Assert.Equal(RuleCandidateStatus.Proposed, fakes.Candidates.Stored[1].Status);
+    }
+
     [Fact]
     public async Task FR18_ACheckEngineFailureInTheRuleTests_IsAFailure()
     {
