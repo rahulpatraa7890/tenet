@@ -49,6 +49,7 @@ This table is the single source of truth for scope. ARCHITECTURE.md and TECH_STA
 | Auto-fix: a fix per rule, shown to the model; `tenet fix` on the developer's command | Yes (owner, 2026-11-25) | — |
 | Shared rule packs (`tenet rule export` / `import`) | Yes (owner, 2026-11-25) | — |
 | Model scorecard (`tenet profiles --scorecard`), pre-edit rule warnings | Yes (owner, 2026-11-25) | — |
+| Attribution from Git AI notes (`refs/notes/ai`) | — | Yes |
 
 ## 4. Functional requirements (first version)
 
