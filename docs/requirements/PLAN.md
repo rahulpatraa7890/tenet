@@ -101,7 +101,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [x] **T3.11** Rule from words: call C6, `IWordsRuleGenerator` and `tenet learn --rule`, with the example confirmation behind `IExampleConfirmation` (tests script it; DECISIONS P3-11); candidates with origin `words` go through SPEC.md §7.5, §7.6 and §7.7 (FR-22).
 - [ ] **T3.11b** The confirmation dialogue and edit in `$EDITOR` for `tenet learn --rule`, reusing T3.9's editor launcher (P3-9), and the wiring of the run (`WordsRuleService`) into `tenet learn --rule` (DECISIONS P3-11 (r)); until then `--rule` exits 2 (DECISIONS P3-11). The words rule's fix is validated as SPEC.md §7.19 step 2 says: the fixed code must equal a valid example of the candidate (DECISIONS W4-e).
 - [x] **T3.12** Auto-fix generation: C4's `Fix`, the fix validation of SPEC.md §7.19, `check.fix` in rule files, fixes checked by rule tests; `IFixApplier` on snippets (FR-24).
-- [ ] **T3.13** Rule packs: `IRulePackStore`, `tenet rule export` and `tenet rule import` per SPEC.md §5.8 and §7.20; imported rules become candidates; import makes no LLM call; hostile-pack fixtures (FR-25).
+- [ ] **T3.13** Rule packs: `IRulePackStore`, `tenet rule export` and `tenet rule import` per SPEC.md §5.8 and §7.20; imported rules become candidates; import makes no LLM call; hostile-pack fixtures (FR-25). Also adds `rule export` and `rule import` to T4.14's network-test harness once that exists (DECISIONS W4-f T4.14-2).
 - [ ] **T3.14** `tenet init` offers `tenet sync --history` and `tenet learn` (day-one rules, SPEC.md §7.18 step 4); end-to-end test from history to a proposal (FR-23).
 
 **Gate 3:** acceptance rows FR-7, FR-8, FR-9, FR-18, FR-22, FR-23, FR-25 and the generation part of FR-24 pass; at least one real rule from the dogfood projects has been proposed and reviewed by the owner.
@@ -116,16 +116,16 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [x] **T4.4** Failure message renderer per SPEC.md §4.3: model-facing and human-facing variants, size cap (FR-11).
 - [ ] **T4.5** `tenet check` with `--changed`, `--staged`, `--all`, `--files`, `--format text|json|github`, `--ci`; exit codes per SPEC.md §4; `--ci` also runs rule tests.
 - [ ] **T4.6** Checks in `tenet hook claude-code post-tool-use`; `tenet hook git pre-commit` with `TENET_BYPASS`.
-- [ ] **T4.7** Bypass guard: `tenet hook claude-code pre-tool-use` per SPEC.md §7.16 (FR-21).
+- [ ] **T4.7** Bypass guard: `tenet hook claude-code pre-tool-use` per SPEC.md §7.16 (FR-21). `tenet init` writes the PreToolUse matcher `Bash|Edit|Write` from the start, the edit branch returning nothing until T4.16; the guard also denies `tenet wrong`, `tenet rule mode`, `tenet review` and `tenet fix` (here, or in a small follow-up; DECISIONS W4-f T4.16-2, T4.6-1).
 - [ ] **T4.8** `CursorHookAdapter`, `tenet hook cursor after-edit` and `stop`, as decided at Gate 0; double-fire test. First capture real Cursor payloads (`afterFileEdit`, `postToolUse`, `stop`) and confirm the documented facts in SPEC.md §3.2, correcting SPEC where they differ.
 - [ ] **T4.9** `tenet wrong --reason`, `tenet rule mode` (FR-12, FR-17).
 - [ ] **T4.10** `IRuleHealthService`: health numbers, local demotion, listing in `tenet review` per SPEC.md §7.12 (FR-17).
-- [ ] **T4.11** GitHub Action that runs `tenet check --changed --ci --format github`.
-- [ ] **T4.12** Benchmark fixture (5,000 files, 50 rules, 20 changed files); tests that the 2 s check target and the 100 ms hook start hold, run in CI on Windows, macOS and Linux (FR-10).
+- [ ] **T4.11** GitHub Action that runs `tenet check --changed --ci --format github`: a composite `action.yml` at the repository root, per SPEC.md §7.23 (DECISIONS W4-f).
+- [ ] **T4.12** Benchmark fixture (5,000 files, 50 rules, 20 changed files), generated at test time; tests that the 2 s check target and the 100 ms hook start hold, run in CI on Windows, macOS and Linux as a `Category=Benchmark` job on `merge/queue` and `main` (SPEC.md §7.23; FR-10).
 - [ ] **T4.13** Cross-platform hook tests: PowerShell and bash invocation, paths with spaces, CRLF checkouts, LF hook scripts.
-- [ ] **T4.14** Network test: `check`, hooks, `doctor`, `review`, `init`, `fix`, `rule export`, `rule import`, `sync --history` and `profiles --scorecard` open no network connection (FR-19, R-SEC-14).
-- [ ] **T4.15** Fixes in failure messages (SPEC.md §4.3) and `tenet fix` with `--dry-run` per SPEC.md §7.19; a test proves no hook or CI run changes a file (FR-24).
-- [ ] **T4.16** Pre-edit warnings in `tenet hook claude-code pre-tool-use` per SPEC.md §7.22. First confirm the [verify] channel (`additionalContext`, no permission decision) against the hooks reference and a live payload; if it does not reach the model, stop and ask the owner (S-11), never use `allow`. Adds the repo config key `hooks.pre_edit_warnings`; widens the PreToolUse matcher that `tenet init` writes to `Bash|Edit|Write` and updates `doctor` and `uninstall` for it; Cursor only if T4.8 showed a channel (FR-27).
+- [ ] **T4.14** Network test harness (SPEC.md §7.23): the verbs that exist when it runs (`check`, hooks, `doctor`, `review`, `init`, `sync --history`) open no network connection (FR-19, R-SEC-14). `rule export` and `rule import` (T3.13), `fix` (T4.15) and `profiles --scorecard` (T5.6) are added to the harness by their own tasks (DECISIONS W4-f T4.14-2).
+- [ ] **T4.15** Fixes in failure messages (SPEC.md §4.3) and `tenet fix` with `--dry-run` per SPEC.md §7.19; a test proves no hook or CI run changes a file (FR-24). Adds `fix` to T4.14's network-test harness.
+- [ ] **T4.16** Pre-edit warnings in `tenet hook claude-code pre-tool-use` per SPEC.md §7.22. First confirm the [verify] channel (`additionalContext`, no permission decision) against the hooks reference and a live payload (the agent may use headless `claude -p`, DECISIONS W4-f T4.16-1); if it does not reach the model, stop and ask the owner (S-11), never use `allow`. Adds the repo config key `hooks.pre_edit_warnings` (if T1.6 does not already accept it); fills the edit branch behind the `Bash|Edit|Write` matcher that T4.7 already writes, with `doctor` and `uninstall` (DECISIONS W4-f T4.16-2); Cursor only if T4.8 showed a channel (FR-27).
 
 **Gate 4:** acceptance rows FR-10, FR-11, FR-12, FR-17, FR-19, FR-21, FR-24 and FR-27 pass; fail-open and fail-closed behaviour proven by tests that kill ast-grep and corrupt the database.
 
@@ -134,11 +134,11 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 ## Phase 5 — Profiles + handoff (1 week) — FR-13, FR-14, FR-26
 
 - [ ] **T5.1** `IModelAttributor` strategies (session; AI-edit line match; unknown) per SPEC.md §7.9.
-- [ ] **T5.2** `model_profiles` view and `tenet profiles` (FR-13).
+- [ ] **T5.2** `model_profiles` query in `IModelProfileStore` (not a SQL view; DECISIONS W4-f T5.2-1) and `tenet profiles` (FR-13).
 - [x] **T5.3** Next migration (numbered in merge order): handoffs. Handoff state builder from stored events (task, todo list, half-done files, rejected approaches).
 - [ ] **T5.4** `IHandoffWriter` per SPEC.md §5.6 and §7.10; atomic write; multi-session sections; `tenet handoff` (FR-14).
 - [ ] **T5.5** Model warnings in the handoff from the profile.
-- [ ] **T5.6** `IModelScorecard` and `tenet profiles --scorecard` per SPEC.md §7.21; counts only live AI edits (FR-26).
+- [ ] **T5.6** `IModelScorecard` and `tenet profiles --scorecard` per SPEC.md §7.21; counts only live AI edits (FR-26). Adds `profiles --scorecard` to T4.14's network-test harness.
 
 **Gate 5:** acceptance rows FR-13, FR-14, FR-26 pass; a session stopped in Claude Code is continued in a second tool from the handoff alone.
 
@@ -146,13 +146,13 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 
 ## Phase 6 — Packaging + release (2 weeks)
 
-- [ ] **T6.1** Release archives per RID (glibc and musl Linux) with the pinned ast-grep binary beside `tenet`; `tools/ast-grep/VERSION` checked at start-up.
+- [ ] **T6.1** Release archives per RID (glibc and musl Linux) with the pinned ast-grep binary beside `tenet`, per SPEC.md §7.23; the version in `tools/ast-grep/VERSION` is embedded at build time and compared by `doctor` and after an ast-grep failure, not at every start (DECISIONS W4-f T6.1-2).
 - [ ] **T6.2** Windows code signing and macOS signing and notarization, for `tenet` **and** the bundled ast-grep binary.
 - [ ] **T6.3** SHA-256 checksum file published with every release; `THIRD-PARTY-NOTICES` (ast-grep and all NuGet packages); `LICENSE`; `SECURITY.md` with how to report a vulnerability.
 - [ ] **T6.4** winget manifest, Homebrew tap, npm wrapper with one package per platform in `optionalDependencies`.
-- [ ] **T6.5** User documentation: install, `tenet init`, daily use, rule modes, `doctor`, uninstall, exit codes, and the versioning policy (the public contract and the deprecation promise of R-VER-2 … R-VER-5).
+- [ ] **T6.5** User documentation in `docs/user/` (SPEC.md §7.23): install, `tenet init`, daily use, rule modes, `doctor`, uninstall, exit codes, and the versioning policy (the public contract and the deprecation promise of R-VER-2 … R-VER-5). Started once Gate 5 passes (DECISIONS W4-f T6.5-2).
 - [x] **T6.6** `docs/PRIVACY.md`: one page on what leaves the machine (nothing, except the listed LLM inputs during `learn`), no telemetry, where data is stored.
-- [ ] **T6.7** CI recipes: GitHub Action, plus a generic recipe for GitLab, Azure DevOps and others using `tenet check --changed --ci`.
+- [ ] **T6.7** CI recipes in `docs/ci/` (SPEC.md §7.23): GitHub Action, plus a generic recipe for GitLab, Azure DevOps and others using `tenet check --changed --ci`.
 - [ ] **T6.8** Clean-machine install test on Windows, macOS, glibc Linux and Alpine.
 
 **Gate 6:** the release build has no known vulnerability of any severity (R-DEP-1) and every dependency is in `THIRD-PARTY-NOTICES` (R-DEP-5); `CHANGELOG.md` has the entry for this version; a fresh machine with only Git installs Tenet from each channel, verifies the checksum, and passes `tenet init` + `tenet doctor` + one captured session + one check + `tenet uninstall`.
