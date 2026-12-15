@@ -91,15 +91,8 @@ jobs:
           TENET_DIAG_TIMINGS: ${{ runner.temp }}/diag-loop.txt
         run: |
           set +e +o pipefail
-          echo "temp folder: $(cygpath -w "$TEMP") / runner.temp: $RUNNER_TEMP"
-          pwsh -File .github/scripts/diag-flush-probe.ps1 -Folder "$(cygpath -w "$TEMP")\\probe" -Log "$RUNNER_TEMP\\flush.txt" -Seconds 360 &
-          pwsh -File .github/scripts/diag-flush-probe.ps1 -Folder "$RUNNER_TEMP\\probe" -Log "$RUNNER_TEMP\\flush.txt" -Seconds 360 &
-          for i in $(seq 1 12); do echo "iteration $i (C: temp) $(date +%T.%N)"; dotnet test tests/Tenet.Cli.Tests -c Release --no-build --filter "Category=HookProcess" 2>&1 | grep -E "FAIL|Passed!|Failed!|Actual"; done
-          mkdir -p "$RUNNER_TEMP/t"
-          for i in $(seq 1 12); do echo "iteration $i (D: temp) $(date +%T.%N)"; TEMP="$RUNNER_TEMP\\t" TMP="$RUNNER_TEMP\\t" dotnet test tests/Tenet.Cli.Tests -c Release --no-build --filter "Category=HookProcess" 2>&1 | grep -E "FAIL|Passed!|Failed!|Actual"; done
-          wait
-          cat "$RUNNER_TEMP/flush.txt"
-          grep -E "pid|exit|migrated|work-done|graph-opened" "${{ runner.temp }}/diag-loop.txt"
+          for i in $(seq 1 12); do echo "iteration $i $(date +%T.%N)"; dotnet test tests/Tenet.Cli.Tests -c Release --no-build --filter "Category=HookProcess" 2>&1 | grep -E "FAIL|Passed!|Failed!|Actual"; done
+          cat "${{ runner.temp }}/diag-loop.txt"
 
   # Native AOT does not cross-compile between operating systems, so each RID builds on a matching runner.
   # glibc builds use the oldest supported Ubuntu image; musl builds run in an Alpine SDK container whose SDK version
