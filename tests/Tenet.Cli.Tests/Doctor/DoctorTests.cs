@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Tenet.Cli.Doctor;
 using Tenet.Cli.Tests.Capture;
 using Tenet.Cli.Tests.Init;
+using Tenet.Core.Domain;
 using Tenet.Core.Storage;
 using Tenet.Core.Time;
 
@@ -17,7 +18,7 @@ public sealed class DoctorTests : IAsyncLifetime
     private const string PreCommitLine = "tenet hook git pre-commit || exit $? # tenet";
 
     private static readonly string[] RepositoryChecks =
-        ["git", "repository", "tenet-folder", "user-config", "repo-config", "claude-code-hooks", "git-hooks", "database", "rule-files", "rule-tests"];
+        ["git", "repository", "tenet-folder", "user-config", "repo-config", "claude-code-hooks", "git-hooks", "database", "rule-files", "rule-tests", "rule-health"];
 
     private TempRepository repository = null!;
 
@@ -583,6 +584,51 @@ public sealed class DoctorTests : IAsyncLifetime
 
         Assert.Equal("ok", run.Check("database").Status);
         Assert.False(repository.Exists(".tenet/tenet.db"));
+    }
+
+    // SPEC.md §7.12, §7.14 and DECISIONS W4-f T4.10-5: a locally demoted rule is a warn with tenet review as the fix.
+    [Fact]
+    public async Task FR17_ALocalDemotion_IsAWarn()
+    {
+        await InitAsync();
+        await MigrateDatabaseAsync();
+        var store = new SqliteRuleHealthStore(new SqliteConnectionFactory(repository.PathOf(".tenet/tenet.db")));
+        await store.DemoteAsync(
+            new RuleLocalDemotion("no-db", RuleMode.Warn, 0.25, 12, DateTimeOffset.UtcNow.AddDays(-1)), TestContext.Current.CancellationToken);
+
+        var run = await DoctorRun.RunAsync(repository);
+
+        Assert.True(run.ExitCode == 0, run.ToString());
+        Assert.Equal("warn", run.Check("rule-health").Status);
+        Assert.Contains("Rule no-db: demoted locally to warn (false-alarm rate 0.25 over 12 reported).", run.Check("rule-health").Text, StringComparison.Ordinal);
+        Assert.Contains("tenet review", run.ToString(), StringComparison.Ordinal);
+    }
+
+    // A rule in poor health is a warn too; doctor only reads, so it applies no demotion (R-SEC-6).
+    [Fact]
+    public async Task FR17_APoorHealthRule_IsAWarn_AndDoctorDemotesNothing()
+    {
+        await InitAsync();
+        await MigrateDatabaseAsync();
+        var connections = new SqliteConnectionFactory(repository.PathOf(".tenet/tenet.db"));
+        var violations = new SqliteViolationStore(connections);
+        var redactor = Tenet.Core.Redaction.Redactor.Create([]).Value;
+        var recorded = await violations.RecordAsync(
+            [
+                .. Enumerable.Range(1, 10).Select(line => new NewViolation(
+                    "no-db", RuleMode.Block, redactor.Redact("unknown"), null, ViolationSource.Check, null, redactor.Redact("src/a.ts"), line,
+                    line.ToString("x64", System.Globalization.CultureInfo.InvariantCulture), 0, DateTimeOffset.UtcNow.AddDays(-1), ViolationStatus.Open, null)),
+            ],
+            TestContext.Current.CancellationToken);
+        await violations.TransitionAsync([recorded.Value[0].Id, recorded.Value[1].Id], ViolationStatus.NotWanted, null, TestContext.Current.CancellationToken);
+        var before = Snapshot();
+
+        var run = await DoctorRun.RunAsync(repository);
+
+        Assert.Equal("warn", run.Check("rule-health").Status);
+        Assert.Contains("Rule no-db: poor health (false-alarm rate 0.20 over 10 reported).", run.Check("rule-health").Text, StringComparison.Ordinal);
+        Assert.Equal(before, Snapshot());
+        Assert.Empty((await new SqliteRuleHealthStore(connections).ListDemotionsAsync(TestContext.Current.CancellationToken)).Value);
     }
 
     [Fact]

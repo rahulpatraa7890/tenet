@@ -53,7 +53,7 @@ public sealed class FalseAlarmMarking
         var moved = await violations.TransitionAsync([id], to, null, cancellationToken).ConfigureAwait(false);
         if (moved.IsSuccess)
         {
-            return Result<FalseAlarmMark>.Success(new FalseAlarmMark(moved.Value ? FalseAlarmMarkOutcome.Marked : FalseAlarmMarkOutcome.UnknownId));
+            return Result<FalseAlarmMark>.Success(moved.Value ? new FalseAlarmMark(FalseAlarmMarkOutcome.Marked, RuleId: violation.RuleId) : new FalseAlarmMark(FalseAlarmMarkOutcome.UnknownId));
         }
 
         // Another run changed the violation between the read and the move; the lifecycle refused the move.

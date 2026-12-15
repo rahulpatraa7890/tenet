@@ -11,13 +11,26 @@ namespace Tenet.Core.Storage;
 /// </summary>
 public sealed class SqliteRuleHealthStore : IRuleHealthStore
 {
-    // Internal so a test can check its query plan reads only the covering index violations_health.
+    // Internal so a test can check its query plan reads only the covering index violations_health_groups (migration 011).
+    // One break can give a hook, a pre-commit and a check row, so a group is one (rule, file, content_hash); it is a false
+    // alarm when any row is marked, with the kind of its newest marked row (DECISIONS W4-f T4.10-2). After a local
+    // demotion only rows after its time count (T4.10-3). Row 1 of each group is its newest marked row, or its newest row
+    // when none is marked.
     internal const string HealthQuery =
         """
-        SELECT rule_id, COUNT(*),
-               SUM(status = 'wrong'), SUM(status = 'not_wanted'), SUM(status = 'suppressed'), SUM(status = 'bypassed')
-        FROM violations
-        WHERE mode IN ('warn', 'block') AND ts >= $since
+        WITH marked AS (
+            SELECT v.rule_id, v.file, v.content_hash,
+                   CASE WHEN v.status IN ('wrong', 'not_wanted', 'suppressed', 'bypassed') THEN v.status END AS kind,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY v.rule_id, v.file, v.content_hash
+                       ORDER BY v.status NOT IN ('wrong', 'not_wanted', 'suppressed', 'bypassed'), v.ts DESC, v.id DESC) AS rank
+            FROM violations AS v
+            LEFT JOIN rule_local_demotions AS d ON d.rule_id = v.rule_id
+            WHERE v.mode IN ('warn', 'block') AND v.ts >= $since AND (d.at IS NULL OR v.ts > d.at)
+        )
+        SELECT rule_id, COUNT(*), SUM(kind IS 'wrong'), SUM(kind IS 'not_wanted'), SUM(kind IS 'suppressed'), SUM(kind IS 'bypassed')
+        FROM marked
+        WHERE rank = 1
         GROUP BY rule_id
         ORDER BY rule_id;
         """;

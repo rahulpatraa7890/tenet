@@ -1,4 +1,5 @@
 using System.Globalization;
+using Tenet.Core.Checks;
 using Tenet.Core.Repository;
 using Tenet.Core.Results;
 using Tenet.Core.Text;
@@ -26,22 +27,31 @@ internal sealed class WrongHandler
     private readonly TextWriter error;
     private readonly Func<string> workingDirectory;
     private readonly Func<string, CancellationToken, Task<Result<FalseAlarmMarking?>>> open;
+    private readonly Func<string, string, CancellationToken, Task<Result<IReadOnlyList<RuleDemotionNotice>>>> evaluateHealth;
 
     /// <summary>
     /// A handler for the working directory <paramref name="workingDirectory"/>; <paramref name="open"/> builds the marking
     /// for a repository root, null when it has no database yet, or fails with the database error.
+    /// <paramref name="evaluateHealth"/> evaluates the health of one rule of a repository root after a mark and returns the
+    /// demotions it applied (SPEC.md §7.12; DECISIONS W4-f T4.9-1, T4.10-r3).
     /// </summary>
     public WrongHandler(
-        TextWriter output, TextWriter error, Func<string> workingDirectory, Func<string, CancellationToken, Task<Result<FalseAlarmMarking?>>> open)
+        TextWriter output,
+        TextWriter error,
+        Func<string> workingDirectory,
+        Func<string, CancellationToken, Task<Result<FalseAlarmMarking?>>> open,
+        Func<string, string, CancellationToken, Task<Result<IReadOnlyList<RuleDemotionNotice>>>> evaluateHealth)
     {
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
         ArgumentNullException.ThrowIfNull(workingDirectory);
         ArgumentNullException.ThrowIfNull(open);
+        ArgumentNullException.ThrowIfNull(evaluateHealth);
         this.output = output;
         this.error = error;
         this.workingDirectory = workingDirectory;
         this.open = open;
+        this.evaluateHealth = evaluateHealth;
     }
 
     public async Task<int> RunAsync(string id, string reason, CancellationToken cancellationToken)
@@ -60,7 +70,8 @@ internal sealed class WrongHandler
                 .ConfigureAwait(false);
         }
 
-        var marking = TenetFolder.FindRepositoryRoot(workingDirectory()) is { } repoRoot
+        var repoRoot = TenetFolder.FindRepositoryRoot(workingDirectory());
+        var marking = repoRoot is not null
             ? await open(repoRoot, cancellationToken).ConfigureAwait(false)
             : Result<FalseAlarmMarking?>.Success(null);
         if (!marking.IsSuccess)
@@ -84,11 +95,29 @@ internal sealed class WrongHandler
         {
             case FalseAlarmMarkOutcome.Marked:
                 await output.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"tenet: violation {violationId} marked {reason}.")).ConfigureAwait(false);
+                await AnnounceDemotionsAsync(repoRoot!, marked.Value.RuleId!, cancellationToken).ConfigureAwait(false);
                 return VerbExitCode.Success;
             case FalseAlarmMarkOutcome.UnknownId:
                 return await UnknownAsync(violationId).ConfigureAwait(false);
             default:
                 return await FailAsync(marked.Value.Refusal + ".", VerbExitCode.NotDone).ConfigureAwait(false);
+        }
+    }
+
+    // The health of the marked violation's rule is evaluated last (SPEC.md §7.12; DECISIONS W4-f T4.9-1, T4.10-5): a demotion is
+    // announced to the developer; a failure is only a note, since the mark stands, and the exit stays 0.
+    private async Task AnnounceDemotionsAsync(string repoRoot, string ruleId, CancellationToken cancellationToken)
+    {
+        var evaluated = await evaluateHealth(repoRoot, ruleId, cancellationToken).ConfigureAwait(false);
+        if (!evaluated.IsSuccess)
+        {
+            await error.WriteLineAsync("tenet wrong: note: rule health was not evaluated: " + TerminalText.Escape(evaluated.Error.Message)).ConfigureAwait(false);
+            return;
+        }
+
+        foreach (var notice in evaluated.Value)
+        {
+            await output.WriteLineAsync(notice.Text).ConfigureAwait(false);
         }
     }
 

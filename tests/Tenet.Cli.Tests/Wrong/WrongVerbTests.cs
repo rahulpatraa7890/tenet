@@ -1,11 +1,15 @@
 using Tenet.Cli.Tests.Capture;
 using Tenet.Cli.Tests.Learn;
+using Tenet.Cli.Wrong;
 using Tenet.Core.Capture;
+using Tenet.Core.Checks;
 using Tenet.Core.Config;
 using Tenet.Core.Domain;
 using Tenet.Core.Redaction;
+using Tenet.Core.Results;
 using Tenet.Core.Storage;
 using Tenet.Core.Time;
+using Tenet.Profiles.Feedback;
 
 namespace Tenet.Cli.Tests.Wrong;
 
@@ -150,6 +154,29 @@ public sealed class WrongVerbTests : IDisposable
         Assert.Equal(2, exitCode);
         Assert.Contains("link", stderr, StringComparison.Ordinal);
         Assert.Equal("", File.ReadAllText(outside));
+    }
+
+    // DECISIONS T4.10-r3: a failure of the health step after the mark is only a note on stderr, escaped for the terminal
+    // (R-SEC-9), and the mark's exit code stays 0.
+    [Fact]
+    public async Task FR17_AHealthFailureAfterTheMark_IsAnEscapedNote_AndTheExitStaysZero()
+    {
+        var id = await RecordAsync(RuleMode.Warn);
+        using var stdout = new StringWriter { NewLine = "\n" };
+        using var stderr = new StringWriter { NewLine = "\n" };
+        var handler = new WrongHandler(
+            stdout,
+            stderr,
+            () => repository.Root,
+            (_, _) => Task.FromResult(Result<FalseAlarmMarking?>.Success(new FalseAlarmMarking(Store()))),
+            (_, _, _) => Task.FromResult(Result<IReadOnlyList<RuleDemotionNotice>>.Failure(new Error(ErrorCode.DatabaseBusy, "locked \u001b[2J"))));
+
+        var exitCode = await handler.RunAsync($"{id}", "mismatch", Token);
+
+        Assert.Equal(
+            (0, $"tenet: violation {id} marked mismatch.\n", "tenet wrong: note: rule health was not evaluated: locked \\x1B[2J\n"),
+            (exitCode, stdout.ToString(), stderr.ToString()));
+        Assert.Equal(ViolationStatus.Wrong, await StatusAsync(id));
     }
 
     private (int ExitCode, string Stdout, string Stderr) Wrong(params string[] arguments)
