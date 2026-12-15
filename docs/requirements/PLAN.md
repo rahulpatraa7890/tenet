@@ -118,7 +118,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [ ] **T4.6** Checks in `tenet hook claude-code post-tool-use`; `tenet hook git pre-commit` with `TENET_BYPASS`.
 - [ ] **T4.7** Bypass guard: `tenet hook claude-code pre-tool-use` per SPEC.md §7.16 (FR-21). `tenet init` writes the PreToolUse matcher `Bash|Edit|Write` from the start, the edit branch returning nothing until T4.16; the guard also denies `tenet wrong`, `tenet rule mode`, `tenet review` and `tenet fix` (here, or in a small follow-up; DECISIONS W4-f T4.16-2, T4.6-1).
 - [ ] **T4.8** `CursorHookAdapter`, `tenet hook cursor after-edit` and `stop`, as decided at Gate 0; double-fire test. First capture real Cursor payloads (`afterFileEdit`, `postToolUse`, `stop`) and confirm the documented facts in SPEC.md §3.2, correcting SPEC where they differ.
-- [ ] **T4.9** `tenet wrong --reason`, `tenet rule mode` (FR-12, FR-17).
+- [x] **T4.9** `tenet wrong --reason`, `tenet rule mode` (FR-12, FR-17).
 - [ ] **T4.10** `IRuleHealthService`: health numbers, local demotion, listing in `tenet review` per SPEC.md §7.12 (FR-17).
 - [ ] **T4.11** GitHub Action that runs `tenet check --changed --ci --format github`: a composite `action.yml` at the repository root, per SPEC.md §7.23 (DECISIONS W4-f).
 - [ ] **T4.12** Benchmark fixture (5,000 files, 50 rules, 20 changed files), generated at test time; tests that the 2 s check target and the 100 ms hook start hold, run in CI on Windows, macOS and Linux as a `Category=Benchmark` job on `merge/queue` and `main` (SPEC.md §7.23; FR-10).
