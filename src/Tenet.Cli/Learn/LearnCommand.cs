@@ -50,7 +50,7 @@ internal static class LearnCommand
             }
         });
         command.SetAction((parseResult, cancellationToken) => parseResult.GetResult(rule) is not null
-            ? handler.RunRuleAsync(cancellationToken)
+            ? handler.RunRuleAsync(parseResult.GetValue(rule)!, parseResult.GetValue(bad), parseResult.GetValue(good), cancellationToken)
             : handler.RunAsync(parseResult.GetValue(detach), cancellationToken));
         return command;
     }

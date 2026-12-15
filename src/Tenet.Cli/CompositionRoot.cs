@@ -99,7 +99,8 @@ internal static class CompositionRoot
         var root = new RootCommand(Description);
         root.Subcommands.Add(SyncCommand.Create(new SyncHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, environment.ClaudeHome)));
         root.Subcommands.Add(LearnCommand.Create(new LearnHandler(
-            environment.Output, environment.Error, () => environment.WorkingDirectory, environment.ConfigFolders, environment.AstGrep, llm, starter)));
+            environment.Output, environment.Error, () => environment.WorkingDirectory, environment.ConfigFolders, environment.AstGrep, llm, starter,
+            new LearnTerminal(() => environment.IsInteractive, environment.Input, environment.Output, environment.Variables, new SystemProcessRunner()))));
         root.Subcommands.Add(InitCommand.Create((noHooks, cancellationToken) => RunInitAsync(environment, noHooks, cancellationToken)));
         root.Subcommands.Add(UninstallCommand.Create((purge, cancellationToken) => RunUninstallAsync(environment, purge, cancellationToken)));
         root.Subcommands.Add(DoctorCommand.Create((format, cancellationToken) => RunDoctorAsync(environment, format, cancellationToken)));

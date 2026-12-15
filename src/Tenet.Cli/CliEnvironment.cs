@@ -23,7 +23,7 @@ internal sealed record CliEnvironment(TextWriter Output, TextWriter Error, strin
     /// </summary>
     public AstGrepPaths AstGrep { get; init; } = BundledAstGrep.Beside(AppContext.BaseDirectory);
 
-    /// <summary>The developer's answers to <c>tenet review</c> (stdin); empty unless set, so the end of input is quit.</summary>
+    /// <summary>The developer's answers to <c>tenet review</c> and <c>tenet learn --rule</c> (stdin); empty unless set, so the end of input is quit.</summary>
     public TextReader Input { get; init; } = TextReader.Null;
 
     /// <summary>
@@ -31,6 +31,12 @@ internal sealed record CliEnvironment(TextWriter Output, TextWriter Error, strin
     /// starts the developer's real editor (R-TEST-4).
     /// </summary>
     public IEnvironmentVariables Variables { get; init; } = new ProcessEnvironmentVariables();
+
+    /// <summary>
+    /// True when standard input and output are an interactive terminal, which <c>tenet learn --rule</c> needs for its
+    /// confirmation (SPEC.md §7.17 step 1); false unless set, so a test is never taken for a terminal.
+    /// </summary>
+    public bool IsInteractive { get; init; }
 
     /// <summary>The environment of this process.</summary>
     public static CliEnvironment FromProcess() =>
@@ -48,5 +54,6 @@ internal sealed record CliEnvironment(TextWriter Output, TextWriter Error, strin
                 Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)))
         {
             Input = Console.In,
+            IsInteractive = !Console.IsInputRedirected && !Console.IsOutputRedirected,
         };
 }

@@ -6,6 +6,16 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Proposed on branch `task/T3.11b` (the `tenet learn --rule` dialogue), waiting for the owner: T3.11b-a
+
+SPEC §7.17 and DECISIONS P3-11 decide the order, the outputs and exit codes, the terminal requirement and that the
+edit reuses T3.9's launcher, but are silent on the dialogue's keys, the edit document, what follows an edit, and the
+fix validation's API. The agent built the choices below; they are not written into SPEC until the owner decides.
+
+| # | Proposal | Would be recorded in |
+|---|---|---|
+| T3.11b-a | (agent, 2026-12-14; **Proposed**) (1) **Keys:** one line per answer, `c` confirm, `e` edit, `q` cancel; anything else asks again; the end of input is cancel (as `tenet review` treats it as quit). (2) **Shown:** the statement, language, globs, then each example whole (they are snippets within the §7.17 limits), numbered per kind with "yours" or "written by the model"; every line escaped as `doctor` does. (3) **Edit document:** YAML with exactly `language`, `files` (1–50), `invalid` and `valid` (lists of strings, any count), read data only with the rule-file YAML rules (`WordsExamplesDocument`, `Tenet.Checks/RuleFiles`; errors `ExampleInvalid`, never echoing a value); behind a new Core interface `IWordsExamplesDocument`, which would join the SPEC §6 table. Limits stay with the run (P3-11 p, t). (4) **After an edit:** a saved, readable edit shows the examples again and asks again (an edit is not a confirmation); an unchanged file, an editor failure, `$EDITOR` unset or a document that does not read prints one line and asks again with the examples as they were. (5) **Sources:** edited values are redacted; an example equal to one of the same kind before the edit keeps its source, any other is `developer` (P3-11 i). (6) **Terminal:** interactive means standard input and output are not redirected (`Console.IsInputRedirected`, `IsOutputRedirected`); message `tenet: learn --rule needs an interactive terminal, because you confirm the examples there; nothing was sent.` (exit 2). (7) A refused argument (blank statement, missing, linked or over-long example file) prints `tenet: learn --rule: <reason>` (exit 2). (8) **Fix validation (W4-e):** `FixValidator.ValidateWithValidCasesAsync`, the same additive member T3.13 adds for imported rules, so the two merge into one; its refusal names the example by its label: "The fix does not turn invalid_1 into a valid case."; C4.md gains one sentence saying how a words fix is checked (its prompt version changes) | SPEC §6, §7.17 |
+
 ## Decided by the owner on 2026-12-14 (merge-queue answers for G4-b, G3-b, T3.9, T3.11b, T4.1, T4.3): W4-e
 
 Before `fix/digit-only-rule-id` (G3-b), `fix/exe-path-lookup` (G4-b) and `task/T3.9` were merged, the owner answered the

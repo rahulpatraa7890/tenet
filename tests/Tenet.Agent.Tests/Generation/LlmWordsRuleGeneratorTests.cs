@@ -14,19 +14,23 @@ namespace Tenet.Agent.Tests.Generation;
 // variant of C3 on the statement and the confirmed examples, then C4 and the validation ladder on every confirmed
 // example, with the same retries as a learned rule. C3's language and globs are ignored. A scripted fake LLM
 // (R-TEST-4), the fake parser and engine of the learned generator's tests, and a real temp-file database.
-public sealed class LlmWordsRuleGeneratorTests : IAsyncLifetime
+public sealed partial class LlmWordsRuleGeneratorTests : IAsyncLifetime
 {
     private const string Statement = "Route files must not call the database directly.";
 
     private AgentTestDatabase database = null!;
     private ScriptedChatClient llm = null!;
     private FakeCheckEngine engine = null!;
+    private FakeFixApplier fixes = null!;
+    private FakeConflictChecker conflicts = null!;
 
     public async ValueTask InitializeAsync()
     {
         database = await AgentTestDatabase.CreateAsync();
         llm = new ScriptedChatClient();
         engine = new FakeCheckEngine();
+        fixes = new FakeFixApplier();
+        conflicts = new FakeConflictChecker();
     }
 
     public ValueTask DisposeAsync()
@@ -234,6 +238,12 @@ public sealed class LlmWordsRuleGeneratorTests : IAsyncLifetime
             new LlmClients(new LlmTierClient("small-model", tier.Client), tier, SendsEffort: true),
             PromptLoader.ForTenet(), database.Results, database.Usage, database.Redactor, database.Clock);
         var parser = new FakeCandidateRuleParser();
-        return new LlmWordsRuleGenerator(runner, new RuleValidationLadder(parser, engine), parser, database.Redactor, maxAttempts);
+        return new LlmWordsRuleGenerator(
+            runner,
+            new RuleValidationLadder(parser, engine),
+            new FixValidator(parser, fixes, engine, conflicts, database.Redactor),
+            parser,
+            database.Redactor,
+            maxAttempts);
     }
 }

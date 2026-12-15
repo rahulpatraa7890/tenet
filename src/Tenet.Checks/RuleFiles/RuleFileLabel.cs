@@ -61,6 +61,17 @@ internal sealed class RuleFileLabel
         "the edited rule",
         "the edited rule");
 
+    /// <summary>
+    /// The label of the examples a developer edits before confirming a rule stated in words: its errors are
+    /// ExampleInvalid (SPEC.md §7.17 step 3).
+    /// </summary>
+    public static RuleFileLabel ForExamples() => new(
+        "the edited examples",
+        ErrorCode.ExampleInvalid,
+        "The edited examples hold only language, files, invalid and valid (SPEC.md §7.17).",
+        "the edited examples",
+        "the edited examples");
+
     public Error Invalid(string problem) => new(code, $"{Path}: {problem}");
 
     public Error InvalidAt(Mark mark, string problem) =>

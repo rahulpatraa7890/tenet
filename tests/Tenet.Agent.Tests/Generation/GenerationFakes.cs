@@ -100,3 +100,53 @@ internal sealed class FakeCheckEngine : ICheckEngine
     private static string Pattern(RuleCheck rule) => rule.Rule.GetProperty("pattern").GetString()!;
 }
 
+
+// Replaces the rule's pattern text with the fix text, as ast-grep would with a fix template and no meta variables.
+internal sealed class FakeFixApplier : IFixApplier
+{
+    public Error? Failure { get; set; }
+
+    public List<string> Snippets { get; } = [];
+
+    public List<string> Fixes { get; } = [];
+
+    public Task<Result<string>> ApplyToSnippetAsync(RuleCheck rule, string fix, string snippet, CancellationToken cancellationToken)
+    {
+        Snippets.Add(snippet);
+        Fixes.Add(fix);
+        return Task.FromResult(Failure is { } failure
+            ? Result<string>.Failure(failure)
+            : Result<string>.Success(snippet.Replace(rule.Rule.GetProperty("pattern").GetString()!, fix, StringComparison.Ordinal)));
+    }
+}
+
+// An approved rule that hits any code containing "APPROVED".
+internal sealed class FakeConflictChecker : IRuleConflictChecker
+{
+    public const string ApprovedRuleId = "approved-secret-rule";
+
+    public Error? Failure { get; set; }
+
+    public string? Language { get; private set; }
+
+    public List<string> Examples { get; } = [];
+
+    public Task<Result<IReadOnlyList<RuleConflict>>> FindAsync(
+        string language, IReadOnlyList<Tenet.Core.Redaction.Redacted<string>> validExamples, CancellationToken cancellationToken)
+    {
+        Language = language;
+        Examples.AddRange(validExamples.Select(example => example.Value));
+        if (Failure is { } failure)
+        {
+            return Task.FromResult(Result<IReadOnlyList<RuleConflict>>.Failure(failure));
+        }
+
+        IReadOnlyList<RuleConflict> found =
+        [
+            .. validExamples.Select((example, index) => (example, index))
+                .Where(pair => pair.example.Value.Contains("APPROVED", StringComparison.Ordinal))
+                .Select(pair => new RuleConflict(ApprovedRuleId, pair.index, 1)),
+        ];
+        return Task.FromResult(Result<IReadOnlyList<RuleConflict>>.Success(found));
+    }
+}

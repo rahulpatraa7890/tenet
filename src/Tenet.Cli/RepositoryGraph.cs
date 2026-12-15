@@ -17,8 +17,10 @@ using Tenet.Checks.RuleFiles;
 using Tenet.Checks.RuleTests;
 using Tenet.Cli.Editing;
 using Tenet.Cli.Init;
+using Tenet.Cli.Learn;
 using Tenet.Core.Capture;
 using Tenet.Core.Config;
+using Tenet.Core.Generation;
 using Tenet.Core.Git;
 using Tenet.Core.Processes;
 using Tenet.Core.Redaction;
@@ -223,6 +225,57 @@ internal sealed class RepositoryGraph : IDisposable
             lease,
             redactor,
             loggers.CreateLogger<CandidateProposer>());
+    }
+
+    /// <summary>
+    /// Reads what <c>tenet learn --rule</c> was given (SPEC.md §7.17 step 1; DECISIONS P3-11 j, n): the statement and the
+    /// example files, redacted with this repository's patterns and within <c>learning.max_correction_lines</c>.
+    /// </summary>
+    public Result<WordsRuleRequest> ReadWordsRequest(string statement, string? bad, string? good) =>
+        new WordsRuleRequestReader(new GuardedFiles(), parts.Redactor, Config.Learning.MaxCorrectionLines).Read(statement, bad, good);
+
+    /// <summary>
+    /// One <c>tenet learn --rule</c> run over <paramref name="clients"/> (SPEC.md §7.17; DECISIONS P3-11, W4-e): the learn
+    /// lease, C6, the developer's confirmation in <paramref name="terminal"/> (the edit in <c>$EDITOR</c> through T3.9's
+    /// launcher, P3-9), generation with the fix validation of a rule from words, the backtest with C5 labels and the
+    /// candidate with origin words. ast-grep from <paramref name="astGrep"/> has the 60 s limit of rule generation in learn.
+    /// </summary>
+    public WordsRuleService Words(LlmClients clients, AstGrepPaths astGrep, LearnTerminal terminal)
+    {
+        ArgumentNullException.ThrowIfNull(clients);
+        ArgumentNullException.ThrowIfNull(astGrep);
+        ArgumentNullException.ThrowIfNull(terminal);
+        var (repoRoot, connections, redactor, git, gitRunner, executables, clock) = parts;
+        var learning = Config.Learning;
+        var lease = LearnLease.Create(new SqliteLeaseStore(connections), clock);
+        var tally = new LlmUsageTally(new SqliteLlmUsageStore(connections));
+        var runner = new LlmCallRunner(
+            clients, PromptLoader.ForTenet(), new SqliteLlmResultStore(connections), new LeaseRenewingUsageStore(tally, lease), redactor, clock);
+        var files = new GuardedFiles();
+        var astGrepRunner = new TimeoutProcessRunner(new SystemProcessRunner(), AstGrepTimeout);
+        var engine = new AstGrepCheckEngine(astGrepRunner, astGrep);
+        var parser = new CandidateRuleParser();
+        var fixValidator = new FixValidator(
+            parser, new AstGrepFixApplier(astGrepRunner, astGrep), engine, new RuleConflictChecker(new YamlRuleFileStore(repoRoot, files), engine), redactor);
+        var confirmation = new TerminalExampleConfirmation(
+            terminal.Input,
+            terminal.Output,
+            new WordsExamplesEditing(
+                new ExternalTextEditor(repoRoot, terminal.Variables, terminal.Editor, files, new GuardedDeletions()), new WordsExamplesDocument(), redactor));
+        return new WordsRuleService(
+            lease,
+            new LlmRuleExampleWriter(runner, parser, redactor, learning.MaxCorrectionLines),
+            confirmation,
+            new LlmWordsRuleGenerator(runner, new RuleValidationLadder(parser, engine), fixValidator, parser, redactor, learning.MaxGenerationAttempts),
+            new Backtester(
+                git, git, new GitIndex(gitRunner, executables, repoRoot), engine, repoRoot, learning.BacktestCommits, loggers.CreateLogger<Backtester>(), BacktestLimits.Default),
+            new LlmBacktestJudge(runner, files, repoRoot, redactor),
+            new LeaseRenewingRuleCandidateStore(new SqliteRuleCandidateStore(connections), lease),
+            redactor,
+            parser,
+            tally,
+            loggers.CreateLogger<WordsRuleService>(),
+            learning.MaxCorrectionLines);
     }
 
     /// <summary>
