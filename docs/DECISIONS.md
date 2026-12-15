@@ -6,6 +6,17 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-15 (T4.10 review follow-up, branch `task/T4.10`): T4.10-r
+
+The review of `task/T4.10` (aacd6c0) approved it with comments. The grouped health query of W4-f T4.10-2 could not use
+the covering index `violations_health` of migration 010 and read every violation through the unique key's index.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| T4.10-r1 | (owner, 2026-12-15) A new migration 011 adds an index that serves the health query (its `ts` window and its grouping by rule, file and content hash): `violations_health_groups` on `(rule_id, file, content_hash, ts, mode, status)`, covering, so the groups come in index order. It drops `violations_health`, which no query uses any more. Migration 010 is never edited; its stale comment on `violations_health` is noted in 011. A test on about 100,000 rows asserts the plan (a covering index scan in group order), not a wall-clock limit, because CI machines are noisy | ARCHITECTURE §5 (`rule_health`); migration 011 |
+| T4.10-r2 | (owner, 2026-12-15) The `w` key of the health listing changes the mode through T4.9's shared `RuleModeChange` with the Tenet actor, which may only lower a mode; the target is the lower of the demotion and the file's mode. T4.10 keeps no copy of that code | SPEC §7.12 (Details) |
+| T4.10-r3 | (owner, 2026-12-15) T4.10 wires the health evaluation at the end of `tenet wrong` (W4-f T4.9-1; T4.9-a4) and prints each `RuleDemotionNotice` line | SPEC §7.12 (Details) |
+
 ## T5.1 attribution line matching (2026-12-15, agent's reading, accepted by the independent review)
 
 Not an owner decision: the agent's reading of SPEC §7.9 Details (DECISIONS W4-f T5.1-1) where the text left room, accepted by the reviewer of `task/T5.1` (6f89b74).

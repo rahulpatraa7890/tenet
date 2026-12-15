@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Tenet.Agent.Backtests;
 using Tenet.Agent.Corrections.NoiseFilters;
 using Tenet.Checks.AstGrep;
+using Tenet.Checks.Health;
 using Tenet.Checks.HitFilters;
 using Tenet.Checks.RuleFiles;
 using Tenet.Checks.RuleTests;
@@ -116,7 +117,8 @@ internal static class CompositionRoot
             () => environment.WorkingDirectory,
             (repositoryRoot, cancellationToken) => OpenReviewAsync(repositoryRoot, environment, cancellationToken))));
         root.Subcommands.Add(WrongCommand.Create((id, reason, cancellationToken) =>
-            new WrongHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, OpenWrongAsync).RunAsync(id, reason, cancellationToken)));
+            new WrongHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, OpenWrongAsync, EvaluateHealthAfterWrongAsync)
+                .RunAsync(id, reason, cancellationToken)));
         var rule = new Command("rule", "Work with the approved rules in .tenet/rules.");
         rule.Subcommands.Add(RuleModeCommand.Create((ruleId, mode, cancellationToken) =>
             new RuleModeHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, OpenRuleModeChange).RunAsync(ruleId, mode, cancellationToken)));
@@ -249,7 +251,15 @@ internal static class CompositionRoot
         var files = new GuardedFiles();
         var repoConfig = new YamlRepoConfig(repositoryRoot);
         var databasePath = Path.Combine(repositoryRoot, ".tenet", "tenet.db");
-        var database = new DatabaseInspector(databasePath, new SqliteConnectionFactory(databasePath));
+        var connections = new SqliteConnectionFactory(databasePath);
+        var database = new DatabaseInspector(databasePath, connections);
+
+        // Run once: the rule-health check reads the database only after this check passed.
+        var databaseCheck = new OnceDiagnostic(new DatabaseDiagnostic(
+            repositoryRoot,
+            new CommittedFileGuard(new GitIndex(GitRunner(), executables, repositoryRoot), new Win32ShortNames(), repositoryRoot),
+            database,
+            TenetMigrations.CreateReader().Read().Count));
         return
         [
             new GitDiagnostic(git),
@@ -261,13 +271,14 @@ internal static class CompositionRoot
 
             // Inspect only reads; the deletions are there because the setups also serve uninstall.
             new GitHooksDiagnostic(repositoryRoot, git, repoConfig, CreateGitHookSetups(files, new GuardedDeletions())),
-            new DatabaseDiagnostic(
-                repositoryRoot,
-                new CommittedFileGuard(new GitIndex(GitRunner(), executables, repositoryRoot), new Win32ShortNames(), repositoryRoot),
-                database,
-                TenetMigrations.CreateReader().Read().Count),
+            databaseCheck,
             new RuleFilesDiagnostic(new YamlRuleFileStore(repositoryRoot, files)),
             new RuleTestsDiagnostic(CreateRuleTestSuite(repositoryRoot, astGrep), astGrep),
+            new RuleHealthDiagnostic(
+                databaseCheck,
+                databasePath,
+                repoConfig,
+                rules => new RuleHealthService(new SqliteRuleHealthStore(new ImmutableConnections(connections)), rules, new SystemClock())),
         ];
     }
 
@@ -337,7 +348,7 @@ internal static class CompositionRoot
         }
 
         var service = opened.Value.Review(environment.AstGrep, AstGrepTimeout, BacktestProcessTimeout, environment.Variables, new SystemProcessRunner());
-        return Result<ReviewGraph>.Success(new ReviewGraph(service, opened.Value));
+        return Result<ReviewGraph>.Success(new ReviewGraph(service, opened.Value.ReviewHealth(), opened.Value));
     }
 
     /// <summary>
@@ -355,6 +366,38 @@ internal static class CompositionRoot
         }
 
         return Result<FalseAlarmMarking?>.Success(database.Value is { } connections ? new FalseAlarmMarking(new SqliteViolationStore(connections)) : null);
+    }
+
+    /// <summary>
+    /// The health evaluation at the end of <c>tenet wrong</c> for the rule <paramref name="ruleId"/> of the repository at
+    /// <paramref name="repositoryRoot"/> (SPEC.md §7.12; DECISIONS W4-f T4.9-1, T4.10-r3): the repo config's <c>rules</c>
+    /// settings, the rule files and the existing database, opened as <c>tenet wrong</c> opens it and never created. No
+    /// git history, ast-grep or LLM.
+    /// </summary>
+    internal static async Task<Result<IReadOnlyList<RuleDemotionNotice>>> EvaluateHealthAfterWrongAsync(
+        string repositoryRoot, string ruleId, CancellationToken cancellationToken)
+    {
+        var config = new YamlRepoConfig(repositoryRoot).Load();
+        if (!config.IsSuccess)
+        {
+            return Result<IReadOnlyList<RuleDemotionNotice>>.Failure(config.Error);
+        }
+
+        var database = await RepositoryDatabase.OpenExistingAsync(repositoryRoot, GitRunner(), Executables(), new SystemClock(), cancellationToken)
+            .ConfigureAwait(false);
+        if (!database.IsSuccess)
+        {
+            return Result<IReadOnlyList<RuleDemotionNotice>>.Failure(database.Error);
+        }
+
+        if (database.Value is not { } connections)
+        {
+            return Result<IReadOnlyList<RuleDemotionNotice>>.Success([]);
+        }
+
+        var health = new RuleHealthService(new SqliteRuleHealthStore(connections), config.Value.Rules, new SystemClock());
+        return await new RuleHealthAfterMark(new YamlRuleFileStore(repositoryRoot, new GuardedFiles()), health)
+            .EvaluateAsync(ruleId, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
