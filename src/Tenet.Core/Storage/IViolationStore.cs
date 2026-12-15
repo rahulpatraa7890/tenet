@@ -37,6 +37,13 @@ public interface IViolationStore
         Redacted<string> file, ViolationSource source, string? sessionId, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The violations of <paramref name="file"/> marked <c>wrong</c> or <c>not_wanted</c>, in any session and source, by id: a
+    /// later hit of the same rule and content hash in that file is neither reported nor recorded again (SPEC.md §7.8;
+    /// DECISIONS W4-d T4.3 (3)).
+    /// </summary>
+    Task<Result<IReadOnlyList<Violation>>> ListMarkedAsync(Redacted<string> file, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Moves every violation in <paramref name="ids"/> to <paramref name="to"/> through <see cref="ViolationLifecycle"/>, in
     /// one transaction, keeping <paramref name="reason"/>, which a move to suppressed or bypassed needs and no other move
     /// takes. False, changing nothing, when an id is not stored. Fails with TransitionNotAllowed, changing nothing, when

@@ -35,6 +35,13 @@ public sealed class SqliteViolationStore : IViolationStore
         ORDER BY id;
         """;
 
+    private const string SelectMarked =
+        $"""
+        SELECT {Columns} FROM violations
+        WHERE file = $file AND status IN ('wrong', 'not_wanted')
+        ORDER BY id;
+        """;
+
     private const string SelectStatus = "SELECT status FROM violations WHERE id = $id;";
 
     private const string UpdateStatus = "UPDATE violations SET status = $status, reason = coalesce($reason, reason) WHERE id = $id;";
@@ -100,6 +107,13 @@ public sealed class SqliteViolationStore : IViolationStore
             [("$file", file.Value), ("$source", ColumnValues.ViolationSource.ToText(source)), ("$session_id", sessionId)],
             Map,
             cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<Result<IReadOnlyList<Violation>>> ListMarkedAsync(Redacted<string> file, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        return SqliteStatements.ReadAsync(connections, SelectMarked, [("$file", file.Value)], Map, cancellationToken);
     }
 
     /// <inheritdoc />
