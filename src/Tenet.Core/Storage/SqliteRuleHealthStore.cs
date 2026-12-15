@@ -11,7 +11,7 @@ namespace Tenet.Core.Storage;
 /// </summary>
 public sealed class SqliteRuleHealthStore : IRuleHealthStore
 {
-    // Internal so a test can check its query plan reads only the covering index violations_health.
+    // Internal so a test can check its query plan reads only the covering index violations_health_groups (migration 011).
     // One break can give a hook, a pre-commit and a check row, so a group is one (rule, file, content_hash); it is a false
     // alarm when any row is marked, with the kind of its newest marked row (DECISIONS W4-f T4.10-2). After a local
     // demotion only rows after its time count (T4.10-3). Row 1 of each group is its newest marked row, or its newest row

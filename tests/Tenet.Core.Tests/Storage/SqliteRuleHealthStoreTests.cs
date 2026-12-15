@@ -107,6 +107,46 @@ public sealed class SqliteRuleHealthStoreTests : IAsyncLifetime
             health.Value);
     }
 
+    // The window starts windowDays before now, inclusive: a row one second earlier is not counted.
+    [Fact]
+    public async Task FR17_Health_ExcludesRowsBeforeTheWindow()
+    {
+        await AddAsync("no-db", RuleMode.Warn, ViolationStatus.Wrong, Now.AddDays(-WindowDays).AddSeconds(-1));
+        await AddAsync("no-db", RuleMode.Warn, ViolationStatus.Open, Now.AddDays(-WindowDays));
+
+        var health = await store.ListHealthAsync(Now, WindowDays, minSample: 1, Token);
+
+        Assert.Equal([new RuleHealth("no-db", 1, 0, 0, 0, 0, 0.0, WindowDays)], health.Value);
+    }
+
+    // Shadow violations are shown to nobody, so they are neither reported nor false alarms (SPEC.md §7.12).
+    [Fact]
+    public async Task FR17_Health_ShadowRowsAreNotReported()
+    {
+        await AddAsync("no-db", RuleMode.Shadow, ViolationStatus.Wrong);
+        await AddAsync("no-db", RuleMode.Shadow, ViolationStatus.Open);
+        await AddAsync("no-db", RuleMode.Warn, ViolationStatus.Open);
+
+        var health = await store.ListHealthAsync(Now, WindowDays, minSample: 1, Token);
+
+        Assert.Equal([new RuleHealth("no-db", 1, 0, 0, 0, 0, 0.0, WindowDays)], health.Value);
+    }
+
+    // DECISIONS W4-f T4.10-3: only violations strictly after the demotion count; one recorded at its very time belongs
+    // to the sample that caused it.
+    [Fact]
+    public async Task FR17_Health_ARowExactlyAtTheDemotionTime_IsNotCounted()
+    {
+        var at = Now.AddDays(-2);
+        await AddAsync("no-db", RuleMode.Block, ViolationStatus.Wrong, at);
+        await store.DemoteAsync(new RuleLocalDemotion("no-db", RuleMode.Warn, 1.0, 1, at), Token);
+        await AddAsync("no-db", RuleMode.Warn, ViolationStatus.Open, at.AddTicks(1));
+
+        var health = await store.ListHealthAsync(Now, WindowDays, minSample: 1, Token);
+
+        Assert.Equal([new RuleHealth("no-db", 1, 0, 0, 0, 0, 0.0, WindowDays)], health.Value);
+    }
+
     [Fact]
     public async Task FR17_Health_OfAnEmptyDatabase_IsEmpty() =>
         Assert.Empty((await store.ListHealthAsync(Now, WindowDays, minSample: 1, Token)).Value);

@@ -24,40 +24,6 @@ public sealed class ViolationsMigrationTests : IDisposable
         Assert.Single(migrations, migration => migration.Name == "violations");
     }
 
-    // The health query (SPEC.md §7.12) groups by (rule, file, content_hash) (DECISIONS W4-f T4.10-2): it reads violations
-    // once, through the unique key's index, which starts with rule_id and file, and finds each demotion by its primary key.
-    // The covering index violations_health (rule_id, ts, mode, status) of the earlier per-rule count cannot serve this
-    // grouping; a narrower index would need a new migration.
-    [Fact]
-    public async Task TheHealthQuery_ReadsViolationsOnceThroughTheKeyIndex()
-    {
-        using var database = await StoreDatabase.CreateAsync();
-
-        var plan = new List<string>();
-        await using var connection = await database.Connections.OpenAsync(Token);
-        await using var command = connection.CreateCommand();
-        command.CommandText = "EXPLAIN QUERY PLAN " + SqliteRuleHealthStore.HealthQuery;
-        command.Parameters.AddWithValue("$since", "2026-11-14T12:00:00.0000000+00:00");
-        await using var reader = await command.ExecuteReaderAsync(Token);
-        while (await reader.ReadAsync(Token))
-        {
-            plan.Add(reader.GetString(3));
-        }
-
-        Assert.Equal(
-            [
-                "CO-ROUTINE marked",
-                "CO-ROUTINE (subquery-3)",
-                "SCAN v USING INDEX violations_key",
-                "SEARCH d USING INDEX sqlite_autoindex_rule_local_demotions_1 (rule_id=?) LEFT-JOIN",
-                "USE TEMP B-TREE FOR LAST 4 TERMS OF ORDER BY",
-                "SCAN (subquery-3)",
-                "SCAN marked",
-                "USE TEMP B-TREE FOR GROUP BY",
-            ],
-            plan);
-    }
-
     [Fact]
     public async Task Violations_HaveTheColumnsOfTheDataModel()
     {
