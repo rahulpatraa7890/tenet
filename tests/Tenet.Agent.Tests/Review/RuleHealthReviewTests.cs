@@ -1,4 +1,5 @@
 using Tenet.Agent.Review;
+using Tenet.Checks.RuleFiles;
 using Tenet.Core.Checks;
 using Tenet.Core.Domain;
 using Tenet.Core.Redaction;
@@ -7,7 +8,8 @@ using Tenet.Core.Storage;
 
 namespace Tenet.Agent.Tests.Review;
 
-// SPEC.md §7.12 step 2 and DECISIONS W4-f T4.10-4, T4.10-5: writing a demotion saves the lower mode into the rule file,
+// SPEC.md §7.12 step 2 and DECISIONS W4-f T4.10-4, T4.10-5, T4.10-r2: writing a demotion goes through the shared mode
+// change of tenet rule mode (here the real RuleModeChange over fakes) as Tenet; it saves the lower mode into the rule file,
 // never a higher one (R-SEC-7), deletes the demotion and rebuilds the index and AGENTS.md block; a rule file that does not
 // load or cannot be written keeps the demotion; clearing only deletes it.
 public sealed class RuleHealthReviewTests
@@ -19,7 +21,9 @@ public sealed class RuleHealthReviewTests
     private readonly SavingRules rules = new();
     private readonly FakeHealth health = new();
 
-    private RuleHealthReview Review => new(health, demotions, rules, new ApprovedRulesRefresh(rules, fakes.Index, fakes.Agents, fakes.Redactor));
+    private RuleHealthReview Review => new(health, demotions, rules, ModeChange ?? RealModeChange());
+
+    private IRuleModeChange? ModeChange { get; set; }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -46,7 +50,8 @@ public sealed class RuleHealthReviewTests
 
         var outcome = await Review.WriteAsync("no-db", Token);
 
-        Assert.Equal("no-db mode set to warn in .tenet/rules/no-db.yml; its local demotion is cleared.", outcome.Value.Message);
+        Assert.Equal("no-db mode set to warn in .tenet/rules/no-db.yml.", outcome.Value.Message);
+        Assert.Contains("the local demotion of no-db was cleared: the mode in its rule file applies again.", outcome.Value.Notes);
         Assert.Equal(RuleMode.Warn, Assert.Single(rules.Saved).Mode);
         Assert.Empty(demotions.Stored);
         Assert.Single(fakes.Index.Replaced);
@@ -107,6 +112,42 @@ public sealed class RuleHealthReviewTests
 
         Assert.Equal(ErrorCode.DatabaseBusy, (await Review.WriteAsync("no-db", Token)).Error.Code);
         Assert.Equal(ErrorCode.DatabaseBusy, (await Review.ClearAsync("no-db", Token)).Error.Code);
+    }
+
+    // DECISIONS T4.9-a6, T4.10-r2: the `w` key moves the mode as Tenet, which may only lower it; the target is the lower of
+    // the demotion and the file's mode.
+    [Theory]
+    [InlineData(RuleMode.Block, RuleMode.Warn, RuleMode.Warn)]
+    [InlineData(RuleMode.Block, RuleMode.Shadow, RuleMode.Shadow)]
+    [InlineData(RuleMode.Warn, RuleMode.Shadow, RuleMode.Shadow)]
+    [InlineData(RuleMode.Shadow, RuleMode.Warn, RuleMode.Shadow)]
+    public async Task FR17_Write_SetsTheLowerModeAsTenet(RuleMode fileMode, RuleMode demotedTo, RuleMode expected)
+    {
+        var recording = new RecordingModeChange();
+        ModeChange = recording;
+        rules.Files.Add(ReviewFakes.ExistingRule("no-db") with { Mode = fileMode });
+        demotions.Stored.Add(new RuleLocalDemotion("no-db", demotedTo, 0.5, 10, At));
+
+        await Review.WriteAsync("no-db", Token);
+
+        Assert.Equal(("no-db", expected, RuleModeActor.Tenet), Assert.Single(recording.Calls));
+    }
+
+    private RuleModeChange RealModeChange() => new(
+        rules,
+        fakes.Agents,
+        _ => Task.FromResult(Result<RuleModeStores?>.Success(new RuleModeStores(demotions, fakes.Index))),
+        fakes.Redactor);
+
+    private sealed class RecordingModeChange : IRuleModeChange
+    {
+        public List<(string RuleId, RuleMode Mode, RuleModeActor Actor)> Calls { get; } = [];
+
+        public Task<Result<RuleModeChangeReport>> SetAsync(string ruleId, RuleMode mode, RuleModeActor actor, CancellationToken cancellationToken)
+        {
+            Calls.Add((ruleId, mode, actor));
+            return Task.FromResult(Result<RuleModeChangeReport>.Success(new RuleModeChangeReport(RuleModeChangeOutcome.Changed, [])));
+        }
     }
 
     private sealed class FakeHealth : IRuleHealthService

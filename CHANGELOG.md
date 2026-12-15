@@ -234,6 +234,9 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
 - `tenet doctor` has a new check, `rule-health`, last in the list: `warn` naming each rule with a local demotion or poor
   health, with `tenet review` as the fix. It reads the database only when the `database` check passed, through a
   read-only connection, and applies no demotion.
+- `tenet wrong` evaluates the health of the marked violation's rule at the end; when that demotes the rule it prints
+  `tenet: rule <id> demoted locally to <mode> (false alarms <f>/<r>); see tenet review` after the "marked" line. A
+  failure to evaluate is a note on stderr, and the exit stays 0.
 - The `tenet-ignore` comment that checks will honour once they run (SPEC.md §7.8 step 3): on the line directly above
   the hit, after leading whitespace, one of `//`, `#`, `--`, `/*`, `<!--` or `;`, then `tenet-ignore: <rule-id> <reason>`
   (a trailing `*/` or `-->` is not part of the reason). The rule id is matched exactly and covers that one rule; a

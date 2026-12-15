@@ -276,8 +276,8 @@ internal sealed class RepositoryGraph : IDisposable
 
     /// <summary>
     /// The rule-health listing of <c>tenet review</c> (SPEC.md §7.12; DECISIONS W4-f T4.10): rule health over the
-    /// database with the repository's <c>rules</c> settings, the rule files, and the rules index and AGENTS.md block
-    /// rebuilt after a mode is written. No LLM.
+    /// database with the repository's <c>rules</c> settings, the rule files, and the shared mode change of <c>tenet rule mode</c>
+    /// over this graph's database (DECISIONS T4.9-a6, T4.10-r2). No LLM.
     /// </summary>
     public RuleHealthReview ReviewHealth()
     {
@@ -289,7 +289,11 @@ internal sealed class RepositoryGraph : IDisposable
             new RuleHealthService(store, Config.Rules, clock),
             store,
             ruleFiles,
-            new ApprovedRulesRefresh(ruleFiles, new SqliteRuleIndex(connections), new AgentsBlockWriter(repoRoot, ruleFiles, files, redactor), redactor));
+            new RuleModeChange(
+                ruleFiles,
+                new AgentsBlockWriter(repoRoot, ruleFiles, files, redactor),
+                _ => Task.FromResult(Result<RuleModeStores?>.Success(new RuleModeStores(store, new SqliteRuleIndex(connections)))),
+                redactor));
     }
 
     // The backtester of `tenet backtest` (SPEC.md §7.6; DECISIONS P3-6 (m)): hardened git and ast-grep, each process with

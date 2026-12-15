@@ -75,7 +75,8 @@ public sealed class RuleHealthReviewVerbTests : IDisposable
         var (exitCode, stdout, _) = Review("w\n");
 
         Assert.Equal(0, exitCode);
-        Assert.Contains("tenet review: no-console mode set to warn in .tenet/rules/no-console.yml; its local demotion is cleared.\n", stdout, StringComparison.Ordinal);
+        Assert.Contains("tenet review: no-console mode set to warn in .tenet/rules/no-console.yml.\n", stdout, StringComparison.Ordinal);
+        Assert.Contains("tenet review: note: the local demotion of no-console was cleared: the mode in its rule file applies again.\n", stdout, StringComparison.Ordinal);
         Assert.Contains("mode: warn\n", File.ReadAllText(RulePath).ReplaceLineEndings("\n"), StringComparison.Ordinal);
         Assert.Equal(0L, await repository.ScalarAsync("SELECT COUNT(*) FROM rule_local_demotions;"));
         Assert.Equal("warn", await repository.ScalarAsync("SELECT mode FROM rules WHERE id = 'no-console';"));
