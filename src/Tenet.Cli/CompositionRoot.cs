@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Tenet.Agent.Backtests;
 using Tenet.Agent.Corrections.NoiseFilters;
 using Tenet.Checks.AstGrep;
+using Tenet.Checks.Health;
 using Tenet.Checks.HitFilters;
 using Tenet.Checks.RuleFiles;
 using Tenet.Checks.RuleTests;
@@ -241,7 +242,15 @@ internal static class CompositionRoot
         var files = new GuardedFiles();
         var repoConfig = new YamlRepoConfig(repositoryRoot);
         var databasePath = Path.Combine(repositoryRoot, ".tenet", "tenet.db");
-        var database = new DatabaseInspector(databasePath, new SqliteConnectionFactory(databasePath));
+        var connections = new SqliteConnectionFactory(databasePath);
+        var database = new DatabaseInspector(databasePath, connections);
+
+        // Run once: the rule-health check reads the database only after this check passed.
+        var databaseCheck = new OnceDiagnostic(new DatabaseDiagnostic(
+            repositoryRoot,
+            new CommittedFileGuard(new GitIndex(GitRunner(), executables, repositoryRoot), new Win32ShortNames(), repositoryRoot),
+            database,
+            TenetMigrations.CreateReader().Read().Count));
         return
         [
             new GitDiagnostic(git),
@@ -253,13 +262,14 @@ internal static class CompositionRoot
 
             // Inspect only reads; the deletions are there because the setups also serve uninstall.
             new GitHooksDiagnostic(repositoryRoot, git, repoConfig, CreateGitHookSetups(files, new GuardedDeletions())),
-            new DatabaseDiagnostic(
-                repositoryRoot,
-                new CommittedFileGuard(new GitIndex(GitRunner(), executables, repositoryRoot), new Win32ShortNames(), repositoryRoot),
-                database,
-                TenetMigrations.CreateReader().Read().Count),
+            databaseCheck,
             new RuleFilesDiagnostic(new YamlRuleFileStore(repositoryRoot, files)),
             new RuleTestsDiagnostic(CreateRuleTestSuite(repositoryRoot, astGrep), astGrep),
+            new RuleHealthDiagnostic(
+                databaseCheck,
+                databasePath,
+                repoConfig,
+                rules => new RuleHealthService(new SqliteRuleHealthStore(new ImmutableConnections(connections)), rules, new SystemClock())),
         ];
     }
 
@@ -329,7 +339,7 @@ internal static class CompositionRoot
         }
 
         var service = opened.Value.Review(environment.AstGrep, AstGrepTimeout, BacktestProcessTimeout, environment.Variables, new SystemProcessRunner());
-        return Result<ReviewGraph>.Success(new ReviewGraph(service, opened.Value));
+        return Result<ReviewGraph>.Success(new ReviewGraph(service, opened.Value.ReviewHealth(), opened.Value));
     }
 
     private static GitClient CreateGitClient(string repositoryRoot, IExecutableLocator executables) =>

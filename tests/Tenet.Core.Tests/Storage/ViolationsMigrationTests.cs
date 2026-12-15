@@ -24,10 +24,12 @@ public sealed class ViolationsMigrationTests : IDisposable
         Assert.Single(migrations, migration => migration.Name == "violations");
     }
 
-    // The health query (SPEC.md §7.12) reads only a covering index, in rule order, with no temporary sort for GROUP BY:
-    // the plan EXPLAIN QUERY PLAN chose over an index on (ts) alone, which the planner left unused.
+    // The health query (SPEC.md §7.12) groups by (rule, file, content_hash) (DECISIONS W4-f T4.10-2): it reads violations
+    // once, through the unique key's index, which starts with rule_id and file, and finds each demotion by its primary key.
+    // The covering index violations_health (rule_id, ts, mode, status) of the earlier per-rule count cannot serve this
+    // grouping; a narrower index would need a new migration.
     [Fact]
-    public async Task TheHealthQuery_ReadsOnlyACoveringIndex()
+    public async Task TheHealthQuery_ReadsViolationsOnceThroughTheKeyIndex()
     {
         using var database = await StoreDatabase.CreateAsync();
 
@@ -42,7 +44,18 @@ public sealed class ViolationsMigrationTests : IDisposable
             plan.Add(reader.GetString(3));
         }
 
-        Assert.Equal(["SCAN violations USING COVERING INDEX violations_health"], plan);
+        Assert.Equal(
+            [
+                "CO-ROUTINE marked",
+                "CO-ROUTINE (subquery-3)",
+                "SCAN v USING INDEX violations_key",
+                "SEARCH d USING INDEX sqlite_autoindex_rule_local_demotions_1 (rule_id=?) LEFT-JOIN",
+                "USE TEMP B-TREE FOR LAST 4 TERMS OF ORDER BY",
+                "SCAN (subquery-3)",
+                "SCAN marked",
+                "USE TEMP B-TREE FOR GROUP BY",
+            ],
+            plan);
     }
 
     [Fact]

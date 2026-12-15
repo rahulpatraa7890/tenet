@@ -12,9 +12,12 @@ public interface IRuleHealthStore
 {
     /// <summary>
     /// The health of every rule with a warn or block violation recorded in the <paramref name="windowDays"/> days up to
-    /// <paramref name="now"/>, by rule id: reported is the number of those violations, and the false alarms are those with
-    /// status wrong (mismatch), not_wanted, suppressed or bypassed, kept apart. The false-alarm rate is null when fewer
-    /// than <paramref name="minSample"/> were reported (SPEC.md §7.12).
+    /// <paramref name="now"/>, by rule id. Reported is the number of distinct (file, content hash) groups among those
+    /// violations, so one break seen by a hook, pre-commit and <c>tenet check</c> counts once; a group is a false alarm
+    /// when any of its rows has status wrong (mismatch), not_wanted, suppressed or bypassed, counted under the kind of its
+    /// newest such row, the kinds kept apart. After a rule's local demotion only violations after its time count, so a
+    /// second step needs a fresh sample. The false-alarm rate is null when fewer than <paramref name="minSample"/> were
+    /// reported (SPEC.md §7.12; DECISIONS W4-f T4.10-2, T4.10-3).
     /// </summary>
     Task<Result<IReadOnlyList<RuleHealth>>> ListHealthAsync(
         DateTimeOffset now, int windowDays, int minSample, CancellationToken cancellationToken);
