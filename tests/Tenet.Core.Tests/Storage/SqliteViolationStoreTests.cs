@@ -64,6 +64,40 @@ public sealed class SqliteViolationStoreTests : IAsyncLifetime
         Assert.Equal(1L, await database.ScalarAsync("SELECT COUNT(*) FROM violations;"));
     }
 
+    [Fact]
+    public async Task FR10_ASessionlessViolationMovedToAnotherLine_KeepsItsRow_WithTheLineUpdated()
+    {
+        var sessionless = New() with { Source = ViolationSource.PreCommit, SessionId = null, Tool = null };
+        var first = (await store.RecordAsync([sessionless], Token)).Value[0];
+
+        var moved = (await store.RecordAsync([sessionless with { Line = 13, Timestamp = At.AddMinutes(1) }], Token)).Value[0];
+
+        Assert.Equal(first with { Line = 13 }, moved);
+        Assert.Equal(1L, await database.ScalarAsync("SELECT COUNT(*) FROM violations;"));
+    }
+
+    // DECISIONS T4.3-1: a matched row in any status moves only its line; its status and reason stay as stored.
+    [Theory]
+    [InlineData(ViolationStatus.Fixed)]
+    [InlineData(ViolationStatus.Suppressed)]
+    [InlineData(ViolationStatus.Wrong)]
+    [InlineData(ViolationStatus.NotWanted)]
+    [InlineData(ViolationStatus.Bypassed)]
+    public async Task FR10_AMatchedRowInAnyStatus_MovesOnlyItsLine(ViolationStatus status)
+    {
+        var id = (await store.RecordAsync([New()], Token)).Value[0].Id;
+        var reason = status is ViolationStatus.Suppressed or ViolationStatus.Bypassed ? database.Redact("kept reason") : null;
+        await store.TransitionAsync([id], status, reason, Token);
+        var stored = (await store.GetAsync(id, Token)).Value!;
+
+        var moved = (await store.RecordAsync([New() with { Line = 13, Timestamp = At.AddMinutes(1) }], Token)).Value[0];
+
+        Assert.Equal(stored with { Line = 13 }, moved);
+        Assert.Equal((status, reason?.Value), (moved.Status, moved.Reason));
+        Assert.Equal(moved, (await store.GetAsync(id, Token)).Value);
+        Assert.Equal(1L, await database.ScalarAsync("SELECT COUNT(*) FROM violations;"));
+    }
+
     // DECISIONS T4.3-1: identical lines in one file are told apart by their occurrence.
     [Fact]
     public async Task FR10_TwoIdenticalLinesInOneFile_AreTwoViolations()
