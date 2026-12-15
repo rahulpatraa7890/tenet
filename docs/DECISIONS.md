@@ -6,6 +6,17 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-15 (T4.3 check runner questions, branch `task/T4.3`): T4.3-6, T4.3-7
+
+The T4.3 agent stopped on two points (S-11): SPEC §6 gave the engine no way to receive a rule's `check.fix` for
+`Hit.Replacement` (W4-f T4.15-1), and W4-f T4.3-4 asked for files holding an unknown rule id, which cannot be found
+without reading every file, against that decision's own reason.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| T4.3-6 | (owner, 2026-12-15, option a) `RuleCheck` gains an optional `Fix` (the `check.fix` template). Only the check runner sets it, from the loaded rule; the ast-grep engine then writes it into the inline rule as `fix`, and each hit carries ast-grep's concrete `replacement` as `Hit.Replacement` (W4-f T4.15-1). Callers without a fix (backtest, rule tests, conflict check) pass none. Rejected: (b) a new `RunAsync` signature with the fixes beside the rules; (c) leaving all of it to T4.15 | SPEC §6 (`ICheckEngine`) |
+| T4.3-7 | (owner, 2026-12-15, option a) Rewords W4-f T4.3-4: under `--all`, unused suppressions are looked for only in the selected files that some loaded rule's globs match; a comment with an unknown rule id is found and reported only there. Rejected: (b) reading every selected file | SPEC §7.8 (Details) |
+
 ## Decided by the owner on 2026-12-15 (spec-gap sweep for T4.3 … T6.7): W4-f
 
 A read-only pre-flight scan of `main` @ bdf0c54 (with `merge/queue`, `task/T4.7`, `task/T6.9` and `task/T3.13`) asked 64
@@ -21,7 +32,7 @@ this entry. 63 decisions are recorded here.
 | **T4.3** | **Check runner** | | |
 | T4.3-2 | (owner, 2026-12-15) `content_hash` is taken over the *redacted* line (trailing whitespace trimmed, LF), read through `IGuardedFiles` with the 1 MiB limit of `SuppressionFilter` (from the index blob for a partly staged file); an unreadable or oversized file reports the hit with the hash of the empty string and logs one warning, never dropping the hit | Matches T5.1's redacted `after_text`; a raw-line hash of a short secret could be brute-forced | SPEC §7.8 (Details) |
 | T4.3-3 | (owner, 2026-12-15) (a) `suppressed → open` and `bypassed → open` become legal transitions; the runner always reports from the hits after filtering, never from a stored status (except the W4-d T4.3 (3) marks) | A bypass is for one commit and a removed suppression means the developer wants the check back; otherwise one bypass disables a block rule for good | SPEC §7.8; ARCHITECTURE §5 notes |
-| T4.3-4 | (owner, 2026-12-15) Under `--all`, unused suppressions are looked for in every selected file that some loaded rule's globs match, plus any file holding a `tenet-ignore` with an unknown rule id; 1 MiB read limit, a notice over it; no time target for `--all` | Finds stale comments without reading every file of a large tree | SPEC §7.8 (Details) |
+| T4.3-4 | (owner, 2026-12-15) Under `--all`, unused suppressions are looked for in every selected file that some loaded rule's globs match, plus any file holding a `tenet-ignore` with an unknown rule id; 1 MiB read limit, a notice over it; no time target for `--all` | Finds stale comments without reading every file of a large tree. Reworded by T4.3-7 (2026-12-15): only the glob-matched files are read, and unknown rule ids are found only there | SPEC §7.8 (Details) |
 | T4.3-5 | (owner, 2026-12-15) Open violations in files that are deleted, reverted or renamed stay `open`: a known v1 limit, written down in §7.8 | Health counts `reported`, not `open`, so nothing depends on them | SPEC §7.8 (Details) |
 | **T4.5** | **`tenet check`** | | |
 | T4.5-1 | (owner, 2026-12-15) (a) Under `--ci`, when `HEAD^1` is missing, `git rev-parse --is-shallow-repository` (hardened, 64 KiB) decides: a shallow clone exits 3 with `tenet: CI checkout is shallow; fetch at least 2 commits (fetch-depth: 2)`; only a real root is wholly changed; T4.11 and T6.7 set `fetch-depth: 2` | A default `fetch-depth: 1` checkout would otherwise report every pre-existing hit and fail every CI run with a block rule | SPEC §7.8 (Details of `tenet check`), §7.23 |
