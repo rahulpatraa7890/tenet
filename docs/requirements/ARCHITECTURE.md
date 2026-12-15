@@ -127,7 +127,7 @@ flowchart TD
     D --> E["Nothing lost: handoff was written continuously"]
     E --> F["Open Cursor / Codex"]
     F --> G["Agent reads AGENTS.md → points to HANDOFF.md"]
-    G --> H["Handoff includes:<br/>• where work stopped, half-done files<br/>• next step<br/>• rejected approaches<br/>• warnings for THIS model from its profile"]
+    G --> H["Handoff includes:<br/>• where work stopped, half-done files<br/>• next step<br/>• rejected approaches<br/>• model warnings: one top section with a line per model, so THIS model finds its own"]
     H --> I["First edits run through the check runner"]
     I -->|rule broken| J["Caught immediately, model fixes it"]
     I -->|all pass| K["Work continues safely"]
@@ -141,7 +141,7 @@ The handoff is written by plain code, with no LLM call. Each field has a concret
 | Done steps, next step | The agent's own todo / plan list from its tool calls |
 | Half-done files | Files the AI edited that are not yet committed |
 | Rejected approaches | Chat corrections already found for this session |
-| Model warnings | The model's profile |
+| Model warnings | Every model's profile: one top section with a line per model that has breaks (SPEC.md §5.6; DECISIONS W4-f T5.5-1) |
 
 `HANDOFF.md` is git-ignored by default and has one section per session updated in the last 7 days, newest first, so two parallel sessions do not overwrite each other. The `AGENTS.md` managed block is rewritten only when a rule is approved, edited or changes mode, so normal work never leaves the tree dirty.
 
@@ -194,7 +194,7 @@ The handoff is written by plain code, with no LLM call. Each field has a concret
 | `rules` | id (slug), summary, check_path (`.tenet/rules/<id>.yml`), created_from (the `learned_from` kinds in file order without repeats, comma-joined, e.g. `silent_git,chat`), approved_by, approved_at (plain date `yyyy-MM-dd`), mode (off / shadow / warn / block); summary and approved_by redacted (T3.1's migration; DECISIONS P3-1) | Index of `.tenet/rules/*.yml`, rebuilt from the files that load, by the caller after every successful full load |
 | `violations` | id, rule_id, mode (shadow / warn / block), model (or `unknown`), tool, source (hook / pre-commit / ci), session_id, file, line, content_hash, ts, status (open / fixed / wrong / not_wanted / suppressed / bypassed), reason | Every check failure. Unique per rule, file, line, session and content hash |
 | `rule_local_demotions` | rule_id, demoted_to, false_alarm_rate, sample, at | A demotion applied on this machine only; the rule file is not changed |
-| `rule_health` (view) | rule_id, reported, false_alarms (by kind), false_alarm_rate, window | Computed from `violations` on read |
+| `rule_health` (query) | rule_id, reported, false_alarms (by kind), false_alarm_rate, window | Computed from `violations` on read by a query inside `IRuleHealthStore`, not a SQL view (DECISIONS W4-d) |
 | `handoffs` | id, session_id, task, done_json, next_step, half_done_json, rejected_json, updated_at | Latest handoff state per session |
 | `model_profiles` (query) | model, rule_id, breaks, fixes, last_seen | Aggregated from `violations` on read by a query inside `IModelProfileStore`, not a SQL view or a stored table (SPEC.md §7.9; DECISIONS W4-f T5.2-1) |
 | `llm_results` | call_id, prompt_version, model, input_hash, output_json, created_at | Cache of validated LLM outputs, so the same redacted input is never paid for twice (SPEC.md §9.1) |

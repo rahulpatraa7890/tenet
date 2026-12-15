@@ -86,7 +86,7 @@ Requirement *n* below is cited as **FR-n** in SPEC.md, PLAN.md and test names. E
     | Done steps, next step | The agent's own todo / plan list from its tool calls |
     | Half-done files | Files the AI edited that are not yet committed |
     | Rejected approaches | Chat corrections already found for this session (requirement 5) |
-    | Model warnings | The model's profile |
+    | Model warnings | Every model's profile: one top section with a line per model that has breaks (DECISIONS W4-f T5.5-1) |
 
     `HANDOFF.md` is git-ignored by default and holds one section per session updated in the last 7 days, newest first, so parallel sessions do not overwrite each other. The AGENTS.md managed block changes **only when a rule is approved, edited or changes mode**, so the working tree stays clean.
 15. **Redact secrets** before storing anything.

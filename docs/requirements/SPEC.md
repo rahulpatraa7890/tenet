@@ -112,7 +112,7 @@ A hook must start in under 100 ms and finish in under 2 s (`checks.timeout_ms`).
 **Steps inside one hook call** (owner decisions 2026-12-15, DECISIONS W4-f T4.6-2, T4.10-1, T4.16-3):
 
 - `post-tool-use` checks first, with the session's stored model (a model change in this call's new transcript lines applies from the next call); then it captures (§7.1); then it writes the handoff (§7.10). Capture and the handoff each start only when at least 300 ms of the budget remain; a failure or a skip of either is only logged. Exit 2 with the violation message wins over any later failure, so a capture or handoff failure never turns a violation result into a fail-open exit.
-- Rule health (§7.12) is evaluated after the check in an agent hook only when at least 200 ms remain; a skip is only logged. Its place relative to capture and the handoff is not yet decided (DECISIONS W4-f, still open).
+- Rule health (§7.12) is evaluated after the check in an agent hook only when at least 200 ms of work time remain, counted to the point where Tenet stops its work (about 200 ms before the budget ends, above), not to the end of the budget; a skip is only logged. Its place relative to capture and the handoff is not yet decided (DECISIONS W4-f, still open).
 - The 100 ms figure is the process start (R-PERF-1). The pre-edit note (§7.22) runs inside the normal 2 s budget and fails open.
 
 ---
@@ -318,7 +318,7 @@ Block rules (owner decisions 2026-12-11, DECISIONS P3-10):
 
 ### 5.6 `.tenet/HANDOFF.md`
 
-One section per session whose handoff was updated in the last 7 days, newest first, whatever the session's status (`stop` ends a session after every turn, so "active" would mean nothing; DECISIONS W4-f T5.4-2). The model warnings are one section at the top, so whichever model reads the file finds its own line (DECISIONS W4-f T5.5-1):
+One section per session whose handoff was updated in the last 7 days, newest first, whatever the session's status (`stop` ends a session after every turn, so "active" would mean nothing; DECISIONS W4-f T5.4-2). The model warnings are one section at the top, so whichever model reads the file finds its own line (DECISIONS W4-f T5.5-1). The template shows the file from T5.5 on. Before T5.5, T5.4 writes no `## Model warnings` section; instead each session section ends with the line `**Warnings for <model>:** —`, which T5.5 removes when it adds the top section (§7.10):
 
 ```
 # Handoff
@@ -697,7 +697,7 @@ Demotion is the only automatic mode change. Promotion is always a developer's ac
 
 Details (owner decisions 2026-12-15, DECISIONS W4-f):
 
-- **When** (T4.10-1). Health is evaluated, and demotion applied, only for the rules a run touched: after every check run that is not `--ci` (in an agent hook only when at least 200 ms of the budget remain, §3.3), at the end of `tenet wrong` for that rule (T4.9-1), and at the start of `tenet review`. CI never evaluates or demotes.
+- **When** (T4.10-1). Health is evaluated, and demotion applied, only for the rules a run touched: after every check run that is not `--ci` (in an agent hook only when at least 200 ms remain before the point where Tenet stops its work, §3.3), at the end of `tenet wrong` for that rule (T4.9-1), and at the start of `tenet review`. CI never evaluates or demotes.
 - **Counting** (T4.10-2). One break can give a hook row, a pre-commit row and a `check` row. `reported` counts distinct (rule, file, `content_hash`) groups among the rule's warn and block violations in the window. A group is a false alarm when any of its rows is `wrong`, `not_wanted`, `suppressed` or `bypassed`, with the kind of its newest such row. Model profiles (§7.9) and the scorecard (§7.21) use the same grouping.
 - **No cascade** (T4.10-3). After a demotion, only violations with `ts` after that demotion's `at` count for the next step, so a second step needs a fresh `rules.health_min_sample`.
 - **`tenet wrong`** (T4.9-1) marks only the given row: DECISIONS W4-d T4.3 (3) already hides later hits of the same (rule, file, hash), and the grouping above handles counting.
