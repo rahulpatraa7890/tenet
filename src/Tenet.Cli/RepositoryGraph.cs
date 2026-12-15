@@ -101,7 +101,6 @@ internal sealed class RepositoryGraph : IDisposable
         }
 
         IClock clock = new SystemClock();
-        HookDiagnostics.Mark("config+redactor");
         var opened = await RepositoryDatabase.OpenAsync(repoRoot, busyTimeout, gitRunner, executables, checkTracked, clock, cancellationToken).ConfigureAwait(false);
         if (!opened.IsSuccess)
         {

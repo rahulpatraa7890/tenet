@@ -38,16 +38,9 @@ internal static class RepositoryDatabase
             }
         }
 
-        HookDiagnostics.Mark("guard-done");
         var connections = new SqliteConnectionFactory(database.Value, busyTimeout);
-        await using (var probe = await connections.OpenWithoutJournalChangeAsync(cancellationToken).ConfigureAwait(false))
-        {
-            HookDiagnostics.Mark("sqlite-first-open");
-        }
-
         var migrated = await new MigrationRunner(connections, clock, TenetMigrations.CreateReader().Read())
             .MigrateAsync(cancellationToken).ConfigureAwait(false);
-        HookDiagnostics.Mark("migrated");
         return migrated.IsSuccess ? Result<ISqliteConnectionFactory>.Success(connections) : Result<ISqliteConnectionFactory>.Failure(migrated.Error);
     }
 
