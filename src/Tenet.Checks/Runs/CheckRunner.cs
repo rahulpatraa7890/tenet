@@ -76,11 +76,11 @@ public sealed class CheckRunner : ICheckRunner
             .ToList();
         var checkedFiles = request.Files.Where(file => running.Any(entry => entry.Files.Contains(file))).Distinct(StringComparer.Ordinal).ToList();
 
-        // Step 2: one engine run.
+        // Step 2: one engine run, each rule with its check.fix, so hits carry their replacement (DECISIONS T4.3-6).
         IReadOnlyList<Hit> hits = [];
         if (running.Count > 0)
         {
-            var run = await engine.RunAsync([.. running.Select(entry => entry.Rule.Check)], request.RepositoryRoot, checkedFiles, cancellationToken)
+            var run = await engine.RunAsync([.. running.Select(entry => entry.Rule.Check with { Fix = entry.Rule.Fix })], request.RepositoryRoot, checkedFiles, cancellationToken)
                 .ConfigureAwait(false);
             if (!run.IsSuccess)
             {
@@ -139,7 +139,8 @@ public sealed class CheckRunner : ICheckRunner
                     redactor.Redact(entry.Hit.File),
                     entry.Hit.Line,
                     redactor.Redact(messages[entry.Hit.RuleId])),
-                entry.Mode))
+                entry.Mode,
+                entry.Hit.Replacement))
             .ToList();
 
         // Step 8: unused suppressions, under --all only.

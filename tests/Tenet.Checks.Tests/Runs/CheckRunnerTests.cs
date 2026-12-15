@@ -63,6 +63,23 @@ public sealed class CheckRunnerTests
         Assert.Equal(["no-db"], result.CheckedRuleIds);
     }
 
+    // SPEC.md §7.8 step 2, §4.3; DECISIONS W4-f T4.15-1, T4.3-6: a rule with check.fix runs with its fix, and the hit's
+    // concrete replacement comes back with the reported violation.
+    [Fact]
+    public async Task FR24_ARuleWithAFix_RunsWithIt_AndItsReplacementIsReported()
+    {
+        Write("src/a.ts", "db.query()\nconsole.log(1)\n");
+        engine.Hits.AddRange([new Hit("no-db", "src/a.ts", 1, "repo.query()"), new Hit("no-console", "src/a.ts", 2)]);
+
+        var result = await RunAsync(Request(
+            [Rule("no-db", RuleMode.Warn) with { Fix = "repo.query()" }, Rule("no-console", RuleMode.Warn)], "src/a.ts"));
+
+        Assert.Equal(["repo.query()", null], Assert.Single(engine.Runs).Rules.Select(rule => rule.Fix));
+        Assert.Equal(
+            [("no-db", "repo.query()"), ("no-console", (string?)null)],
+            result.Reported.Select(violation => (violation.Item.RuleId, violation.Replacement)).OrderByDescending(entry => entry.RuleId));
+    }
+
     [Fact]
     public async Task FR17_AShadowHit_IsRecorded_ButNotReported()
     {
