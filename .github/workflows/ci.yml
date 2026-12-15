@@ -59,9 +59,39 @@ jobs:
       - if: ${{ startsWith(matrix.os, 'ubuntu') }}
         run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
       - run: dotnet publish src/Tenet.Cli -c Release -r ${{ matrix.rid }} -warnaserror -o artifacts/publish/${{ matrix.rid }}
+      - if: ${{ runner.os == 'Windows' }}
+        name: DIAG defender state
+        shell: pwsh
+        run: |
+          Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled,OnAccessProtectionEnabled,BehaviorMonitorEnabled,AMRunningMode | Format-List
+          (Get-MpPreference).ExclusionPath
+          Get-CimInstance Win32_Processor | Select-Object NumberOfLogicalProcessors
       - run: dotnet test -c Release --no-build --filter "Category=HookProcess"
         env:
           TENET_HOOK_TEST_EXE: ${{ github.workspace }}/artifacts/publish/${{ matrix.rid }}/tenet${{ runner.os == 'Windows' && '.exe' || '' }}
+          TENET_DIAG_TIMINGS: ${{ runner.temp }}/diag-tests.txt
+      - if: ${{ always() }}
+        name: DIAG timings of the test calls
+        shell: bash
+        run: cat "${{ runner.temp }}/diag-tests.txt" || true
+      - if: ${{ always() && runner.os == 'Windows' }}
+        name: DIAG fresh-repo calls, 10 rounds
+        shell: bash
+        env:
+          TENET_DIAG_TIMINGS: ${{ runner.temp }}/diag-script.txt
+        run: |
+          bash .github/scripts/diag-hook-timing.sh "$GITHUB_WORKSPACE/artifacts/publish/${{ matrix.rid }}/tenet.exe" 10
+          cat "${{ runner.temp }}/diag-script.txt"
+      - if: ${{ always() && runner.os == 'Windows' }}
+        name: DIAG HookProcess tests again, 5 times
+        shell: bash
+        continue-on-error: true
+        env:
+          TENET_HOOK_TEST_EXE: ${{ github.workspace }}/artifacts/publish/${{ matrix.rid }}/tenet.exe
+          TENET_DIAG_TIMINGS: ${{ runner.temp }}/diag-loop.txt
+        run: |
+          for i in 1 2 3 4 5; do dotnet test tests/Tenet.Cli.Tests -c Release --no-build --filter "Category=HookProcess" 2>&1 | grep -E "FAIL|Passed!|Failed!|Actual"; done
+          cat "${{ runner.temp }}/diag-loop.txt"
 
   # Native AOT does not cross-compile between operating systems, so each RID builds on a matching runner.
   # glibc builds use the oldest supported Ubuntu image; musl builds run in an Alpine SDK container whose SDK version

@@ -57,6 +57,7 @@ internal static class HookCompositionRoot
         TextWriter error,
         Func<string> workingDirectory)
     {
+        HookDiagnostics.Begin(startTimestamp);
         var elapsed = Stopwatch.GetElapsedTime(startTimestamp);
         var settings = new HookSettings(
             WorkBudget(elapsed),
@@ -65,7 +66,10 @@ internal static class HookCompositionRoot
             new PathExecutableLocator(new ProcessEnvironmentVariables()),
             startTimestamp,
             new SystemProcessRunner());
-        return Guard(() => RunAsync(args, openInput, output, error, workingDirectory, settings), WatchdogLimit(elapsed));
+        var code = Guard(() => RunAsync(args, openInput, output, error, workingDirectory, settings), WatchdogLimit(elapsed));
+        HookDiagnostics.Mark("exit");
+        HookDiagnostics.Flush(string.Join(' ', args));
+        return code;
     }
 
     /// <summary>
@@ -193,6 +197,7 @@ internal static class HookCompositionRoot
             return Result<HookResponse>.Success(HookResponse.Nothing);
         }
 
+        HookDiagnostics.Mark("open-graph");
         var opened = await RepositoryGraph.OpenAsync(
             repoRoot, HookBusyTimeout, settings.GitRunner, settings.Executables, TrackedCheckEvents.Contains(request.Event), cancellationToken).ConfigureAwait(false);
         if (!opened.IsSuccess)
@@ -216,9 +221,12 @@ internal static class HookCompositionRoot
             configured.CancelAfter(budget);
         }
 
+        HookDiagnostics.Mark("graph-opened");
         try
         {
-            return await Router(graph, settings.LearnStarter).RunAsync(request, configured.Token).ConfigureAwait(false);
+            var routed = await Router(graph, settings.LearnStarter).RunAsync(request, configured.Token).ConfigureAwait(false);
+            HookDiagnostics.Mark("work-done");
+            return routed;
         }
         catch (OperationCanceledException) when (configured.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
