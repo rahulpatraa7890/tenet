@@ -6,6 +6,31 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-15 (HookProcess temp folder on runner.temp, branch `fix/hook-timeout-windows`): G1-g
+
+The Windows `Category=HookProcess` tests (G1-b, G1-e) still failed now and then after G1-f with "tenet: hook stopped:
+it did not finish within 1800 ms" (runs 49471965932, 49491612419, 49498083289). A temporary phase-timing diagnostic
+on the branch showed that neither process start (8–30 ms) nor reading the payload (about 3 ms) was the cost. The time
+went into SQLite writes: in a failing call the migrations took 1,397–1,576 ms or the capture work 1,281–1,755 ms,
+against about 5 ms and 40 ms a few seconds before. Defender real-time protection is off on the runner. The tests'
+repositories lie in the default temp folder, which on windows-latest is on the C: system disk. A probe in the same job,
+a 4 KiB write and a flush to disk every 100 ms, measured:
+
+| Disk | p50 | p99 | max |
+|---|---|---|---|
+| C: (default temp) | 3.2 ms | 211 ms | 1,211 ms |
+| D: (`runner.temp`) | 0.4 ms | 5.5 ms | 26 ms |
+
+On C: the slow flushes came in bursts of up to a minute (run 49514497015). In that job, 12 HookProcess runs with the
+temp folder on C: failed twice, both inside a burst; 12 runs with it on D: failed none. A hook call makes several
+flushes (each commit, and the checkpoint when a connection closes), so a call inside a burst runs out of the budget.
+G1-f cut the number of flushes on a fresh database and helped, but it cannot prevent a single stall of up to 1.2 s.
+Locally the AOT hook's first call in a fresh repository took 92–170 ms. The id G1-g follows G1-f.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| G1-g | (owner, 2026-12-15) CI's `Category=HookProcess` step sets `TMP` and `TEMP` to `runner.temp`, so on Windows the tests' throw-away repositories, and the database each hook writes, lie on the runner's D: disk rather than the C: system disk (Linux and macOS read `TMPDIR` and keep their default). The 2 s budget, the tests and the no-retry rule are unchanged. After the change, run 49518314816 passed on all three operating systems and its Windows build-and-test job passed five attempts out of five. Product hardening, one connection per hook call and `PRAGMA synchronous=NORMAL`, is deferred by the owner: it is measured in T4.12 instead | `.github/workflows/ci.yml` |
+
 ## Decided by the owner on 2026-12-15 (T4.10 review follow-up, branch `task/T4.10`): T4.10-r
 
 The review of `task/T4.10` (aacd6c0) approved it with comments. The grouped health query of W4-f T4.10-2 could not use
