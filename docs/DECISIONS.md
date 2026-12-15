@@ -6,6 +6,16 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## T5.1 attribution line matching (2026-12-15, agent's reading, accepted by the independent review)
+
+Not an owner decision: the agent's reading of SPEC §7.9 Details (DECISIONS W4-f T5.1-1) where the text left room, accepted by the reviewer of `task/T5.1` (6f89b74).
+
+| # | Decision | Reason | Recorded in |
+|---|---|---|---|
+| T5.1-a | Each written line is trimmed at both ends like the hit's line; LF-normalising turns CRLF and a lone CR into LF; "letter or digit" is a Unicode letter or decimal digit (`char.IsLetterOrDigit`) | Trimming only the hit's line would never match an indented line | SPEC §7.9 (Details) |
+| T5.1-b | Open for later: a database failure is returned to the caller, not turned into `unknown`; T4.5 and T4.6 say how it maps under SPEC §4 (suggested: pre-commit falls back to `unknown` and logs, fail open) | The attributor does not know its enforcement point | T4.5, T4.6 |
+| T5.1-c | Open for later: `ai_edits.file` has no index; T4.12 measures the query before any migration | A migration is outside T5.1 | T4.12 |
+
 ## Decided by the owner on 2026-12-15 (spec-gap sweep for T4.3 … T6.7): W4-f
 
 A read-only pre-flight scan of `main` @ bdf0c54 (with `merge/queue`, `task/T4.7`, `task/T6.9` and `task/T3.13`) asked 64
