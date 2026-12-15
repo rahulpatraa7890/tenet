@@ -83,15 +83,14 @@ jobs:
           bash .github/scripts/diag-hook-timing.sh "$GITHUB_WORKSPACE/artifacts/publish/${{ matrix.rid }}/tenet.exe" 10
           cat "${{ runner.temp }}/diag-script.txt"
       - if: ${{ always() && runner.os == 'Windows' }}
-        name: DIAG HookProcess tests again, 12 times
+        name: DIAG HookProcess tests again, 5 times
         shell: bash
         continue-on-error: true
         env:
           TENET_HOOK_TEST_EXE: ${{ github.workspace }}/artifacts/publish/${{ matrix.rid }}/tenet.exe
           TENET_DIAG_TIMINGS: ${{ runner.temp }}/diag-loop.txt
         run: |
-          set +e +o pipefail
-          for i in $(seq 1 12); do echo "iteration $i $(date +%T.%N)"; dotnet test tests/Tenet.Cli.Tests -c Release --no-build --filter "Category=HookProcess" 2>&1 | grep -E "FAIL|Passed!|Failed!|Actual"; done
+          for i in 1 2 3 4 5; do dotnet test tests/Tenet.Cli.Tests -c Release --no-build --filter "Category=HookProcess" 2>&1 | grep -E "FAIL|Passed!|Failed!|Actual"; done
           cat "${{ runner.temp }}/diag-loop.txt"
 
   # Native AOT does not cross-compile between operating systems, so each RID builds on a matching runner.
