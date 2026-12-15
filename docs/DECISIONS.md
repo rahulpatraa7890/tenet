@@ -108,13 +108,13 @@ Document conflicts of the sweep, resolved in the direction of the recommendation
 - T5.4-3, RULES.md R-REV-4: decided (owner, 2026-12-15). "the HANDOFF.md writer," is inserted after "anything `tenet init` writes,", so the list ends "… hook adapters (including the pre-edit note) and anything `tenet init` writes, the HANDOFF.md writer, redaction, LLM request building, and release or CI workflows."
 - T5.1-2, the REQUIREMENTS.md §3 scope table: decided (owner, 2026-12-15). New row: "Attribution from Git AI notes (`refs/notes/ai`)", v1 "—", v2 or later "Yes".
 - T6.1-3: decided (owner, 2026-12-15). The first version is 0.1.0, with the tag `v0.1.0`.
+- T4.6-2 with T4.10-1: decided (owner, 2026-12-15). In `post-tool-use`, the rule-health evaluation runs last, after the check, capture and the handoff (whose order stays as T4.6-2 says). It starts only when at least 200 ms remain before the point where Tenet stops its work (§3.3); otherwise it is skipped, and a demotion waits for the next hook call or `tenet check`. The 300 ms threshold of capture and the handoff is counted to the same point. Recorded in SPEC §3.3, §7.12.
 
 **Public contract (R-VER-2) when built:** T4.5-3 (JSON `notices`, `rule_tests.failed`, `github` and `text` shapes), T4.6-3 (the AGENTS.md block sentence), T4.11-1/-2/-4 (action inputs), T4.15-3 (`tenet fix` option meaning), T4.16-2 (the PreToolUse matcher `init` writes), T5.2-4 (`profiles` JSON), T5.6-1 (scorecard JSON), T6.1-1 (archive names); each needs its CHANGELOG entry in its task. **Security-relevant** (owner review where R-REV-4 applies): T4.3-2 (minor), T4.3-3, T4.5-1 (new git call), T4.5-2, T4.6-1, T4.6-3, T4.6-4, T4.11-1/-2/-4, T4.12-3 (`.github/`), T4.14-1, T4.15-1, T4.15-2, T4.15-4, T4.16-2, T4.16-4, T5.4-3, T5.5-2, T6.1-1/-3/-4, T6.7-2, T3.14 (Init).
 
 Still open:
 
-- T4.6-2 with T4.10-1: where the health evaluation sits among capture and the handoff in `post-tool-use` was not part of either recommendation.
-- Not open, but pending a live check: T4.6-1 (b) (`CLAUDECODE=1` in Claude Code's Bash environment) and T4.16-1 (`additionalContext` reaches the model).
+- None. Pending a live check only: T4.6-1 (b) (`CLAUDECODE=1` in Claude Code's Bash environment) and T4.16-1 (`additionalContext` reaches the model).
 
 ## Decided by the owner on 2026-12-14 (merge-queue answers for G4-b, G3-b, T3.9, T3.11b, T4.1, T4.3): W4-e
 
