@@ -81,14 +81,21 @@ public sealed class CheckTargetSelector
             return Result<CheckTargets>.Failure(diff.Error);
         }
 
-        var newFiles = await untracked.UntrackedAsync(cancellationToken).ConfigureAwait(false);
-        if (!newFiles.IsSuccess)
+        // Under --ci only the commit counts (DECISIONS T4.5-a8): working-tree files are not part of it.
+        IReadOnlyList<string> newFiles = [];
+        if (!ci)
         {
-            return Result<CheckTargets>.Failure(newFiles.Error);
+            var listed = await UntrackedAsync(cancellationToken).ConfigureAwait(false);
+            if (!listed.IsSuccess)
+            {
+                return Result<CheckTargets>.Failure(listed.Error);
+            }
+
+            newFiles = listed.Value;
         }
 
         // An untracked file has no hunk, so it is wholly changed.
-        string[] files = [.. diff.Value.Select(hunk => hunk.File), .. newFiles.Value];
+        string[] files = [.. diff.Value.Select(hunk => hunk.File), .. newFiles];
         return Result<CheckTargets>.Success(new CheckTargets(files, ChangedLines.FromDiff(diff.Value, files, []), NoStagedFiles()));
     }
 
@@ -144,11 +151,13 @@ public sealed class CheckTargetSelector
             return Result<CheckTargets>.Failure(unstaged.Error);
         }
 
-        // A file with no unstaged change is the same in the working tree; one with an unstaged change is read from the index.
+        // A file with no unstaged change is the same in the working tree. One with an unstaged change, or whose working-tree
+        // copy is missing or not a plain file (the diff parser drops a deletion), is read from the index (DECISIONS T4.5-a5).
         var files = diff.Value.Select(hunk => hunk.File).Distinct(StringComparer.Ordinal).ToList();
         var partlyStaged = unstaged.Value.Select(hunk => hunk.File).ToHashSet(StringComparer.Ordinal);
+        var folders = new Dictionary<string, bool>(StringComparer.Ordinal);
         var staged = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var file in files.Where(partlyStaged.Contains))
+        foreach (var file in files.Where(file => partlyStaged.Contains(file) || !IsPlainFile(file, folders)))
         {
             var text = await changes.ShowStagedFileAsync(file, cancellationToken).ConfigureAwait(false);
             if (!text.IsSuccess)
@@ -176,7 +185,7 @@ public sealed class CheckTargetSelector
                 ErrorCode.ProcessOutputTooLarge, "not every tracked file could be listed (a folder's listing is over 1 MiB), so --all cannot check them all."));
         }
 
-        var newFiles = await untracked.UntrackedAsync(cancellationToken).ConfigureAwait(false);
+        var newFiles = await UntrackedAsync(cancellationToken).ConfigureAwait(false);
         if (!newFiles.IsSuccess)
         {
             return Result<CheckTargets>.Failure(newFiles.Error);
@@ -184,6 +193,17 @@ public sealed class CheckTargetSelector
 
         string[] files = [.. tracked.Value.Entries.Where(entry => !entry.IsGitlink).Select(entry => entry.Path), .. newFiles.Value];
         return Result<CheckTargets>.Success(new CheckTargets(files, null, NoStagedFiles()));
+    }
+
+    // The untracked, non-ignored files; a listing over its limit says what to do about it (review C1).
+    private async Task<Result<IReadOnlyList<string>>> UntrackedAsync(CancellationToken cancellationToken)
+    {
+        var listed = await untracked.UntrackedAsync(cancellationToken).ConfigureAwait(false);
+        return listed.IsSuccess || listed.Error.Code != ErrorCode.ProcessOutputTooLarge
+            ? listed
+            : Result<IReadOnlyList<string>>.Failure(new Error(
+                ErrorCode.ProcessOutputTooLarge,
+                "the list of untracked files is over 1 MiB; add build output, dependency and virtual environment folders to .gitignore, or commit the files."));
     }
 
     private static Dictionary<string, string> NoStagedFiles() => new(StringComparer.Ordinal);

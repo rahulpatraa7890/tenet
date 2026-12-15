@@ -114,6 +114,20 @@ public sealed class CheckVerbTests : IDisposable
         Assert.DoesNotContain("untracked.ts", stdout, StringComparison.Ordinal);
     }
 
+    // A staged file whose working-tree copy was deleted is still in the next commit: it is checked from the index (T4.5-a5).
+    [Fact]
+    public void FR10_Staged_AStagedFileDeletedFromTheWorkingTree_IsCheckedFromTheIndex()
+    {
+        Write("src/routes/a.ts", "db.query(1);\n");
+        repository.Git("add", "--", "src/routes/a.ts");
+        File.Delete(Path.Combine(repository.Root, "src", "routes", "a.ts"));
+
+        var (exitCode, stdout, stderr) = Check("--staged", "--format", "json");
+
+        Assert.True(exitCode == 0, stdout + stderr);
+        Assert.Contains("\"file\": \"src/routes/a.ts\"", stdout, StringComparison.Ordinal);
+    }
+
     // --all: every line of every tracked and untracked file, and unused tenet-ignore comments.
     [Fact]
     public void FR10_All_ChecksEveryLine_AndReportsUnusedSuppressions()
@@ -259,6 +273,7 @@ public sealed class CheckVerbTests : IDisposable
 
         Assert.True(exitCode == 0, stdout + stderr);
         Assert.Contains("\"file\": \"src/routes/a.ts\"", stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("src/routes/b.ts", stdout, StringComparison.Ordinal);
         Assert.Contains("\"rule_tests\": {\n    \"passed\": 1,\n    \"failed\": []", stdout.ReplaceLineEndings("\n"), StringComparison.Ordinal);
     }
 

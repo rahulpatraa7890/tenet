@@ -630,6 +630,9 @@ Details (owner decisions 2026-12-15, DECISIONS W4-f; the unique key of step 6 an
 Details of `tenet check` (owner decisions 2026-12-15, DECISIONS W4-f; with DECISIONS W4-d T4.5):
 
 - **Shallow CI clone** (T4.5-1). Under `--ci`, when `HEAD^1` does not resolve, Tenet asks `git rev-parse --is-shallow-repository` through the hardened builder (the 64 KiB `rev-parse` limit of §7.13). A shallow clone exits 3 with `tenet: CI checkout is shallow; fetch at least 2 commits (fetch-depth: 2)`; only a real root commit is wholly changed. This is a new git call (owner review).
+- **What `--ci` checks** (owner decision 2026-12-15, DECISIONS T4.5-a8). Under `--ci`, `--changed` checks only the files and lines of `HEAD^1..HEAD`; untracked working-tree files are added only without `--ci`.
+- **Staged files** (DECISIONS T4.5-a5). Under `--staged`, a staged file with unstaged changes, or whose working-tree copy is missing or not a plain file, is checked from its index entry (`show :0:<path>`).
+- **`--files`** (DECISIONS T4.5-a3) matches whole repo-relative paths exactly (ordinal), also on Windows, so a path typed in another letter case than git lists it matches nothing.
 - **Committed database in CI** (T4.5-2). Under `--ci`, the git-tracked and linked database check of §5.7 runs first, and a refusal exits 3. Every warn and block hit is reported from the filtered hits, never from stored statuses.
 - **Output shapes** (T4.5-3; public contract, R-VER-2). JSON `notices` is a list of `{"file","line","message"}` (`HitFilterNotice`; `line` 0 for the whole file), and a rule file that does not load is a notice with `line` 0; `rule_tests.failed` is a list of `{"rule_id","problems":[…]}`. In `github` format a rule-test failure or a rule-file load failure is `::error title=tenet::<escaped line>`, with no `file` property. In `text` format rule tests print §5.4's `fail <id>: …` lines on stderr, and a pass summary only under `--ci`.
 

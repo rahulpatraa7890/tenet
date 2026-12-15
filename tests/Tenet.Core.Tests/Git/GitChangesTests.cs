@@ -141,10 +141,7 @@ public sealed class GitChangesTests : IAsyncLifetime
     [Fact]
     public async Task ShowStagedFile_APathWithAColon_IsReadAsThatPath()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "A file name with a colon cannot be created on Windows.");
 
         repository.Write("0:a.txt", "colon\n");
         repository.Write("a.txt", "plain\n");
