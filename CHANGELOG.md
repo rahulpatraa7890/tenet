@@ -286,6 +286,13 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   in tenet review`). A database or AGENTS.md step that fails after the rule file was written is a note, so `off` always works.
   Exit 1 for an unknown rule id or a rule file that cannot be written; exit 2 for an id that is not a rule id, a mode
   word that is not one of the four, a rule file or rules folder that does not load, or an invalid repo config.
+- `tenet init` now ends by offering to import the repository's existing Claude Code history, so `tenet learn` can
+  propose rules on the first day. When standard input and output are both terminals it asks `Import this repository's
+  existing Claude Code history now (no network)? [y/N]` (default No) and on `y` runs `tenet sync --history` in-process,
+  printing sync's messages; otherwise it prints the `tenet sync --history` command. A failed or interrupted (Ctrl-C)
+  import prints `tenet: history import failed: <reason>; run tenet sync --history later` on stderr and does not change
+  init's exit code. When the user config names an LLM provider other than `none`, it then prints the `tenet learn`
+  command; init itself never calls an LLM or opens a network connection. The offer is made on every run.
 
 ### Changed
 

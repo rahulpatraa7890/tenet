@@ -102,7 +102,7 @@ internal static class CompositionRoot
     public static RootCommand CreateRootCommand(CliEnvironment environment, ILearnLlm llm, IDetachedTenetStarter starter)
     {
         var root = new RootCommand(Description);
-        root.Subcommands.Add(SyncCommand.Create(new SyncHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, environment.ClaudeHome)));
+        root.Subcommands.Add(SyncCommand.Create(new SyncHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, new SyncRunner(environment.ClaudeHome))));
         root.Subcommands.Add(LearnCommand.Create(new LearnHandler(
             environment.Output, environment.Error, () => environment.WorkingDirectory, environment.ConfigFolders, environment.AstGrep, llm, starter)));
         root.Subcommands.Add(InitCommand.Create((noHooks, cancellationToken) => RunInitAsync(environment, noHooks, cancellationToken)));
@@ -476,9 +476,29 @@ internal static class CompositionRoot
                 .RunAsync(ruleId, cancellationToken));
 
     private static Task<int> RunInitAsync(CliEnvironment environment, bool noHooks, CancellationToken cancellationToken) =>
-        RunInRepositoryAsync(environment, "init", repositoryRoot =>
-            new InitHandler(CreateInitService(repositoryRoot, environment.ConfigFolders), environment.Output, environment.Error)
-                .RunAsync(noHooks, cancellationToken));
+        RunInRepositoryAsync(environment, "init", async repositoryRoot =>
+        {
+            var exitCode = await new InitHandler(CreateInitService(repositoryRoot, environment.ConfigFolders), environment.Output, environment.Error)
+                .RunAsync(noHooks, cancellationToken).ConfigureAwait(false);
+
+            // SPEC.md §7.18 step 4: init ends with the day-one offer, which never changes its exit code.
+            await CreateDayOneOffer(environment, repositoryRoot).RunAsync(cancellationToken).ConfigureAwait(false);
+            return exitCode;
+        });
+
+    // The history import is tenet sync --history in-process, on the repository init set up (DECISIONS W4-f T3.14-1).
+    private static DayOneOffer CreateDayOneOffer(CliEnvironment environment, string repositoryRoot)
+    {
+        var userConfigPath = UserConfigPath.Resolve(environment.ConfigFolders);
+        var sync = new SyncRunner(environment.ClaudeHome);
+        return new DayOneOffer(
+            environment.Input,
+            environment.Output,
+            environment.Error,
+            environment.IsTerminal,
+            userConfigPath.IsSuccess ? new YamlUserConfig(userConfigPath.Value) : null,
+            cancellationToken => sync.RunAsync(repositoryRoot, history: true, cancellationToken));
+    }
 
     private static Task<int> RunUninstallAsync(CliEnvironment environment, bool purge, CancellationToken cancellationToken) =>
         RunInRepositoryAsync(environment, "uninstall", repositoryRoot =>

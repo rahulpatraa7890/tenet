@@ -27,6 +27,12 @@ internal sealed record CliEnvironment(TextWriter Output, TextWriter Error, strin
     public TextReader Input { get; init; } = TextReader.Null;
 
     /// <summary>
+    /// True when standard input and standard output are both terminals, so <c>tenet init</c> may ask a question (SPEC.md
+    /// §7.18 step 4); false unless set.
+    /// </summary>
+    public bool IsTerminal { get; init; }
+
+    /// <summary>
     /// The environment variables the verbs read, such as <c>EDITOR</c> (SPEC.md §7.7); tests pass their own, so no test
     /// starts the developer's real editor (R-TEST-4).
     /// </summary>
@@ -48,5 +54,6 @@ internal sealed record CliEnvironment(TextWriter Output, TextWriter Error, strin
                 Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)))
         {
             Input = Console.In,
+            IsTerminal = !Console.IsInputRedirected && !Console.IsOutputRedirected,
         };
 }
