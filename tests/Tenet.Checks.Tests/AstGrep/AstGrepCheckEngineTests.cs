@@ -119,6 +119,22 @@ public sealed class AstGrepCheckEngineTests
         Assert.Equal(rule.GetRawText().Replace(" ", string.Empty, StringComparison.Ordinal), written.RootElement.GetProperty("rule").GetRawText());
     }
 
+    // SPEC.md §7.8 step 2; DECISIONS T4.3-6: a rule's fix is written as "fix" only when the rule carries one.
+    [Fact]
+    public async Task FR24_ARuleWithAFix_IsWrittenWithIt_AndARuleWithoutOne_IsNot()
+    {
+        var runner = new ScriptedRunner();
+        var engine = new AstGrepCheckEngine(runner, Paths);
+
+        await engine.RunAsync([Rule("a") with { Fix = "logger.info($$$A)" }, Rule("b")], RepoRoot, ["a.ts"], Token);
+
+        var lines = InlineRules(Assert.Single(runner.Requests)).Split("\n---\n");
+        using var withFix = JsonDocument.Parse(lines[0]);
+        using var withoutFix = JsonDocument.Parse(lines[1]);
+        Assert.Equal("logger.info($$$A)", withFix.RootElement.GetProperty("fix").GetString());
+        Assert.False(withoutFix.RootElement.TryGetProperty("fix", out _));
+    }
+
     // SPEC.md §1, R-PAT-2: the adapter turns 0-based lines into 1-based ones; the result is sorted by file, line, rule.
     [Fact]
     public async Task FR10_HitsAreReadFromTheJsonStream_AndSorted()
