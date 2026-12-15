@@ -39,7 +39,7 @@ public sealed class RuleModeChangeTests
     [InlineData(RuleMode.Block)]
     public async Task FR17_ANewMode_IsWrittenIntoTheRuleFile_AndNothingElseChanges(RuleMode mode)
     {
-        var changed = await Change().SetAsync(Id, mode, Token);
+        var changed = await Change().SetAsync(Id, mode, RuleModeActor.Developer, Token);
 
         Assert.Equal(RuleModeChangeOutcome.Changed, changed.Value.Outcome);
         var saved = Assert.Single(rules.Saved);
@@ -53,7 +53,7 @@ public sealed class RuleModeChangeTests
     {
         health.Demoted = true;
 
-        var changed = await Change().SetAsync(Id, RuleMode.Block, Token);
+        var changed = await Change().SetAsync(Id, RuleMode.Block, RuleModeActor.Developer, Token);
 
         Assert.Equal(["load", "save no-console", "clear no-console", "load", "index no-console,other", "agents"], log);
         Assert.Equal([$"the local demotion of {Id} was cleared: the mode in its rule file applies again."], changed.Value.Notes);
@@ -63,7 +63,7 @@ public sealed class RuleModeChangeTests
     [Fact]
     public async Task FR17_WithoutALocalDemotion_NoDemotionNoteIsPrinted()
     {
-        var changed = await Change().SetAsync(Id, RuleMode.Block, Token);
+        var changed = await Change().SetAsync(Id, RuleMode.Block, RuleModeActor.Developer, Token);
 
         Assert.Empty(changed.Value.Notes);
     }
@@ -74,16 +74,83 @@ public sealed class RuleModeChangeTests
     {
         health.Demoted = true;
 
-        var changed = await Change().SetAsync(Id, RuleMode.Warn, Token);
+        var changed = await Change().SetAsync(Id, RuleMode.Warn, RuleModeActor.Developer, Token);
 
         Assert.Equal(RuleModeChangeOutcome.AlreadyInMode, changed.Value.Outcome);
-        Assert.Equal(["load"], log);
+        Assert.Equal(["load", "demotions"], log);
+        Assert.Empty(changed.Value.Notes);
+    }
+
+    // DECISIONS T4.9-a2 (iii): the current mode writes nothing, but a demotion that still lowers the rule is said.
+    [Fact]
+    public async Task FR17_TheCurrentMode_WithALocalDemotionBelowIt_WritesNothing_AndSaysTheDemotionStillApplies()
+    {
+        health.Demotions.Add(new RuleLocalDemotion(Id, RuleMode.Shadow, 0.5, 20, DateTimeOffset.UnixEpoch));
+
+        var changed = await Change().SetAsync(Id, RuleMode.Warn, RuleModeActor.Developer, Token);
+
+        Assert.Equal(RuleModeChangeOutcome.AlreadyInMode, changed.Value.Outcome);
+        Assert.Equal(["a local demotion to shadow still applies; clear it in tenet review."], changed.Value.Notes);
+        Assert.Equal(["load", "demotions"], log);
+    }
+
+    // A demotion stored before the rule file was lowered does not lower the rule (the lower of the two applies).
+    [Fact]
+    public async Task FR17_TheCurrentMode_WithADemotionThatDoesNotLowerIt_GivesNoNote()
+    {
+        health.Demotions.Add(new RuleLocalDemotion(Id, RuleMode.Warn, 0.5, 20, DateTimeOffset.UnixEpoch));
+        health.Demotions.Add(new RuleLocalDemotion("other", RuleMode.Shadow, 0.5, 20, DateTimeOffset.UnixEpoch));
+
+        var changed = await Change().SetAsync(Id, RuleMode.Warn, RuleModeActor.Developer, Token);
+
+        Assert.Equal(RuleModeChangeOutcome.AlreadyInMode, changed.Value.Outcome);
+        Assert.Empty(changed.Value.Notes);
+    }
+
+    [Fact]
+    public async Task FR17_TheCurrentMode_WithADatabaseThatCannotBeOpened_SaysTheDemotionWasNotChecked()
+    {
+        var changed = await Change(open: _ => Task.FromResult(Result<RuleModeStores?>.Failure(new Error(ErrorCode.DatabaseBusy, "the database stayed locked."))))
+            .SetAsync(Id, RuleMode.Warn, RuleModeActor.Developer, Token);
+
+        Assert.Equal(RuleModeChangeOutcome.AlreadyInMode, changed.Value.Outcome);
+        Assert.Equal(["whether a local demotion still applies could not be checked: the database stayed locked."], changed.Value.Notes);
+    }
+
+    [Fact]
+    public async Task FR17_TheCurrentMode_WithNoDatabaseYet_GivesNoNote()
+    {
+        var changed = await Change(open: _ => Task.FromResult(Result<RuleModeStores?>.Success(null))).SetAsync(Id, RuleMode.Warn, RuleModeActor.Developer, Token);
+
+        Assert.Equal(RuleModeChangeOutcome.AlreadyInMode, changed.Value.Outcome);
+        Assert.Empty(changed.Value.Notes);
+    }
+
+    // R-SEC-7, DECISIONS T4.9-a6: as Tenet (the review's w key) a raise is refused as such, never reported as "already".
+    [Theory]
+    [InlineData("no-console", RuleMode.Block)]
+    [InlineData("other", RuleMode.Block)]
+    public async Task FR17_AsTenet_RaisingOrKeepingAMode_IsNotDoneAsAChange(string ruleId, RuleMode mode)
+    {
+        var changed = await Change().SetAsync(ruleId, mode, RuleModeActor.Tenet, Token);
+
+        Assert.Empty(rules.Saved);
+        Assert.Equal(ruleId == Id ? RuleModeChangeOutcome.NotAllowed : RuleModeChangeOutcome.AlreadyInMode, changed.Value.Outcome);
+    }
+
+    [Fact]
+    public async Task FR17_AsTenet_LoweringAMode_IsWritten()
+    {
+        var changed = await Change().SetAsync("other", RuleMode.Warn, RuleModeActor.Tenet, Token);
+
+        Assert.Equal(RuleModeChangeOutcome.Changed, changed.Value.Outcome);
+        Assert.Equal(RuleMode.Warn, Assert.Single(rules.Saved).Mode);
     }
 
     [Fact]
     public async Task FR17_AnUnknownId_IsSaidSo_AndNothingIsWritten()
     {
-        var changed = await Change().SetAsync("missing", RuleMode.Block, Token);
+        var changed = await Change().SetAsync("missing", RuleMode.Block, RuleModeActor.Developer, Token);
 
         Assert.Equal(RuleModeChangeOutcome.UnknownId, changed.Value.Outcome);
         Assert.Equal(["load"], log);
@@ -94,7 +161,7 @@ public sealed class RuleModeChangeTests
     {
         rules.Failures.Add(new RuleFileFailure("broken", new Error(ErrorCode.ConfigInvalid, ".tenet/rules/broken.yml: unknown key at line 3.")));
 
-        var changed = await Change().SetAsync("broken", RuleMode.Off, Token);
+        var changed = await Change().SetAsync("broken", RuleMode.Off, RuleModeActor.Developer, Token);
 
         Assert.Equal(RuleModeChangeOutcome.NotLoaded, changed.Value.Outcome);
         Assert.Equal(".tenet/rules/broken.yml: unknown key at line 3.", changed.Value.Problem);
@@ -106,7 +173,7 @@ public sealed class RuleModeChangeTests
     {
         rules.LoadFailure = new Error(ErrorCode.ConfigInvalid, "the rules folder holds more than 500 rule files.");
 
-        var changed = await Change().SetAsync(Id, RuleMode.Off, Token);
+        var changed = await Change().SetAsync(Id, RuleMode.Off, RuleModeActor.Developer, Token);
 
         Assert.Equal(RuleModeChangeOutcome.NotLoaded, changed.Value.Outcome);
         Assert.Equal("the rules folder holds more than 500 rule files.", changed.Value.Problem);
@@ -119,7 +186,7 @@ public sealed class RuleModeChangeTests
         rules.SaveFailure = new Error(ErrorCode.FileWriteFailed, ".tenet/rules/no-console.yml could not be written.");
         health.Demoted = true;
 
-        var changed = await Change().SetAsync(Id, RuleMode.Block, Token);
+        var changed = await Change().SetAsync(Id, RuleMode.Block, RuleModeActor.Developer, Token);
 
         Assert.Equal(ErrorCode.FileWriteFailed, changed.Error.Code);
         Assert.Equal(["load", "save no-console"], log);
@@ -130,7 +197,7 @@ public sealed class RuleModeChangeTests
     public async Task FR17_ADatabaseThatCannotBeOpened_IsANote_AndTheModeIsStillSet()
     {
         var changed = await Change(open: _ => Task.FromResult(Result<RuleModeStores?>.Failure(new Error(ErrorCode.DatabaseBusy, "the database stayed locked."))))
-            .SetAsync(Id, RuleMode.Off, Token);
+            .SetAsync(Id, RuleMode.Off, RuleModeActor.Developer, Token);
 
         Assert.Equal(RuleModeChangeOutcome.Changed, changed.Value.Outcome);
         Assert.Equal(["load", "save no-console", "agents"], log);
@@ -142,7 +209,7 @@ public sealed class RuleModeChangeTests
     [Fact]
     public async Task FR17_WithNoDatabaseYet_OnlyTheRuleFileAndTheBlockAreWritten()
     {
-        var changed = await Change(open: _ => Task.FromResult(Result<RuleModeStores?>.Success(null))).SetAsync(Id, RuleMode.Block, Token);
+        var changed = await Change(open: _ => Task.FromResult(Result<RuleModeStores?>.Success(null))).SetAsync(Id, RuleMode.Block, RuleModeActor.Developer, Token);
 
         Assert.Equal(["load", "save no-console", "agents"], log);
         Assert.Empty(changed.Value.Notes);
@@ -155,7 +222,7 @@ public sealed class RuleModeChangeTests
         index.Failure = new Error(ErrorCode.DatabaseBusy, "locked twice.");
         agents.Answer = Result<AgentsBlockWrite>.Failure(new Error(ErrorCode.FileNotEditable, "AGENTS.md has two begin markers (lines 1 and 9)."));
 
-        var changed = await Change().SetAsync(Id, RuleMode.Block, Token);
+        var changed = await Change().SetAsync(Id, RuleMode.Block, RuleModeActor.Developer, Token);
 
         Assert.Equal(RuleModeChangeOutcome.Changed, changed.Value.Outcome);
         Assert.Equal(
@@ -173,7 +240,7 @@ public sealed class RuleModeChangeTests
     {
         agents.Answer = Result<AgentsBlockWrite>.Success(new AgentsBlockWrite(AgentsBlockOutcome.NotInstalled, 0));
 
-        var changed = await Change().SetAsync(Id, RuleMode.Block, Token);
+        var changed = await Change().SetAsync(Id, RuleMode.Block, RuleModeActor.Developer, Token);
 
         Assert.Equal(["AGENTS.md has no Tenet block, so it does not show this change: run tenet init to add the block."], changed.Value.Notes);
     }
@@ -270,8 +337,13 @@ public sealed class RuleModeChangeTests
         public Task<Result<IReadOnlyList<RuleHealth>>> ListHealthAsync(DateTimeOffset now, int windowDays, int minSample, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("tenet rule mode does not evaluate health");
 
-        public Task<Result<IReadOnlyList<RuleLocalDemotion>>> ListDemotionsAsync(CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("not used by tenet rule mode");
+        public List<RuleLocalDemotion> Demotions { get; } = [];
+
+        public Task<Result<IReadOnlyList<RuleLocalDemotion>>> ListDemotionsAsync(CancellationToken cancellationToken)
+        {
+            log.Add("demotions");
+            return Task.FromResult(Result<IReadOnlyList<RuleLocalDemotion>>.Success([.. Demotions]));
+        }
 
         public Task<Result<bool>> DemoteAsync(RuleLocalDemotion demotion, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("tenet rule mode never demotes");

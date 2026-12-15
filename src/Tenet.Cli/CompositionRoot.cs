@@ -17,6 +17,7 @@ using Tenet.Cli.RuleTest;
 using Tenet.Cli.Sync;
 using Tenet.Cli.Uninstall;
 using Tenet.Cli.Wrong;
+using Tenet.Core.Checks;
 using Tenet.Core.Config;
 using Tenet.Core.Doctor;
 using Tenet.Core.Git;
@@ -362,18 +363,18 @@ internal static class CompositionRoot
     /// opened only after the rule file is written and never created. No rule test, ast-grep or LLM; an invalid config is
     /// the failure.
     /// </summary>
-    internal static Result<RuleModeChange> OpenRuleModeChange(string repositoryRoot)
+    internal static Result<IRuleModeChange> OpenRuleModeChange(string repositoryRoot)
     {
         var config = new YamlRepoConfig(repositoryRoot).Load();
         if (!config.IsSuccess)
         {
-            return Result<RuleModeChange>.Failure(config.Error);
+            return Result<IRuleModeChange>.Failure(config.Error);
         }
 
         var redactor = Redactor.Create(config.Value.Redaction.ExtraPatterns);
         if (!redactor.IsSuccess)
         {
-            return Result<RuleModeChange>.Failure(redactor.Error);
+            return Result<IRuleModeChange>.Failure(redactor.Error);
         }
 
         async Task<Result<RuleModeStores?>> OpenDatabaseAsync(CancellationToken cancellationToken)
@@ -392,7 +393,7 @@ internal static class CompositionRoot
 
         var files = new GuardedFiles();
         var ruleFiles = new YamlRuleFileStore(repositoryRoot, files);
-        return Result<RuleModeChange>.Success(
+        return Result<IRuleModeChange>.Success(
             new RuleModeChange(ruleFiles, new AgentsBlockWriter(repositoryRoot, ruleFiles, files, redactor.Value), OpenDatabaseAsync, redactor.Value));
     }
 

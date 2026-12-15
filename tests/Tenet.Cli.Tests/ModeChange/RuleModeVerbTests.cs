@@ -1,10 +1,13 @@
 using Tenet.Checks.RuleFiles;
 using Tenet.Cli.Init;
+using Tenet.Cli.ModeChange;
 using Tenet.Cli.Tests.Capture;
 using Tenet.Cli.Tests.Learn;
 using Tenet.Core.Capture;
+using Tenet.Core.Checks;
 using Tenet.Core.Config;
 using Tenet.Core.Domain;
+using Tenet.Core.Results;
 using Tenet.Core.Storage;
 using Tenet.Core.Time;
 
@@ -109,7 +112,8 @@ public sealed class RuleModeVerbTests : IDisposable
         Assert.Equal(RuleMode.Block, Assert.Single((await new SqliteRuleIndex(repository.Connections).ListAsync(Token)).Value).Mode);
     }
 
-    // DECISIONS W4-d T4.9 (4): the current mode writes nothing, not even the demotion.
+    // DECISIONS W4-d T4.9 (4), T4.9-a2 (iii): the current mode writes nothing, not even the demotion, and says that the
+    // demotion still applies.
     [Fact]
     public async Task FR17_TheCurrentMode_SaysSo_AndWritesNothing()
     {
@@ -120,7 +124,9 @@ public sealed class RuleModeVerbTests : IDisposable
 
         var (exitCode, stdout, _) = Mode("no-console", "warn");
 
-        Assert.Equal((0, "tenet: no-console is already warn.\n"), (exitCode, stdout));
+        Assert.Equal(
+            (0, "tenet: no-console is already warn.\ntenet rule mode: note: a local demotion to shadow still applies; clear it in tenet review.\n"),
+            (exitCode, stdout));
         Assert.Equal(NoConsole, RuleText);
         Assert.Equal(agents, AgentsText);
         Assert.Single((await health.ListDemotionsAsync(Token)).Value);
@@ -185,6 +191,63 @@ public sealed class RuleModeVerbTests : IDisposable
         Assert.Equal(NoConsole, RuleText);
     }
 
+    // DECISIONS T4.9-a1, a3: a database git tracks is refused; the mode is still set, with a note (off always works).
+    [Fact]
+    public async Task FR17_ATrackedDatabase_IsANote_AndTheModeIsStillSet()
+    {
+        await MigrateAsync();
+        repository.Git("add", "--force", "--", ".tenet/tenet.db");
+        repository.Git("commit", "--quiet", "-m", "plant a database");
+
+        var (exitCode, stdout, stderr) = Mode("no-console", "off");
+
+        Assert.Equal((0, ""), (exitCode, stderr));
+        Assert.StartsWith(
+            "tenet: no-console mode set to off.\ntenet rule mode: note: the local demotion was not cleared and the rules index was not rebuilt: ",
+            stdout,
+            StringComparison.Ordinal);
+        Assert.Contains("tracked by git", stdout, StringComparison.Ordinal);
+        Assert.Contains("mode: off", RuleText, StringComparison.Ordinal);
+    }
+
+    // SPEC.md §5.7: a database file that is a link is refused; the mode is still set, with a note.
+    [Fact]
+    public void FR17_ALinkedDatabase_IsANote_AndTheModeIsStillSet()
+    {
+        var outside = Path.Combine(configFolder, "outside.db");
+        File.WriteAllText(outside, "");
+        DatabaseLinks.CreateOrSkip(repository.DatabasePath, outside);
+
+        var (exitCode, stdout, _) = Mode("no-console", "off");
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains("tenet rule mode: note: the local demotion was not cleared and the rules index was not rebuilt: ", stdout, StringComparison.Ordinal);
+        Assert.Contains("link", stdout, StringComparison.Ordinal);
+        Assert.Contains("mode: off", RuleText, StringComparison.Ordinal);
+        Assert.Equal("", File.ReadAllText(outside));
+    }
+
+    // Repository text in a problem or a note is escaped as doctor escapes it (SPEC.md §7.14), so it cannot drive the terminal.
+    [Theory]
+    [InlineData(RuleModeChangeOutcome.Changed, 0)]
+    [InlineData(RuleModeChangeOutcome.AlreadyInMode, 0)]
+    [InlineData(RuleModeChangeOutcome.NotLoaded, 2)]
+    public async Task FR17_AControlCharacterInANoteOrAProblem_IsEscaped(RuleModeChangeOutcome outcome, int expectedExit)
+    {
+        using var stdout = new StringWriter { NewLine = "\n" };
+        using var stderr = new StringWriter { NewLine = "\n" };
+        var report = new RuleModeChangeReport(outcome, ["note \u001b[2J\rhidden"], "problem \u001b[2J\rhidden");
+        var handler = new RuleModeHandler(stdout, stderr, () => repository.Root, _ => Result<IRuleModeChange>.Success(new FixedChange(report)));
+
+        var exitCode = await handler.RunAsync("no-console", "block", Token);
+
+        Assert.Equal(expectedExit, exitCode);
+        var written = stdout.ToString() + stderr.ToString();
+        Assert.DoesNotContain('\u001b', written);
+        Assert.DoesNotContain('\r', written);
+        Assert.Contains(@"\x1B[2J\x0Dhidden", written, StringComparison.Ordinal);
+    }
+
     private (int ExitCode, string Stdout, string Stderr) Mode(string ruleId, string mode)
     {
         using var stdout = new StringWriter { NewLine = "\n" };
@@ -208,4 +271,10 @@ public sealed class RuleModeVerbTests : IDisposable
 
     private async Task MigrateAsync() =>
         Assert.True((await new MigrationRunner(repository.Connections, new SystemClock(), TenetMigrations.CreateReader().Read()).MigrateAsync(Token)).IsSuccess);
+
+    private sealed class FixedChange(RuleModeChangeReport report) : IRuleModeChange
+    {
+        public Task<Result<RuleModeChangeReport>> SetAsync(string ruleId, RuleMode mode, RuleModeActor actor, CancellationToken cancellationToken) =>
+            Task.FromResult(Result<RuleModeChangeReport>.Success(report));
+    }
 }

@@ -263,7 +263,8 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   changes; `approved_by` and `approved_at` stay), clears the rule's local demotion (with a note), rebuilds the rules
   index and updates the AGENTS.md block (with a note to run `tenet init` when AGENTS.md has no block). It runs no rule
   test and no ast-grep. It prints `tenet: <id> mode set to <mode>.`, or `tenet: <id> is already <mode>.` and writes
-  nothing. A database or AGENTS.md step that fails after the rule file was written is a note, so `off` always works.
+  nothing, with a note when a local demotion still lowers the rule (`a local demotion to <mode> still applies; clear it
+  in tenet review`). A database or AGENTS.md step that fails after the rule file was written is a note, so `off` always works.
   Exit 1 for an unknown rule id or a rule file that cannot be written; exit 2 for an id that is not a rule id, a mode
   word that is not one of the four, a rule file or rules folder that does not load, or an invalid repo config.
 

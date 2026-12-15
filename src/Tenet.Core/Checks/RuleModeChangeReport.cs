@@ -1,8 +1,9 @@
-namespace Tenet.Checks.RuleFiles;
+namespace Tenet.Core.Checks;
 
 /// <summary>
-/// What <c>tenet rule mode</c> did (DECISIONS W4-d T4.9 (3), (4)): its outcome, the problem when the rule file or the rules
-/// folder did not load, and one note for each later step that did not complete or that the developer should know about.
+/// What a change of a rule's mode did (DECISIONS W4-d T4.9 (3), (4); T4.9-a): its outcome, the problem when the rule file or
+/// the rules folder did not load, and one note for each later step that did not complete or that the developer should know
+/// about.
 /// </summary>
 public sealed record RuleModeChangeReport(RuleModeChangeOutcome Outcome, IReadOnlyList<string> Notes, string? Problem = null);
 
@@ -14,6 +15,9 @@ public enum RuleModeChangeOutcome
 
     /// <summary>The rule already had that mode; nothing was written.</summary>
     AlreadyInMode,
+
+    /// <summary>The lifecycle refused the move (Tenet may not raise a mode, R-SEC-7); nothing was written.</summary>
+    NotAllowed,
 
     /// <summary>No rule file has the id; nothing was written.</summary>
     UnknownId,

@@ -8,14 +8,16 @@ using Tenet.Core.Storage;
 namespace Tenet.Checks.RuleFiles;
 
 /// <summary>
-/// <c>tenet rule mode</c>'s work (SPEC.md §2, §4.1, §5.5, §7.12; FR-17; DECISIONS W4-d T4.9 (2)-(4)): a developer's explicit
-/// change of a rule's mode (R-SEC-7, <see cref="RuleModeLifecycle"/> with <see cref="RuleModeActor.Developer"/>). Only
-/// <c>mode</c> changes in the rule file; <c>approved_by</c> and <c>approved_at</c> stay. It runs no rule test and no check
-/// engine, since the check itself does not change. The rule file is written first; then the rule's local demotion is
-/// cleared, the rules index rebuilt and the AGENTS.md block updated, and a failure of any of these is only a note, so
-/// setting <c>off</c> works even when the database does not. Setting the mode a rule already has writes nothing.
+/// Sets a rule's mode in its rule file (SPEC.md §2, §4.1, §5.5, §7.12; FR-17; DECISIONS W4-d T4.9 (2)-(4), T4.9-a): the one
+/// shared implementation, for <c>tenet rule mode</c> and the <c>w</c> key of <c>tenet review</c>. Every move goes through
+/// <see cref="RuleModeLifecycle"/> with the actor given (R-SEC-7). Only <c>mode</c> changes in the rule file;
+/// <c>approved_by</c> and <c>approved_at</c> stay. It runs no rule test and no check engine, since the check itself does not
+/// change. The rule file is written first; then the rule's local demotion is cleared, the rules index rebuilt and the
+/// AGENTS.md block updated, and a failure of any of these is only a note, so setting <c>off</c> works even when the database
+/// does not. Setting the mode a rule already has writes nothing, and says so when a local
+/// demotion still lowers the rule (DECISIONS T4.9-a2).
 /// </summary>
-public sealed class RuleModeChange
+public sealed class RuleModeChange : IRuleModeChange
 {
     private readonly IRuleFileStore ruleFiles;
     private readonly IAgentsBlockWriter agents;
@@ -39,8 +41,8 @@ public sealed class RuleModeChange
         this.redactor = redactor;
     }
 
-    /// <summary>Sets the mode of the rule <paramref name="ruleId"/> (a slug) to <paramref name="mode"/>; fails only when the rule file cannot be written.</summary>
-    public async Task<Result<RuleModeChangeReport>> SetAsync(string ruleId, RuleMode mode, CancellationToken cancellationToken)
+    /// <inheritdoc />
+    public async Task<Result<RuleModeChangeReport>> SetAsync(string ruleId, RuleMode mode, RuleModeActor actor, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(ruleId);
         var loaded = await ruleFiles.LoadAllAsync(cancellationToken).ConfigureAwait(false);
@@ -56,10 +58,15 @@ public sealed class RuleModeChange
                 : Report(RuleModeChangeOutcome.UnknownId, []);
         }
 
-        var moved = RuleModeLifecycle.Transition(rule.Mode, mode, RuleModeActor.Developer);
+        if (rule.Mode == mode)
+        {
+            return Report(RuleModeChangeOutcome.AlreadyInMode, await DemotionNotesAsync(rule, cancellationToken).ConfigureAwait(false));
+        }
+
+        var moved = RuleModeLifecycle.Transition(rule.Mode, mode, actor);
         if (!moved.IsSuccess)
         {
-            return Report(RuleModeChangeOutcome.AlreadyInMode, []);
+            return Report(RuleModeChangeOutcome.NotAllowed, [], moved.Error.Message);
         }
 
         var saved = await ruleFiles.SaveAsync(rule with { Mode = moved.Value }, cancellationToken).ConfigureAwait(false);
@@ -76,6 +83,32 @@ public sealed class RuleModeChange
 
     private static Result<RuleModeChangeReport> Report(RuleModeChangeOutcome outcome, IReadOnlyList<string> notes, string? problem = null) =>
         Result<RuleModeChangeReport>.Success(new RuleModeChangeReport(outcome, notes, problem));
+
+    // DECISIONS T4.9-a2 (iii): the current mode writes nothing, but a local demotion that still lowers the rule is said; the
+    // database is only read.
+    private async Task<IReadOnlyList<string>> DemotionNotesAsync(RuleFile rule, CancellationToken cancellationToken)
+    {
+        var opened = await openDatabase(cancellationToken).ConfigureAwait(false);
+        if (!opened.IsSuccess)
+        {
+            return ["whether a local demotion still applies could not be checked: " + opened.Error.Message];
+        }
+
+        if (opened.Value is not { } stores)
+        {
+            return [];
+        }
+
+        var demotions = await stores.Health.ListDemotionsAsync(cancellationToken).ConfigureAwait(false);
+        if (!demotions.IsSuccess)
+        {
+            return ["whether a local demotion still applies could not be checked: " + demotions.Error.Message];
+        }
+
+        return demotions.Value.FirstOrDefault(demotion => demotion.RuleId == rule.Id && demotion.DemotedTo < rule.Mode) is { } applies
+            ? [$"a local demotion to {RuleModes.ToText(applies.DemotedTo)} still applies; clear it in tenet review."]
+            : [];
+    }
 
     // DECISIONS W4-d T4.9 (3): the developer's mode replaces the local demotion; then the index follows the rule files.
     private async Task UpdateDatabaseAsync(string ruleId, List<string> notes, CancellationToken cancellationToken)

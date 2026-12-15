@@ -120,6 +120,38 @@ public sealed class WrongVerbTests : IDisposable
     [Fact]
     public void FR12_AMissingReason_IsExitTwo() => Assert.Equal(2, Wrong("1").ExitCode);
 
+    // SPEC.md §5.7, DECISIONS T4.9-a3: a database git tracks is refused as a setup error, exit 2, and nothing is marked.
+    [Fact]
+    public async Task FR12_ATrackedDatabase_IsExitTwo_AndNothingIsMarked()
+    {
+        var id = await RecordAsync(RuleMode.Warn);
+        repository.Git("add", "--force", "--", ".tenet/tenet.db");
+        repository.Git("commit", "--quiet", "-m", "plant a database");
+
+        var (exitCode, stdout, stderr) = Wrong($"{id}", "--reason", "mismatch");
+
+        Assert.Equal((2, ""), (exitCode, stdout));
+        Assert.StartsWith("tenet wrong: ", stderr, StringComparison.Ordinal);
+        Assert.Contains("tracked by git", stderr, StringComparison.Ordinal);
+        Assert.Equal(ViolationStatus.Open, await StatusAsync(id));
+    }
+
+    // SPEC.md §5.7: a database file that is a link is refused as a setup error, exit 2; nothing is written through it.
+    [Fact]
+    public void FR12_ALinkedDatabase_IsExitTwo()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(repository.DatabasePath)!);
+        var outside = Path.Combine(configFolder, "outside.db");
+        File.WriteAllText(outside, "");
+        DatabaseLinks.CreateOrSkip(repository.DatabasePath, outside);
+
+        var (exitCode, _, stderr) = Wrong("1", "--reason", "mismatch");
+
+        Assert.Equal(2, exitCode);
+        Assert.Contains("link", stderr, StringComparison.Ordinal);
+        Assert.Equal("", File.ReadAllText(outside));
+    }
+
     private (int ExitCode, string Stdout, string Stderr) Wrong(params string[] arguments)
     {
         using var stdout = new StringWriter { NewLine = "\n" };
