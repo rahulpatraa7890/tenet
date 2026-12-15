@@ -13,8 +13,9 @@ public interface IViolationStore
 {
     /// <summary>
     /// Records <paramref name="violations"/> in one transaction and returns the stored violation of each, in the same
-    /// order. A violation already stored with the same rule, file, line, session (or none), source and content hash is
-    /// not stored again: its stored row is returned unchanged (SPEC.md §7.8 step 6). A returned row may therefore have
+    /// order. A violation already stored with the same rule, file, session (or none), source, content hash and occurrence
+    /// is not stored again: its stored row is kept, only its line is moved to the given line, and it is returned
+    /// (SPEC.md §7.8 step 6; DECISIONS T4.3-1). A returned row may therefore have
     /// any status and mode, not the ones asked for: for example an existing open row when suppressed was asked, or a fixed
     /// row when the same hit came back. The caller compares each returned row with what it asked for; this store does
     /// not reopen or change a row it finds. A fixed violation whose hit came back moves back to open (owner decision

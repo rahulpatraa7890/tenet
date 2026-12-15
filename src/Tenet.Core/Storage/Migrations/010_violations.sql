@@ -9,6 +9,8 @@
 -- the session row exists, and an enforced foreign key would then lose the violation (owner decision 2026-12-14).
 -- mode is never off: off rules are not run.
 -- content_hash is the SHA-256 of the hit's line text (trailing whitespace trimmed, LF).
+-- occurrence is the 0-based index of that content hash among the rule's hits in the file, in line order, so identical
+-- lines stay apart. line is not part of the key: it is the hit's latest position (DECISIONS T4.3-1).
 CREATE TABLE violations (
     id           INTEGER NOT NULL PRIMARY KEY,
     rule_id      TEXT    NOT NULL,
@@ -20,15 +22,17 @@ CREATE TABLE violations (
     file         TEXT    NOT NULL,
     line         INTEGER NOT NULL CHECK (line >= 1),
     content_hash TEXT    NOT NULL,
+    occurrence   INTEGER NOT NULL CHECK (occurrence >= 0),
     ts           TEXT    NOT NULL,
     status       TEXT    NOT NULL CHECK (status IN ('open', 'fixed', 'wrong', 'not_wanted', 'suppressed', 'bypassed')),
     reason       TEXT
 );
 
--- A violation is unique per rule, file, line, session, source and content hash (SPEC.md §7.8 step 6); a missing
--- session counts as one value, so sessionless runs also deduplicate (DECISIONS W4-d).
+-- A violation is unique per rule, file, session, source, content hash and occurrence (SPEC.md §7.8 step 6; DECISIONS
+-- T4.3-1), so a line moved by an edit above it keeps its row; a missing session counts as one value, so sessionless
+-- runs also deduplicate (DECISIONS W4-d).
 CREATE UNIQUE INDEX violations_key
-    ON violations (rule_id, file, line, coalesce(session_id, ''), source, content_hash);
+    ON violations (rule_id, file, coalesce(session_id, ''), source, content_hash, occurrence);
 
 -- Serves the open violations of one file that a later check can mark fixed (SPEC.md §7.8 step 7).
 CREATE INDEX violations_file_status ON violations (file, status);

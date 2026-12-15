@@ -8,8 +8,8 @@ public sealed class ViolationsMigrationTests : IDisposable
 {
     private const string Violation =
         """
-        INSERT INTO violations (rule_id, mode, model, tool, source, session_id, file, line, content_hash, ts, status, reason)
-        VALUES ('no-db', 'warn', 'm', NULL, 'pre-commit', NULL, 'src/a.ts', 3, 'h', 't', 'open', NULL);
+        INSERT INTO violations (rule_id, mode, model, tool, source, session_id, file, line, content_hash, occurrence, ts, status, reason)
+        VALUES ('no-db', 'warn', 'm', NULL, 'pre-commit', NULL, 'src/a.ts', 3, 'h', 0, 't', 'open', NULL);
         """;
 
     private readonly TempDatabaseFolder temp = new();
@@ -51,7 +51,7 @@ public sealed class ViolationsMigrationTests : IDisposable
         using var database = await StoreDatabase.CreateAsync();
 
         Assert.Equal(
-            ["id", "rule_id", "mode", "model", "tool", "source", "session_id", "file", "line", "content_hash", "ts", "status", "reason"],
+            ["id", "rule_id", "mode", "model", "tool", "source", "session_id", "file", "line", "content_hash", "occurrence", "ts", "status", "reason"],
             await ColumnsAsync(database, "violations"));
     }
 
@@ -76,7 +76,7 @@ public sealed class ViolationsMigrationTests : IDisposable
         using var database = await StoreDatabase.CreateAsync();
 
         await database.ExecuteAsync(
-            $"INSERT INTO violations (rule_id, mode, model, tool, source, session_id, file, line, content_hash, ts, status) VALUES ('r', {modeModelToolSource}, NULL, 'f', 1, 'h', 't', {status});");
+            $"INSERT INTO violations (rule_id, mode, model, tool, source, session_id, file, line, content_hash, occurrence, ts, status) VALUES ('r', {modeModelToolSource}, NULL, 'f', 1, 'h', 0, 't', {status});");
 
         Assert.Equal(1L, await database.ScalarAsync("SELECT COUNT(*) FROM violations;"));
     }
@@ -87,6 +87,7 @@ public sealed class ViolationsMigrationTests : IDisposable
     [InlineData("source", "'review'")]
     [InlineData("status", "'closed'")]
     [InlineData("line", "0")]
+    [InlineData("occurrence", "-1")]
     public async Task Violations_RefuseAnUnknownValue(string column, string value)
     {
         using var database = await StoreDatabase.CreateAsync();
@@ -95,8 +96,8 @@ public sealed class ViolationsMigrationTests : IDisposable
         await database.ExecuteFailsAsync($"UPDATE violations SET {column} = {value};");
     }
 
-    // DECISIONS W4-d T4.1 (2): unique on (rule_id, file, line, coalesce(session_id, ''), source, content_hash), so a
-    // sessionless run deduplicates too.
+    // DECISIONS T4.3-1 (replacing W4-d T4.1 (2)): unique on (rule_id, file, coalesce(session_id, ''), source,
+    // content_hash, occurrence), so a sessionless run deduplicates too.
     [Fact]
     public async Task FR10_TheSameSessionlessViolation_IsStoredOnce()
     {
@@ -106,10 +107,20 @@ public sealed class ViolationsMigrationTests : IDisposable
         await database.ExecuteFailsAsync(Violation);
     }
 
+    // DECISIONS T4.3-1: the line is not part of the key, so a moved line cannot add a second row.
+    [Fact]
+    public async Task FR10_AViolationDifferingOnlyInItsLine_IsTheSameViolation()
+    {
+        using var database = await StoreDatabase.CreateAsync();
+        await database.ExecuteAsync(Violation);
+
+        await database.ExecuteFailsAsync(Violation.Replace("'src/a.ts', 3,", "'src/a.ts', 4,", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData("rule_id", "'other'")]
     [InlineData("file", "'src/b.ts'")]
-    [InlineData("line", "4")]
+    [InlineData("occurrence", "1")]
     [InlineData("session_id", "'s1'")]
     [InlineData("source", "'ci'")]
     [InlineData("content_hash", "'h2'")]
@@ -117,7 +128,7 @@ public sealed class ViolationsMigrationTests : IDisposable
     {
         using var database = await StoreDatabase.CreateAsync();
         await database.ExecuteAsync(Violation);
-        string[] columns = ["rule_id", "mode", "model", "tool", "source", "session_id", "file", "line", "content_hash", "ts", "status"];
+        string[] columns = ["rule_id", "mode", "model", "tool", "source", "session_id", "file", "line", "content_hash", "occurrence", "ts", "status"];
         var copied = columns.Select(name => name == column ? value : name);
 
         await database.ExecuteAsync(

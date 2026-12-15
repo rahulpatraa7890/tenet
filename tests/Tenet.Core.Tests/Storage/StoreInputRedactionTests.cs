@@ -54,7 +54,7 @@ public sealed class StoreInputRedactionTests
             .. typeof(RuleLocalDemotion).GetProperties(),
         ];
 
-        Assert.Equal(66, properties.Length);
+        Assert.Equal(67, properties.Length);
         Assert.Equal(
             PlainKeys.Order(StringComparer.Ordinal),
             properties

@@ -146,7 +146,7 @@ public sealed class StoreBusyTests : IAsyncLifetime
             [
                 new NewViolation(
                     "no-db", RuleMode.Warn, database.Redact("m"), AiTool.ClaudeCode, ViolationSource.Hook, TestKeys.Session1,
-                    database.Redact("src/a.ts"), 1, TestKeys.ContentHash, At, ViolationStatus.Open, null),
+                    database.Redact("src/a.ts"), 1, TestKeys.ContentHash, 0, At, ViolationStatus.Open, null),
             ],
             Token));
 
