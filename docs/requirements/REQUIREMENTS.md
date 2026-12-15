@@ -77,7 +77,7 @@ Requirement *n* below is cited as **FR-n** in SPEC.md, PLAN.md and test names. E
 13. **Count violations per model** and show profiles (`tenet profiles`). Attribution:
     - Hook violations: the session's current model. Claude Code does not send the model with each edit, so Tenet takes it from the model-switch hook, else the session-start hook, else the transcript, else `unknown`.
     - Pre-commit and CI violations: attributed to a model only when the violating lines match a recorded AI edit; otherwise recorded as `unknown` and left out of profiles.
-14. **Write the handoff** after every tool call, using plain code only (no LLM call):
+14. **Write the handoff** after every edit and every turn (owner decision 2026-12-15, DECISIONS W4-f T5.4-1), using plain code only (no LLM call):
 
     | Field | Where it comes from |
     |---|---|
@@ -87,13 +87,13 @@ Requirement *n* below is cited as **FR-n** in SPEC.md, PLAN.md and test names. E
     | Rejected approaches | Chat corrections already found for this session (requirement 5) |
     | Model warnings | The model's profile |
 
-    `HANDOFF.md` is git-ignored by default and holds one section per active session, newest first, so parallel sessions do not overwrite each other. The AGENTS.md managed block changes **only when a rule is approved, edited or changes mode**, so the working tree stays clean.
+    `HANDOFF.md` is git-ignored by default and holds one section per session updated in the last 7 days, newest first, so parallel sessions do not overwrite each other. The AGENTS.md managed block changes **only when a rule is approved, edited or changes mode**, so the working tree stays clean.
 15. **Redact secrets** before storing anything.
 16. **`tenet init`** creates `.tenet/`, the AGENTS.md block, the Claude Code and Cursor hooks, and the git hooks. It respects an existing hook setup (`core.hooksPath`, husky, lefthook, the pre-commit framework) by adding to it, never replacing it. Every hook entry it writes sets its own 2-second timeout.
 17. **Rule modes and rule health.**
     - Every rule has a mode: `off`, `shadow` (recorded, shown to nobody), `warn` (shown to the model and the developer, never blocks) or `block` (also blocks the commit and fails CI).
     - A newly approved rule starts in `warn` (configurable). Only a developer promotes a rule (`tenet rule mode`); Tenet never does.
-    - Tenet tracks each rule's false-alarm rate over a recent window. A rule above the limit, with enough samples, is demoted one step on that developer's machine and listed in `tenet review`, where the developer can share the demotion, fix the rule or clear it.
+    - Tenet tracks each rule's false-alarm rate over a recent window. A rule above the limit, with enough samples, is demoted one step on that developer's machine and listed in `tenet review`, where the developer can share the demotion or clear it; the rule file itself is edited by hand (DECISIONS W4-f T4.10-4).
 18. **Rule tests.** On approval Tenet writes a test file for the rule from its examples: the corrections it was learned from, the confirmed examples of a rule from words, or an imported rule's tests (code it must match, code it must not). `tenet rule test` and CI run them. A rule cannot be saved while its tests fail.
 19. **Untrusted repositories.** Everything in a repository is treated as data:
     - Repo config cannot set the LLM provider, endpoint, models, key source or any command.
