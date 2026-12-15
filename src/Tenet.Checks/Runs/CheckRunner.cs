@@ -90,6 +90,13 @@ public sealed class CheckRunner : ICheckRunner
             hits = run.Value;
         }
 
+        // Every hit must belong to a rule this run gave the engine; anything else means its output cannot be trusted.
+        if (hits.Any(hit => !running.Exists(entry => entry.Rule.Id == hit.RuleId)))
+        {
+            return Result<CheckRunResult>.Failure(new Error(
+                ErrorCode.CheckEngineFailed, "The check engine reported a rule it was not asked to run, so the result cannot be trusted."));
+        }
+
         var keyed = keys.Key(request.RepositoryRoot, hits);
 
         // Local wrong and not_wanted marks hide a hit, except in CI (DECISIONS W4-d T4.3 (3)).

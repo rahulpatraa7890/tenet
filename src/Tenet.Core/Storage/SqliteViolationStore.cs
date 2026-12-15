@@ -44,7 +44,9 @@ public sealed class SqliteViolationStore : IViolationStore
 
     private const string SelectStatus = "SELECT status FROM violations WHERE id = $id;";
 
-    private const string UpdateStatus = "UPDATE violations SET status = $status, reason = coalesce($reason, reason) WHERE id = $id;";
+    // A move back to open clears the reason, so an open row never has one (DECISIONS T4.3-8).
+    private const string UpdateStatus =
+        "UPDATE violations SET status = $status, reason = CASE WHEN $status = 'open' THEN NULL ELSE coalesce($reason, reason) END WHERE id = $id;";
 
     private readonly ISqliteConnectionFactory connections;
 

@@ -224,6 +224,22 @@ public sealed class CheckRunnerTests
         Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Warning);
     }
 
+    // DECISIONS T4.3-9 (b): a hit on a line past the end of the file as read gets the empty-string hash, with no warning.
+    [Fact]
+    public async Task FR10_AHitPastTheEndOfTheFile_GetsTheEmptyHash_WithoutAWarning()
+    {
+        Write("src/a.ts", "db.query()\n");
+        engine.Hits.AddRange([new Hit("no-db", "src/a.ts", 1), new Hit("no-db", "src/a.ts", 9)]);
+
+        var result = await RunAsync(Request([Rule("no-db", RuleMode.Warn)], "src/a.ts"));
+
+        Assert.Equal(2, result.Reported.Count);
+        Assert.Equal(
+            [(1, Hash("db.query()\n")), (9, Hash(string.Empty))],
+            store.Rows.Select(row => (row.Line, row.ContentHash)).OrderBy(entry => entry.Line));
+        Assert.Empty(logger.Entries);
+    }
+
     [Fact]
     public async Task FR12_ASuppressedHit_IsRecordedSuppressed_WithItsReason_AndNotReported()
     {
@@ -365,6 +381,19 @@ public sealed class CheckRunnerTests
     {
         Write("src/a.ts", "db.query()\n");
         engine.Failure = new Error(ErrorCode.CheckEngineFailed, "ast-grep failed");
+
+        var result = await runner.RunAsync(Request([Rule("no-db", RuleMode.Warn)], "src/a.ts"), Token);
+
+        Assert.Equal(ErrorCode.CheckEngineFailed, result.Error.Code);
+        Assert.Equal(0, store.RecordCalls);
+    }
+
+    // A hit of a rule the run did not give the engine cannot be trusted: CheckEngineFailed, nothing recorded.
+    [Fact]
+    public async Task FR10_AHitOfARuleTheEngineWasNotGiven_IsCheckEngineFailed_AndRecordsNothing()
+    {
+        Write("src/a.ts", "db.query()\n");
+        engine.UnrequestedHits.Add(new Hit("not-asked", "src/a.ts", 1));
 
         var result = await runner.RunAsync(Request([Rule("no-db", RuleMode.Warn)], "src/a.ts"), Token);
 

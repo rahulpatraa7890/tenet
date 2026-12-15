@@ -46,10 +46,10 @@ public interface IViolationStore
     /// <summary>
     /// Moves every violation in <paramref name="ids"/> to <paramref name="to"/> through <see cref="ViolationLifecycle"/>, in
     /// one transaction, keeping <paramref name="reason"/>, which a move to suppressed or bypassed needs and no other move
-    /// takes. False, changing nothing, when an id is not stored. Fails with TransitionNotAllowed, changing nothing, when
-    /// the lifecycle refuses the move of any of them. The ids are checked in list order and the first problem is the one
-    /// reported, so a batch with both an unknown id and a refused move reports whichever comes first. An empty list is
-    /// true and opens no transaction.
+    /// takes; a move back to open clears the stored reason (DECISIONS T4.3-8). False, changing nothing, when an id is not
+    /// stored. Fails with TransitionNotAllowed, changing nothing, when the lifecycle refuses the move of any of them.
+    /// The ids are checked in list order and the first problem is the one reported, so a batch with both an unknown id and
+    /// a refused move reports whichever comes first. An empty list is true and opens no transaction.
     /// </summary>
     Task<Result<bool>> TransitionAsync(
         IReadOnlyList<long> ids, ViolationStatus to, Redacted<string>? reason, CancellationToken cancellationToken);

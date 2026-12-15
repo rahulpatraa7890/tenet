@@ -13,6 +13,9 @@ internal sealed class FakeEngine : ICheckEngine
 {
     public List<Hit> Hits { get; } = [];
 
+    /// <summary>Hits returned whatever rules the run was given, as a misbehaving engine would.</summary>
+    public List<Hit> UnrequestedHits { get; } = [];
+
     public Error? Failure { get; set; }
 
     public List<(IReadOnlyList<RuleCheck> Rules, IReadOnlyList<string> Files)> Runs { get; } = [];
@@ -32,7 +35,7 @@ internal sealed class FakeEngine : ICheckEngine
         }
 
         var ids = rules.Select(rule => rule.RuleId).ToHashSet(StringComparer.Ordinal);
-        IReadOnlyList<Hit> hits = [.. Hits.Where(hit => ids.Contains(hit.RuleId) && repoRelativeFiles.Contains(hit.File))];
+        IReadOnlyList<Hit> hits = [.. Hits.Where(hit => ids.Contains(hit.RuleId) && repoRelativeFiles.Contains(hit.File)), .. UnrequestedHits];
         return Task.FromResult(Result<IReadOnlyList<Hit>>.Success(hits));
     }
 
@@ -103,7 +106,7 @@ internal sealed class MemoryViolationStore : IViolationStore
                 return Task.FromResult(Result<bool>.Failure(moved.Error));
             }
 
-            Rows[index] = Rows[index] with { Status = to, Reason = reason?.Value ?? Rows[index].Reason };
+            Rows[index] = Rows[index] with { Status = to, Reason = to == ViolationStatus.Open ? null : reason?.Value ?? Rows[index].Reason };
         }
 
         return Task.FromResult(Result<bool>.Success(true));

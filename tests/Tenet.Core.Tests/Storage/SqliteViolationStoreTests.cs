@@ -305,6 +305,21 @@ public sealed class SqliteViolationStoreTests : IAsyncLifetime
         Assert.Equal(ViolationStatus.Open, (await store.GetAsync(id, Token)).Value!.Status);
     }
 
+    // DECISIONS T4.3-8: any move back to open clears the stored reason, so an open row never has one.
+    [Theory]
+    [InlineData(ViolationStatus.Suppressed)]
+    [InlineData(ViolationStatus.Bypassed)]
+    public async Task FR12_AMoveBackToOpen_ClearsTheStoredReason(ViolationStatus closed)
+    {
+        var id = (await store.RecordAsync([New()], Token)).Value[0].Id;
+        await store.TransitionAsync([id], closed, database.Redact("legacy"), Token);
+
+        await store.TransitionAsync([id], ViolationStatus.Open, null, Token);
+
+        var reopened = (await store.GetAsync(id, Token)).Value!;
+        Assert.Equal((ViolationStatus.Open, (string?)null), (reopened.Status, reopened.Reason));
+    }
+
     // DECISIONS W4-d T4.3 (3): the wrong and not_wanted marks of one file, whatever the session or source, are the ones that
     // hide later hits of the same rule and content.
     [Fact]
