@@ -72,6 +72,20 @@ public sealed class RuleHealthReviewTests
     }
 
     [Fact]
+    public async Task FR17_Write_ARuleAlreadyInMode_WhoseDemotionCannotBeCleared_IsTheFailure()
+    {
+        rules.Files.Add(ReviewFakes.ExistingRule("no-db") with { Mode = RuleMode.Shadow });
+        demotions.Stored.Add(new RuleLocalDemotion("no-db", RuleMode.Warn, 0.5, 10, At));
+        demotions.ClearFailure = new Error(ErrorCode.DatabaseBusy, "locked");
+
+        var outcome = await Review.WriteAsync("no-db", Token);
+
+        Assert.Equal(ErrorCode.DatabaseBusy, outcome.Error.Code);
+        Assert.Empty(rules.Saved);
+        Assert.Single(demotions.Stored);
+    }
+
+    [Fact]
     public async Task FR17_Write_ARuleFileThatDoesNotLoad_KeepsTheDemotion()
     {
         demotions.Stored.Add(new RuleLocalDemotion("no-db", RuleMode.Warn, 0.5, 10, At));
@@ -173,6 +187,8 @@ public sealed class RuleHealthReviewTests
 
         public Error? Failure { get; set; }
 
+        public Error? ClearFailure { get; set; }
+
         public Task<Result<IReadOnlyList<RuleHealth>>> ListHealthAsync(
             DateTimeOffset now, int windowDays, int minSample, CancellationToken cancellationToken) => throw new InvalidOperationException("not used");
 
@@ -185,6 +201,7 @@ public sealed class RuleHealthReviewTests
             throw new InvalidOperationException("the review never demotes");
 
         public Task<Result<bool>> ClearDemotionAsync(string ruleId, CancellationToken cancellationToken) =>
+            ClearFailure is { } clearFailure ? Task.FromResult(Result<bool>.Failure(clearFailure)) :
             Task.FromResult(Failure is { } failure
                 ? Result<bool>.Failure(failure)
                 : Result<bool>.Success(Stored.RemoveAll(demotion => demotion.RuleId == ruleId) > 0));
