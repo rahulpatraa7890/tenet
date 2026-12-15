@@ -248,6 +248,25 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   <n> cluster(s) closed as not expressible.` (also logged). Running out of `llm.call_budget` stops it cleanly (exit 0,
   candidates already stored are kept); any other failure while generating, backtesting, labelling or storing stops it
   with exit 1, keeping the candidates already stored. Its git calls and ast-grep runs each have a 60 s limit.
+- `tenet rule export <rule-id>… --out <file>` writes approved rules and their rule tests to a rule pack (SPEC.md §5.8):
+  `version`, `name` (the `--out` file name without its extension, which must be a slug), `exported_at`, and per rule
+  its id, summary, rationale, check, message and test cases. A rule's mode, approval, backtest and origin stay local.
+  Text is redacted; a rule whose `check.rule` would change under redaction is not exported. A rule with no valid test
+  case is written with a warning on stderr. The pack is at most 1 MiB and 500 rules, is written in one step, never
+  through a link, and the folder of `--out` is not created. Exit 0 written; 1 nothing written (an unknown id, a missing
+  or broken rule or test file, a pack too large, a write that failed); 2 an id or pack name that is not a slug or an
+  invalid repo config.
+- `tenet rule import <file>` reads a rule pack as untrusted data and turns each rule that passes into a proposed rule
+  candidate (origin imported, with the pack's name and the rule's id kept) to review with `tenet review`; nothing is
+  approved and no rule file is written. Works offline: it makes no LLM call. The pack is refused as a whole when it is a
+  link, larger than 1 MiB, not UTF-8, not valid YAML, uses anchors, aliases or tags, or has a field that SPEC.md §5.8
+  does not list; each rule is refused on its own (with its position and reason, never its values) when a field is
+  invalid, its id appears more than once, it has no valid test case, it fails the rule checks on its own test cases, or
+  its rule object changes under redaction. A fix that does not turn every invalid case into one of the valid cases is
+  dropped with its reason. Each candidate is backtested; an id already used here gets `-2`, `-3`, … added. Prints one
+  line per rule and a summary. Exit 0 when at least one candidate was stored, 1 when none was, 2 for a pack that cannot
+  be read, no Tenet repository, an invalid repo config or a database newer than Tenet, 3 when ast-grep, git or the
+  database fails (candidates already stored are kept).
 
 ### Changed
 

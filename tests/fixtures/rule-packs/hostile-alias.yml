@@ -1,0 +1,13 @@
+# An alias can multiply a small file into a huge tree; anchors and aliases are refused anywhere (R-TEST-11).
+version: 1
+name: alias-bomb
+exported_at: 2026-12-14
+rules:
+  - &a
+    id: a
+    summary: S.
+    rationale: R.
+    check: { engine: ast-grep, language: typescript, files: ["src/**"], rule: { pattern: "a()" } }
+    message: M.
+    tests: { valid: ["b();"], invalid: ["a();"] }
+  - *a

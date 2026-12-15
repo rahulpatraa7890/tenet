@@ -1,0 +1,24 @@
+﻿version: 1
+name: acme-backend-rules
+exported_at: 2026-11-25
+rules:
+- id: db-via-repository
+  summary: Route files must not call the database directly; use the repository layer.
+  rationale: Keeps queries in one place so they can be tested and changed without touching routes.
+  check:
+    engine: ast-grep
+    language: typescript
+    files: [src/routes/**/*.ts]
+    rule:
+      pattern: db.$METHOD($$$)
+    fix: orderRepository.$METHOD($$$)
+  message: Database access belongs in src/repositories/.
+  tests:
+    valid:
+    - orderRepository.list();
+    invalid:
+    - db.query(1);
+    - |
+      db.query(
+        2,
+      );

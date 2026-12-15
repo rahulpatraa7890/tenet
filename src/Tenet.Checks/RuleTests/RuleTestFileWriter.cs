@@ -31,7 +31,8 @@ internal static class RuleTestFileWriter
         return text.ToString();
     }
 
-    private static void Cases(Emitter emitter, string key, IReadOnlyList<string> cases)
+    /// <summary>The list <paramref name="key"/> of test cases, each in a style that reads back as exactly that case (SPEC.md §5.4, §5.8).</summary>
+    internal static void Cases(Emitter emitter, string key, IReadOnlyList<string> cases)
     {
         Plain(emitter, key);
         emitter.Emit(new SequenceStart(

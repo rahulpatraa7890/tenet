@@ -64,10 +64,50 @@ public sealed class FixValidator
             return Refused($"The fix cannot be checked against {noAfter.Before.Name}: its correction has no after code.");
         }
 
-        var fixedCodes = new List<string>();
-        foreach (var example in ordered)
+        return await ValidateTargetsAsync(
+            check,
+            fix,
+            [.. ordered.Select(example => new FixTarget(example.Before, code => Normalised(code) == Normalised(example.After!.Code)
+                ? null
+                : example.Before.Shown && example.After.Shown
+                    ? $"The fix does not turn {example.Before.Label} into {example.After.Label}."
+                    : "The fix does not turn an example not shown to you into its corrected code."))],
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The fix validation of an imported rule (SPEC.md §7.19 step 2, §7.20 step 3; DECISIONS P3-13 (9)): null when the fix
+    /// of <paramref name="candidate"/> turns each of <paramref name="invalid"/> into code equal, after whitespace
+    /// normalisation, to any one of <paramref name="valid"/>, and passes the other checks; otherwise the reason it was
+    /// refused. A rule's test cases have no pairs, so any valid case is the corrected code of every invalid one.
+    /// </summary>
+    internal async Task<Result<string?>> ValidateWithValidCasesAsync(
+        CandidateRuleText candidate, RuleCheck check, IReadOnlyList<RuleExample> invalid, IReadOnlyList<RuleExample> valid, CancellationToken cancellationToken)
+    {
+        var fix = candidate.Fix ?? throw new ArgumentException("The candidate has no fix to validate.", nameof(candidate));
+        var parsed = parser.Parse(candidate);
+        if (!parsed.IsSuccess)
         {
-            var result = await FixedCodeAsync(check, fix, example, cancellationToken).ConfigureAwait(false);
+            return Refused("The fix is not valid check.fix text: " + parsed.Error.Message);
+        }
+
+        var corrected = valid.Select(example => Normalised(example.Code)).ToHashSet(StringComparer.Ordinal);
+        return await ValidateTargetsAsync(
+            check,
+            fix,
+            [.. invalid.Select(example => new FixTarget(
+                example, code => corrected.Contains(Normalised(code)) ? null : $"The fix does not turn {example.Name} into a valid case."))],
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    // Each target in order, then one conflict check on all the fixed code.
+    private async Task<Result<string?>> ValidateTargetsAsync(
+        RuleCheck check, string fix, IReadOnlyList<FixTarget> targets, CancellationToken cancellationToken)
+    {
+        var fixedCodes = new List<string>();
+        foreach (var target in targets)
+        {
+            var result = await FixedCodeAsync(check, fix, target, cancellationToken).ConfigureAwait(false);
             if (!result.IsSuccess || result.Value.Reason is not null)
             {
                 return result.IsSuccess ? Refused(result.Value.Reason!) : Result<string?>.Failure(result.Error);
@@ -84,14 +124,14 @@ public sealed class FixValidator
 
         return found.Value.Count == 0
             ? Result<string?>.Success(null)
-            : Refused($"An approved rule matches {ordered[found.Value[0].ExampleIndex].Before.Name} after the fix.");
+            : Refused($"An approved rule matches {targets[found.Value[0].ExampleIndex].Before.Name} after the fix.");
     }
 
     // One example: apply the fix, then the checks that need only this example, cheapest first.
     private async Task<Result<(string? Code, string? Reason)>> FixedCodeAsync(
-        RuleCheck check, string fix, FixExample example, CancellationToken cancellationToken)
+        RuleCheck check, string fix, FixTarget target, CancellationToken cancellationToken)
     {
-        var before = example.Before;
+        var before = target.Before;
         var applied = await fixes.ApplyToSnippetAsync(check, fix, before.Code, cancellationToken).ConfigureAwait(false);
         if (!applied.IsSuccess)
         {
@@ -99,11 +139,9 @@ public sealed class FixValidator
         }
 
         var code = applied.Value;
-        if (Normalised(code) != Normalised(example.After!.Code))
+        if (target.Mismatch(code) is { } mismatch)
         {
-            return Reason(before.Shown && example.After.Shown
-                ? $"The fix does not turn {before.Label} into {example.After.Label}."
-                : "The fix does not turn an example not shown to you into its corrected code.");
+            return Reason(mismatch);
         }
 
         if (Encoding.UTF8.GetByteCount(code) > ICheckEngine.MaxSnippetBytes)
@@ -147,4 +185,7 @@ public sealed class FixValidator
     private static Result<(string? Code, string? Reason)> Reason(string reason) => Result<(string?, string?)>.Success((null, reason));
 
     private static Result<string?> Refused(string reason) => Result<string?>.Success(reason);
+
+    // An invalid example the fix is applied to, and the reason its fixed code is not the corrected code (null when it is).
+    private sealed record FixTarget(RuleExample Before, Func<string, string?> Mismatch);
 }

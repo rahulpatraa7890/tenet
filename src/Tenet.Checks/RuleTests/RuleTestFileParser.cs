@@ -49,7 +49,8 @@ internal static class RuleTestFileParser
             : Result<RuleTestFile>.Success(new RuleTestFile(id, valid, invalid));
     }
 
-    private static List<string> Cases(RuleFieldReader reader, YamlNode? node, string name, int min) =>
+    /// <summary>A list of test cases with the limits of SPEC.md §5.4, in a rule test file or a rule pack (§5.8).</summary>
+    internal static List<string> Cases(RuleFieldReader reader, YamlNode? node, string name, int min) =>
         [.. reader.List(node, name, min, RuleTestFileLimits.MaxCases).Select(item => reader.Prose(item, name, CheckCase))];
 
     // Code may span lines and hold tabs and Windows line ends; any other control character could hide text.

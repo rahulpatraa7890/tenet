@@ -2,9 +2,13 @@ using System.CommandLine;
 using Microsoft.Extensions.Logging;
 using Tenet.Agent.Backtests;
 using Tenet.Agent.Corrections.NoiseFilters;
+using Tenet.Agent.Generation;
+using Tenet.Agent.RulePacks;
 using Tenet.Checks.AstGrep;
+using Tenet.Checks.Conflicts;
 using Tenet.Checks.HitFilters;
 using Tenet.Checks.RuleFiles;
+using Tenet.Checks.RulePacks;
 using Tenet.Checks.RuleTests;
 using Tenet.Cli.Backtest;
 using Tenet.Cli.Doctor;
@@ -12,6 +16,7 @@ using Tenet.Cli.Init;
 using Tenet.Cli.Learn;
 using Tenet.Cli.Logging;
 using Tenet.Cli.Review;
+using Tenet.Cli.RulePacks;
 using Tenet.Cli.RuleTest;
 using Tenet.Cli.Sync;
 using Tenet.Cli.Uninstall;
@@ -113,6 +118,10 @@ internal static class CompositionRoot
             (repositoryRoot, cancellationToken) => OpenReviewAsync(repositoryRoot, environment, cancellationToken))));
         var rule = new Command("rule", "Work with the approved rules in .tenet/rules.");
         rule.Subcommands.Add(RuleTestCommand.Create((ruleId, cancellationToken) => RunRuleTestAsync(environment, ruleId, cancellationToken)));
+        rule.Subcommands.Add(RuleExportCommand.Create((ruleIds, outPath, cancellationToken) => RunRuleExportAsync(environment, ruleIds, outPath, cancellationToken)));
+        rule.Subcommands.Add(RuleImportCommand.Create(new RuleImportHandler(
+            environment.Output, environment.Error, () => environment.WorkingDirectory,
+            (repositoryRoot, cancellationToken) => OpenRuleImportAsync(repositoryRoot, environment.AstGrep, cancellationToken))));
         root.Subcommands.Add(rule);
         return root;
     }
@@ -335,6 +344,82 @@ internal static class CompositionRoot
     private static GitClient CreateGitClient(string repositoryRoot, IExecutableLocator executables) =>
         new(GitRunner(), executables, repositoryRoot);
 
+    /// <summary>
+    /// The objects of <c>tenet rule import</c> for the repository at <paramref name="repositoryRoot"/> (SPEC.md §7.20;
+    /// DECISIONS P3-13): its repo config and log, the rule files, the pack read through the guard, the bundled ast-grep and
+    /// hardened git, each process with a 60 s limit, and the database (checked and migrated like sync and learn). No LLM
+    /// client is built, so the import makes no LLM call and opens no network connection (R-SEC-14).
+    /// </summary>
+    internal static async Task<Result<RuleImportGraph>> OpenRuleImportAsync(string repositoryRoot, AstGrepPaths astGrep, CancellationToken cancellationToken)
+    {
+        var config = new YamlRepoConfig(repositoryRoot).Load();
+        if (!config.IsSuccess)
+        {
+            return Result<RuleImportGraph>.Failure(config.Error);
+        }
+
+        var redactor = Redactor.Create(config.Value.Redaction.ExtraPatterns);
+        if (!redactor.IsSuccess)
+        {
+            return Result<RuleImportGraph>.Failure(redactor.Error);
+        }
+
+        var gitRunner = new TimeoutProcessRunner(new SystemProcessRunner(), BacktestProcessTimeout);
+        var executables = Executables();
+        var database = await RepositoryDatabase.OpenAsync(
+            repositoryRoot, SqliteConnectionFactory.DefaultBusyTimeout, gitRunner, executables, checkTracked: true, new SystemClock(), cancellationToken)
+            .ConfigureAwait(false);
+        if (!database.IsSuccess)
+        {
+            return Result<RuleImportGraph>.Failure(database.Error);
+        }
+
+        var loggers = CreateLoggerFactory(repositoryRoot, redactor.Value, new SystemClock());
+        var git = new GitClient(gitRunner, executables, repositoryRoot);
+        var astGrepRunner = new TimeoutProcessRunner(new SystemProcessRunner(), BacktestProcessTimeout);
+        var engine = new AstGrepCheckEngine(astGrepRunner, astGrep);
+        var ruleFiles = new YamlRuleFileStore(repositoryRoot, new GuardedFiles());
+        var parser = new CandidateRuleParser();
+        var backtester = new Backtester(
+            git,
+            git,
+            new GitIndex(gitRunner, executables, repositoryRoot),
+            engine,
+            repositoryRoot,
+            config.Value.Learning.BacktestCommits,
+            loggers.CreateLogger<Backtester>(),
+            BacktestLimits.Default);
+        var service = new RulePackImportService(
+            new YamlRulePackStore(new GuardedFiles()),
+            ruleFiles,
+            new SqliteRuleCandidateStore(database.Value),
+            new RuleValidationLadder(parser, engine),
+            new FixValidator(parser, new AstGrepFixApplier(astGrepRunner, astGrep), engine, new RuleConflictChecker(ruleFiles, engine), redactor.Value),
+            backtester,
+            redactor.Value);
+        return Result<RuleImportGraph>.Success(new RuleImportGraph(service, loggers));
+    }
+
+    /// <summary>
+    /// The exporter of <c>tenet rule export</c> for the repository at <paramref name="repositoryRoot"/> (SPEC.md §7.20):
+    /// its rule files, the pack written through the guard and the repo config's redaction. No database, git or LLM.
+    /// </summary>
+    internal static Result<RulePackExporter> OpenRuleExport(string repositoryRoot)
+    {
+        var config = new YamlRepoConfig(repositoryRoot).Load();
+        if (!config.IsSuccess)
+        {
+            return Result<RulePackExporter>.Failure(config.Error);
+        }
+
+        var redactor = Redactor.Create(config.Value.Redaction.ExtraPatterns);
+        return redactor.IsSuccess
+            ? Result<RulePackExporter>.Success(new RulePackExporter(
+                new YamlRuleFileStore(repositoryRoot, new GuardedFiles()), new YamlRulePackStore(new GuardedFiles()), redactor.Value, new SystemClock()))
+            : Result<RulePackExporter>.Failure(redactor.Error);
+    }
+
+
     private static TimeoutProcessRunner GitRunner() => new(new SystemProcessRunner(), GitTimeout);
 
     /// <summary>
@@ -366,6 +451,12 @@ internal static class CompositionRoot
         RunInRepositoryAsync(environment, "rule test", repositoryRoot =>
             new RuleTestHandler(CreateRuleTestSuite(repositoryRoot, environment.AstGrep), environment.AstGrep, environment.Output, environment.Error)
                 .RunAsync(ruleId, cancellationToken));
+
+    private static Task<int> RunRuleExportAsync(
+        CliEnvironment environment, IReadOnlyList<string> ruleIds, string outPath, CancellationToken cancellationToken) =>
+        RunInRepositoryAsync(environment, "rule export", repositoryRoot =>
+            new RuleExportHandler(() => OpenRuleExport(repositoryRoot), environment.WorkingDirectory, environment.Output, environment.Error)
+                .RunAsync(ruleIds, outPath, cancellationToken));
 
     private static Task<int> RunInitAsync(CliEnvironment environment, bool noHooks, CancellationToken cancellationToken) =>
         RunInRepositoryAsync(environment, "init", repositoryRoot =>

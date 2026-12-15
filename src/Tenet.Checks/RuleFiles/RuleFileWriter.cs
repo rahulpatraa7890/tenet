@@ -117,7 +117,7 @@ internal static class RuleFileWriter
         emitter.Emit(new MappingEnd());
     }
 
-    private static void WriteJson(Emitter emitter, JsonElement element)
+    internal static void WriteJson(Emitter emitter, JsonElement element)
     {
         switch (element.ValueKind)
         {
@@ -160,17 +160,17 @@ internal static class RuleFileWriter
         }
     }
 
-    private static MappingStart BlockMapping() => new(AnchorName.Empty, TagName.Empty, isImplicit: true, MappingStyle.Block);
+    internal static MappingStart BlockMapping() => new(AnchorName.Empty, TagName.Empty, isImplicit: true, MappingStyle.Block);
 
-    private static void Field(Emitter emitter, string key, string value)
+    internal static void Field(Emitter emitter, string key, string value)
     {
         Key(emitter, key);
         Text(emitter, value);
     }
 
-    private static void Key(Emitter emitter, string key) => Plain(emitter, key);
+    internal static void Key(Emitter emitter, string key) => Plain(emitter, key);
 
-    private static void FlowList(Emitter emitter, IReadOnlyList<string> items)
+    internal static void FlowList(Emitter emitter, IReadOnlyList<string> items)
     {
         emitter.Emit(new SequenceStart(AnchorName.Empty, TagName.Empty, isImplicit: true, SequenceStyle.Flow));
         foreach (var item in items)
@@ -191,6 +191,6 @@ internal static class RuleFileWriter
         emitter.Emit(new Scalar(AnchorName.Empty, TagName.Empty, value, style, isPlainImplicit: true, isQuotedImplicit: true));
     }
 
-    private static void Plain(Emitter emitter, string value) =>
+    internal static void Plain(Emitter emitter, string value) =>
         emitter.Emit(new Scalar(AnchorName.Empty, TagName.Empty, value, ScalarStyle.Plain, isPlainImplicit: true, isQuotedImplicit: true));
 }
