@@ -22,6 +22,7 @@ internal sealed partial class HitKeys(IGuardedFiles files, IRedactor redactor, I
     {
         var linesByFile = new Dictionary<string, string[]?>(StringComparer.Ordinal);
         var hashes = new List<string>(hits.Count);
+        var texts = new List<Redacted<string>>(hits.Count);
         foreach (var hit in hits)
         {
             if (!linesByFile.TryGetValue(hit.File, out var lines))
@@ -34,7 +35,9 @@ internal sealed partial class HitKeys(IGuardedFiles files, IRedactor redactor, I
                 }
             }
 
-            hashes.Add(lines is not null && hit.Line <= lines.Length ? Sha256(redactor.Redact(lines[hit.Line - 1].TrimEnd()).Value + "\n") : EmptyHash);
+            var text = lines is not null && hit.Line <= lines.Length ? redactor.Redact(lines[hit.Line - 1].TrimEnd()) : null;
+            texts.Add(text ?? redactor.Redact(string.Empty));
+            hashes.Add(text is { } line ? Sha256(line.Value + "\n") : EmptyHash);
         }
 
         var occurrences = new int[hits.Count];
@@ -47,7 +50,7 @@ internal sealed partial class HitKeys(IGuardedFiles files, IRedactor redactor, I
             }
         }
 
-        return [.. hits.Select((hit, i) => new KeyedHit(hit, hashes[i], occurrences[i]))];
+        return [.. hits.Select((hit, i) => new KeyedHit(hit, hashes[i], occurrences[i], texts[i]))];
     }
 
     private static string Sha256(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));

@@ -32,6 +32,40 @@ public sealed class GitHookAdapterTests
         Assert.True(result.IsSuccess);
     }
 
+    // SPEC.md §4.2 (DECISIONS W4-f T4.6-4): pre-commit prints the developer's notes after the message; notes alone never
+    // stop the commit.
+    [Theory]
+    [InlineData(true, 1, "tenet: 1 rule broken\nmsg\ntenet: a note\n")]
+    [InlineData(false, 0, "tenet: 1 rule broken\nmsg\ntenet: a note\n")]
+    public void FR11_PreCommit_PrintsTheMessage_ThenTheNotes(bool block, int exitCode, string stderr)
+    {
+        var response = HookResponse.Violations("tenet: 1 rule broken\nmsg\n", block).WithDeveloperNotes("tenet: a note\n");
+
+        var output = new GitHookAdapter().WriteResponse(new GitHookRequest(HookEvent.PreCommit, Path.GetTempPath()), response);
+
+        Assert.Equal(new HookOutput(exitCode, "", stderr), output);
+    }
+
+    [Fact]
+    public void FR11_PreCommit_NotesAlone_ArePrinted_AndExitZero()
+    {
+        var response = HookResponse.Nothing.WithDeveloperNotes("tenet: a note\n");
+
+        var output = new GitHookAdapter().WriteResponse(new GitHookRequest(HookEvent.PreCommit, Path.GetTempPath()), response);
+
+        Assert.Equal(new HookOutput(0, "", "tenet: a note\n"), output);
+    }
+
+    [Fact]
+    public void FR11_PostCommit_PrintsNoNotes()
+    {
+        var response = HookResponse.Nothing.WithDeveloperNotes("tenet: a note\n");
+
+        var output = new GitHookAdapter().WriteResponse(new GitHookRequest(HookEvent.PostCommit, Path.GetTempPath()), response);
+
+        Assert.Equal(new HookOutput(0, "", ""), output);
+    }
+
     private sealed class UnreadableStream : MemoryStream
     {
         public override int Read(byte[] buffer, int offset, int count) => throw new InvalidOperationException("stdin was read");

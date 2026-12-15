@@ -25,6 +25,16 @@ the picker. Redacted by the owner: the user name became `user`, session and prom
 `PreModelSwitch` (fired just before PostModelSwitch, same fields) and a second Stop are kept in `docs/spikes/payloads/`
 only; Tenet does not handle PreModelSwitch.
 
+**T4.6 capture, 2026-12-15** (Claude Code 2.1.347, a headless `claude -p` run, redacted as in T0.8; see
+`docs/spikes/hooks.md`). The `cwd`, `transcript_path` and file paths were rewritten to the T0.8 recorded project
+folder, so the tests can share one cwd; everything else is as captured.
+
+| File | Event | Notes |
+|---|---|---|
+| `PostToolUse-Edit.json` | PostToolUse | `Edit`; `structuredPatch` hunk with context lines, the `+` lines are 3 and 4; a `model` field |
+| `PostToolUse-Edit-replace-all.json` | PostToolUse | `Edit` with `replace_all`: one hunk, `-` lines then `+` lines |
+| `PostToolUse-Write-update.json` | PostToolUse | `Write` with `type: "update"` and a patch |
+
 A hook payload's `cwd` must be a fully qualified path (owner decision, T1.11). The recorded `cwd` is a Windows path,
 which is fully qualified only on Windows, so on other systems the tests replace each recorded `cwd` with an absolute
 path of that system (`tests/Shared/ClaudeCodeHookFixtures.cs`); everything else is read exactly as recorded.

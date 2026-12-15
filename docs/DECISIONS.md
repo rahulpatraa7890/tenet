@@ -6,6 +6,24 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## T4.6 checks in hooks (2026-12-15, agent's choices, branch `task/T4.6`): T4.6-a … T4.6-g
+
+Status: **Proposed**, waiting for the owner's review (R-REV-4). Where the documents left room or the live capture
+contradicted them, the agent chose as below.
+
+| # | Choice | Reason | Recorded in |
+|---|---|---|---|
+| T4.6-a | The lines an edit wrote are the `+` lines of its `structuredPatch` hunks, not the `newStart`/`newLines` range of W4-d T4.6 (1) | The live capture shows each hunk includes up to three unchanged context lines; the range reading would not honour a `tenet-ignore` the AI did not write, against SPEC §7.8 Details (T4.6-3) | SPEC §3.2, §7.8; docs/spikes/hooks.md |
+| T4.6-b | Pre-commit does not check a partly staged file and prints a note naming `tenet check --staged`; it uses only the staged and working-tree diffs | The index-blob path of W4-d T4.5 (8) needs the `show :path` call T4.5 adds; pre-commit should move to T4.5's staged selection after T4.5 merges | SPEC §7.8 Details |
+| T4.6-c | At pre-commit an attribution database failure gives `unknown` and a logged warning (the suggestion of T5.1-b) | A busy database must not fail the check or block a commit by itself | SPEC §7.8 Details |
+| T4.6-d | A malformed or missing patch runs no check, is logged, and fails open (exit 1, a warning to the user, not the model) after capture has run | W4-d T4.6 (1) says fail open; T4.6-2 says later steps still run | code (`EditCheck`, `PostToolUseWork`) |
+| T4.6-e | Pre-commit prints its notices (rule files that do not load, suppression notices) also when `CLAUDECODE=1` | T4.6-4 says pre-commit prints notices for the developer and names no agent case; the owner may prefer to log them when an agent commits | SPEC §4.2 (unchanged) |
+| T4.6-f | A failed check (a rules-folder or database failure) still lets capture run, and the hook fails open | T4.6-2: later steps run after the check; the check's result decides the exit | code (`PostToolUseWork`) |
+| T4.6-g | Claude Code 2.1.347 sends `model` in PostToolUse; Tenet does not read it and keeps the stored session model | T4.6-2 names the stored model; using the field would be a new input | SPEC §3.2; docs/spikes/hooks.md |
+
+Seams left for later tasks: the handoff (T5.4) and rule health (T4.10, last, 200 ms) are added as later steps of
+`PostToolUseWork`; health after pre-commit comes with T4.10.
+
 ## T5.1 attribution line matching (2026-12-15, agent's reading, accepted by the independent review)
 
 Not an owner decision: the agent's reading of SPEC §7.9 Details (DECISIONS W4-f T5.1-1) where the text left room, accepted by the reviewer of `task/T5.1` (6f89b74).
@@ -153,7 +171,7 @@ Document conflicts of the sweep, resolved in the direction of the recommendation
 
 Still open:
 
-- None. Pending a live check only: T4.6-1 (b) (`CLAUDECODE=1` in Claude Code's Bash environment) and T4.16-1 (`additionalContext` reaches the model).
+- None. Pending a live check only: T4.16-1 (`additionalContext` reaches the model). T4.6-1 (b) (`CLAUDECODE=1` in Claude Code's Bash environment) was confirmed by the T4.6 live capture (`docs/spikes/hooks.md`).
 ## Decided by the owner on 2026-12-15 (violations key without the line): T4.3-1
 
 A review for T4.3 found that the violations key of W4-d T4.1 (2) holds `line`. A line inserted above an unchanged

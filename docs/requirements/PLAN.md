@@ -115,7 +115,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 - [x] **T4.3** `ICheckRunner` per SPEC.md §7.8: modes, idempotency, fixed detection, unused suppressions.
 - [x] **T4.4** Failure message renderer per SPEC.md §4.3: model-facing and human-facing variants, size cap (FR-11).
 - [ ] **T4.5** `tenet check` with `--changed`, `--staged`, `--all`, `--files`, `--format text|json|github`, `--ci`; exit codes per SPEC.md §4; `--ci` also runs rule tests.
-- [ ] **T4.6** Checks in `tenet hook claude-code post-tool-use`; `tenet hook git pre-commit` with `TENET_BYPASS`.
+- [x] **T4.6** Checks in `tenet hook claude-code post-tool-use`; `tenet hook git pre-commit` with `TENET_BYPASS`.
 - [ ] **T4.7** Bypass guard: `tenet hook claude-code pre-tool-use` per SPEC.md §7.16 (FR-21). `tenet init` writes the PreToolUse matcher `Bash|Edit|Write` from the start, the edit branch returning nothing until T4.16; the guard also denies `tenet wrong`, `tenet rule mode`, `tenet review` and `tenet fix` (here, or in a small follow-up; DECISIONS W4-f T4.16-2, T4.6-1).
 - [ ] **T4.8** `CursorHookAdapter`, `tenet hook cursor after-edit` and `stop`, as decided at Gate 0; double-fire test. First capture real Cursor payloads (`afterFileEdit`, `postToolUse`, `stop`) and confirm the documented facts in SPEC.md §3.2, correcting SPEC where they differ.
 - [x] **T4.9** `tenet wrong --reason`, `tenet rule mode` (FR-12, FR-17).

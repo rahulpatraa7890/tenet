@@ -447,6 +447,77 @@ public sealed class CheckRunnerTests
         Assert.Contains(files.Reads, read => read.Path == Full("src/a.ts") && read.MaxBytes == SuppressionFilter.MaxFileBytes);
     }
 
+    // SPEC.md §7.9 (pre-commit and tenet check; DECISIONS W4-f T5.1-1, T4.6): with an attributor, each violation is stored
+    // with the model the attributor gives for its hit, asked with the redacted file and the line as its hash reads it.
+    [Fact]
+    public async Task FR13_WithAnAttributor_EachViolationGetsTheModelOfItsHit()
+    {
+        var aws = "AKIA" + new string('Q', 16);
+        Write("src/a.ts", $"db.query(\"{aws}\")   \nx\ndb.query()\n");
+        engine.Hits.AddRange([new Hit("no-db", "src/a.ts", 1), new Hit("no-db", "src/a.ts", 3)]);
+        var attributor = new LineModelAttributor(new Dictionary<string, string> { ["db.query()"] = "claude-haiku-5-5" });
+        var attributed = new CheckRunner(
+            engine,
+            new HitFilterChain([new ChangedLinesFilter(), new SuppressionFilter(files, redactor)]),
+            store,
+            health,
+            files,
+            redactor,
+            new FixedClock(Now),
+            logger,
+            attributor);
+
+        var result = await attributed.RunAsync(Request([Rule("no-db", RuleMode.Warn)], "src/a.ts") with { SessionId = null }, Token);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(
+            [(1, "unknown"), (3, "claude-haiku-5-5")],
+            store.Rows.OrderBy(row => row.Line).Select(row => (row.Line, row.Model)));
+        Assert.Equal(
+            [("src/a.ts", "db.query(\"[REDACTED:aws-key]\")"), ("src/a.ts", "db.query()")],
+            attributor.Asked.Select(input => (input.File.Value, input.Line.Value)).OrderBy(entry => entry.Item2, StringComparer.Ordinal));
+    }
+
+    // An attributor failure is the run's failure: the enforcement point decides what it means (DECISIONS T5.1-b).
+    [Fact]
+    public async Task FR13_AnAttributorFailure_IsTheRunsFailure_AndRecordsNothing()
+    {
+        Write("src/a.ts", "db.query()\n");
+        engine.Hits.Add(new Hit("no-db", "src/a.ts", 1));
+        var attributed = new CheckRunner(
+            engine,
+            new HitFilterChain([new ChangedLinesFilter(), new SuppressionFilter(files, redactor)]),
+            store,
+            health,
+            files,
+            redactor,
+            new FixedClock(Now),
+            logger,
+            new FailingAttributor());
+
+        var result = await attributed.RunAsync(Request([Rule("no-db", RuleMode.Warn)], "src/a.ts"), Token);
+
+        Assert.Equal(ErrorCode.DatabaseBusy, result.Error.Code);
+        Assert.Empty(store.Rows);
+    }
+
+    private sealed class LineModelAttributor(Dictionary<string, string> models) : Tenet.Core.Profiles.IModelAttributor
+    {
+        public List<Tenet.Core.Profiles.ModelAttributionInput> Asked { get; } = [];
+
+        public Task<Result<string>> AttributeAsync(Tenet.Core.Profiles.ModelAttributionInput input, CancellationToken cancellationToken)
+        {
+            Asked.Add(input);
+            return Task.FromResult(Result<string>.Success(models.GetValueOrDefault(input.Line.Value, "unknown")));
+        }
+    }
+
+    private sealed class FailingAttributor : Tenet.Core.Profiles.IModelAttributor
+    {
+        public Task<Result<string>> AttributeAsync(Tenet.Core.Profiles.ModelAttributionInput input, CancellationToken cancellationToken) =>
+            Task.FromResult(Result<string>.Failure(new Error(ErrorCode.DatabaseBusy, "busy")));
+    }
+
     private async Task<CheckRunResult> RunAsync(CheckRunRequest request)
     {
         var result = await runner.RunAsync(request, Token);

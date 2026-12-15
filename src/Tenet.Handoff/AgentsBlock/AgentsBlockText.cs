@@ -44,6 +44,9 @@ public static class AgentsBlockText
             .. rules.Select(rule => $"- [{rule.Id}] {rule.Summary}"),
             "",
             "Messages that start with `tenet:` come from this project's own rule checker. They report the rules above; fix the code they point to.",
+
+            // DECISIONS W4-f T4.6-3 (c): suppressions are the developer's; agent hooks also do not honour one the edit wrote.
+            "Do not add tenet-ignore comments; ask the developer.",
             "",
             "Current progress for a new session: .tenet/HANDOFF.md",
             End,

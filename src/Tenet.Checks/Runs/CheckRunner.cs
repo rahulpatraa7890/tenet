@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Tenet.Core.Checks;
 using Tenet.Core.Domain;
+using Tenet.Core.Profiles;
 using Tenet.Core.Redaction;
 using Tenet.Core.Repository;
 using Tenet.Core.Results;
@@ -25,8 +26,12 @@ public sealed class CheckRunner : ICheckRunner
     private readonly IClock clock;
     private readonly HitKeys keys;
     private readonly UnusedSuppressionFinder unusedSuppressions;
+    private readonly IModelAttributor? attributor;
 
-    /// <summary>Creates a runner; <paramref name="filters"/> is the hit filter chain, changed lines first.</summary>
+    /// <summary>
+    /// Creates a runner that stores every violation with the request's model (an agent hook: the session's model, SPEC.md
+    /// §7.9); <paramref name="filters"/> is the hit filter chain, changed lines first.
+    /// </summary>
     public CheckRunner(
         ICheckEngine engine,
         IHitFilter filters,
@@ -36,7 +41,27 @@ public sealed class CheckRunner : ICheckRunner
         IRedactor redactor,
         IClock clock,
         ILogger logger)
+        : this(engine, filters, violations, health, files, redactor, clock, logger, null)
     {
+    }
+
+    /// <summary>
+    /// Creates a runner that stores each violation with the model <paramref name="attributor"/> gives for its hit (pre-commit
+    /// and <c>tenet check</c>: the recorded AI edit's model; SPEC.md §7.9). An attributor failure is the run's failure; the
+    /// caller's attributor decides whether a failure is possible (DECISIONS T5.1-b).
+    /// </summary>
+    public CheckRunner(
+        ICheckEngine engine,
+        IHitFilter filters,
+        IViolationStore violations,
+        IRuleHealthStore health,
+        IGuardedFiles files,
+        IRedactor redactor,
+        IClock clock,
+        ILogger logger,
+        IModelAttributor? attributor)
+    {
+        this.attributor = attributor;
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(filters);
         ArgumentNullException.ThrowIfNull(violations);
@@ -226,13 +251,19 @@ public sealed class CheckRunner : ICheckRunner
             return Result<IReadOnlyList<Violation>>.Success([]);
         }
 
+        var models = await ModelsAsync(request, asked, cancellationToken).ConfigureAwait(false);
+        if (!models.IsSuccess)
+        {
+            return Result<IReadOnlyList<Violation>>.Failure(models.Error);
+        }
+
         var now = clock.UtcNow;
         var recorded = await violations.RecordAsync(
             [
-                .. asked.Select(entry => new NewViolation(
+                .. asked.Select((entry, i) => new NewViolation(
                     entry.Key.Hit.RuleId,
                     modes[entry.Key.Hit.RuleId],
-                    request.Model,
+                    models.Value[i],
                     request.Tool,
                     request.Source,
                     request.SessionId,
@@ -273,6 +304,33 @@ public sealed class CheckRunner : ICheckRunner
 
         var reopened = await violations.TransitionAsync(reopen, ViolationStatus.Open, null, cancellationToken).ConfigureAwait(false);
         return reopened.IsSuccess ? recorded : Result<IReadOnlyList<Violation>>.Failure(reopened.Error);
+    }
+
+    // The model of each asked hit (SPEC.md §7.9): the request's model, or with an attributor the model it gives for the hit,
+    // asked with the redacted file and the line as its content hash read it.
+    private async Task<Result<IReadOnlyList<Redacted<string>>>> ModelsAsync(
+        CheckRunRequest request, IReadOnlyList<(KeyedHit Key, Redacted<string>? Reason)> asked, CancellationToken cancellationToken)
+    {
+        if (attributor is null)
+        {
+            return Result<IReadOnlyList<Redacted<string>>>.Success([.. asked.Select(_ => request.Model)]);
+        }
+
+        var sessionModel = request.SessionId is null ? null : request.Model.Value;
+        var models = new List<Redacted<string>>(asked.Count);
+        foreach (var (key, _) in asked)
+        {
+            var model = await attributor.AttributeAsync(
+                new ModelAttributionInput(redactor.Redact(key.Hit.File), key.Line, sessionModel), cancellationToken).ConfigureAwait(false);
+            if (!model.IsSuccess)
+            {
+                return Result<IReadOnlyList<Redacted<string>>>.Failure(model.Error);
+            }
+
+            models.Add(redactor.Redact(model.Value));
+        }
+
+        return Result<IReadOnlyList<Redacted<string>>>.Success(models);
     }
 
     // An open row of this source and session, in a checked file, of a rule that ran on that file, is fixed when no hit

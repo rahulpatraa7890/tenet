@@ -358,7 +358,9 @@ public sealed class HookCaptureTests : IDisposable
         Assert.Equal(0L, await hurried.ScalarAsync("SELECT COUNT(*) FROM sessions;"));
     }
 
-    // SPEC.md §5.7: a database another process keeps locked fails the hook open with a warning (DatabaseBusy).
+    // SPEC.md §5.7: a database another process keeps locked fails the hook open with a warning (DatabaseBusy). Stop's
+    // work is the capture; at post-tool-use a capture failure after the check is only logged (DECISIONS W4-f T4.6-2,
+    // Checks/HookCheckTests).
     [Fact]
     public async Task ALockedDatabase_FailsOpen()
     {
@@ -369,7 +371,7 @@ public sealed class HookCaptureTests : IDisposable
         await using (var holder = await repository.Connections.OpenAsync(Token))
         await using (holder.BeginTransaction(deferred: false))
         {
-            result = repository.Hook("claude-code", "post-tool-use", repository.Payload("PostToolUse"));
+            result = repository.Hook("claude-code", "stop", repository.Payload("Stop"));
         }
 
         Assert.True(result.ExitCode == 1, $"exit {result.ExitCode}, stderr: {result.Stderr}");

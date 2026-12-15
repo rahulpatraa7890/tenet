@@ -1,0 +1,56 @@
+{
+  "session_id": "<UUID>",
+  "transcript_path": "C:\\Users\\<USER>\\.claude\\projects\\C--Users-<USER>-AppData-Local-Temp-claude-s-<HASH>-scratchpad-T4-6-cap-proj\\<UUID>.jsonl",
+  "cwd": "C:\\Users\\<USER>\\AppData\\Local\\Temp\\claude\\s\\<HASH>\\scratchpad\\T4.6-cap\\proj",
+  "prompt_id": "<UUID>",
+  "permission_mode": "acceptEdits",
+  "effort": {
+    "level": "medium"
+  },
+  "model": "claude-haiku-5-5",
+  "context_window": {
+    "context_window_size": 1000000
+  },
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Edit",
+  "tool_input": {
+    "file_path": "C:\\Users\\<USER>\\AppData\\Local\\Temp\\claude\\s\\<HASH>\\scratchpad\\T4.6-cap\\proj\\a.ts",
+    "old_string": "const",
+    "new_string": "let",
+    "replace_all": true
+  },
+  "tool_response": {
+    "filePath": "C:\\Users\\<USER>\\AppData\\Local\\Temp\\claude\\s\\<HASH>\\scratchpad\\T4.6-cap\\proj\\a.ts",
+    "oldString": "const",
+    "newString": "let",
+    "originalFile": "const a = 1;\nconst b = 2;\nconst c = 30;\nconst cc = 31;\nconst d = 4;\nconst e = 5;\nconst f = 6;\n",
+    "structuredPatch": [
+      {
+        "oldStart": 1,
+        "oldLines": 7,
+        "newStart": 1,
+        "newLines": 7,
+        "lines": [
+          "-const a = 1;",
+          "-const b = 2;",
+          "-const c = 30;",
+          "-const cc = 31;",
+          "-const d = 4;",
+          "-const e = 5;",
+          "-const f = 6;",
+          "+let a = 1;",
+          "+let b = 2;",
+          "+let c = 30;",
+          "+let cc = 31;",
+          "+let d = 4;",
+          "+let e = 5;",
+          "+let f = 6;"
+        ]
+      }
+    ],
+    "userModified": false,
+    "replaceAll": true
+  },
+  "tool_use_id": "<TOOL_USE_ID>",
+  "duration_ms": 50
+}

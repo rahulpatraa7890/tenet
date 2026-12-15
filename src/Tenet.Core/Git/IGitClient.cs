@@ -13,6 +13,12 @@ namespace Tenet.Core.Git;
 public interface IGitClient
 {
     /// <summary>
+    /// The output limit of <see cref="DiffAsync"/> and <see cref="StagedDiffAsync"/> for a check run: 16 MiB (DECISIONS
+    /// W4-d T4.3 (5), moved to T4.5 and T4.6 by T4.3-10). Over it the diff fails and SPEC.md §4 applies.
+    /// </summary>
+    const int MaxDiffOutputBytes = 16 * 1024 * 1024;
+
+    /// <summary>
     /// The commits reachable from <paramref name="revision"/>, newest first, at most <paramref name="maxCount"/>, each
     /// with its <c>git patch-id --stable</c>; a commit with no diff of its own (empty, or a merge) has none (null), and so has
     /// one whose patch is over the <c>log -p</c> limit (<see cref="Commit.PatchTooLarge"/>, SPEC.md §7.1).

@@ -268,8 +268,28 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   Exit 1 for an unknown rule id or a rule file that cannot be written; exit 2 for an id that is not a rule id, a mode
   word that is not one of the four, a rule file or rules folder that does not load, or an invalid repo config.
 
+- `tenet hook claude-code post-tool-use` checks the edited file against the approved rules (warn and block) before it
+  captures: only the lines the edit wrote (the `+` lines of Claude Code's patch; a created file wholly), with the
+  bundled ast-grep and no LLM. A violation is recorded with the source `hook` and the session's model, and its message
+  goes to the model on stderr with exit 2, without the `False alarm? tenet wrong` line. A `tenet-ignore` comment the
+  same edit wrote is not honoured. Notices (such as a suppression with no reason) are logged, never shown to the model.
+  A patch the hook cannot read runs no check and fails open (exit 1). Capture still runs after the check when at least
+  300 ms of the hook's time remain.
+- `tenet hook git pre-commit` checks the staged lines of the staged files a rule matches, records violations with the
+  source `pre-commit` and the model of the AI edit that wrote the line (`unknown` when none matches or the database
+  cannot say), prints the message on stderr, and stops the commit (exit 1) on a block violation. When Claude Code runs
+  the commit (`CLAUDECODE=1`) the message leaves out the `tenet wrong` line. Rule files that do not load and
+  suppression notices are printed as `tenet: …` lines. A staged file that also has unstaged changes is not checked
+  there, with a note to run `tenet check --staged`.
+- `TENET_BYPASS="<reason>" git commit` lets a commit with block violations go on: the block violations are recorded
+  as `bypassed` with the reason (redacted, at most 500 characters), warn violations stay open, and the message ends
+  with `tenet: commit allowed: TENET_BYPASS (<n> violation(s) recorded as bypassed)`. An empty reason is not honoured:
+  `tenet: TENET_BYPASS needs a reason; not honoured`.
+
 ### Changed
 
+- The AGENTS.md block Tenet writes gains the line `Do not add tenet-ignore comments; ask the developer.` after the
+  `tenet:` sentence; `tenet init` and every rule change rewrite the block with it.
 - `tenet init` and `tenet uninstall` leave AGENTS.md unchanged, and report it (exit 1), when either Tenet marker
   starts more than one line (the message names the lines): Tenet cannot tell which block is its own. Fix the markers
   by hand. Before, the first begin and end markers were used and a second block was left in place. The same holds for

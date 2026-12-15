@@ -46,10 +46,15 @@ public sealed class GitHookAdapter : IHookAdapter
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(response);
 
-        // SPEC.md §4.2: only pre-commit shows violations; post-commit runs after the commit, when nothing can be blocked.
-        return response.ViolationMessage is { } message && request.Event == HookEvent.PreCommit
-            ? new HookOutput(response.HasBlockModeViolation ? BlockCommitExitCode : 0, "", message)
-            : new HookOutput(0, "", "");
+        // SPEC.md §4.2: only pre-commit shows violations, then the developer's notes (notices, TENET_BYPASS lines);
+        // post-commit runs after the commit, when nothing can be blocked.
+        if (request.Event != HookEvent.PreCommit)
+        {
+            return new HookOutput(0, "", "");
+        }
+
+        var exitCode = response.ViolationMessage is not null && response.HasBlockModeViolation ? BlockCommitExitCode : 0;
+        return new HookOutput(exitCode, "", (response.ViolationMessage ?? "") + (response.DeveloperNotes ?? ""));
     }
 
     /// <inheritdoc />

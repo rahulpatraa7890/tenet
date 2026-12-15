@@ -12,6 +12,7 @@ public sealed class AgentsBlockTextTests
         "## Project rules (enforced by Tenet)\n" +
         "\n" +
         "Messages that start with `tenet:` come from this project's own rule checker. They report the rules above; fix the code they point to.\n" +
+        "Do not add tenet-ignore comments; ask the developer.\n" +
         "\n" +
         "Current progress for a new session: .tenet/HANDOFF.md\n" +
         "<!-- tenet:end -->";
