@@ -6,6 +6,7 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+<<<<<<< HEAD
 ## Decided by the owner on 2026-12-15 (T4.5 agent's choices and review, branch `task/T4.5`): T4.5-a
 
 Building `tenet check` on W4-d T4.5 (1)-(9) and W4-f T4.5-1 … T4.5-3 needed the choices below, where the documents are
@@ -23,6 +24,32 @@ silent. The owner accepted a1 … a7 on 2026-12-15 after the independent review 
 | T4.5-a8 | (owner, 2026-12-15, review F1) Under `--ci`, `--changed` checks only the files and lines of `HEAD^1..HEAD`; untracked working-tree files are not added (they are only added without `--ci`, W4-d T4.5 (3)) | Build output or generated files that are not ignored must not fail CI with hits that are not in the commit; W4-d T4.5 (1) | SPEC §7.8 (Details of `tenet check`) |
 | T4.5-a9 | (owner, 2026-12-15, review F3, option (a)) The staged `show :0:<path>` of `--staged` is limited to 1 MiB, the snippet limit, as the backtest does (P3-6 (f)); W4-d T4.5 (8) had 4 MiB. A file `--staged` reads from the index (a partly staged file, or a staged file whose working-tree copy is missing or not a plain file, T4.5-a5) whose staged content is over 1 MiB is skipped with the notice `could not check <file>: its staged content is over 1 MiB` (line 0) and the run goes on: no exit 3. A staged file checked from the working tree (a plain file with no unstaged change) is checked as a file whatever its size (review R2) | A partly staged file is checked as a snippet, and ast-grep snippets are limited to 1 MiB; one large file must not fail the whole check (T4.6 pre-commit fails open) | SPEC §7.8 (Details of `tenet check`), §7.13 |
 | T4.5-a10 | (owner, 2026-12-17, review R1) `--ci` together with `--staged` is a usage error, exit 2, with `tenet: --ci checks the last commit; it cannot be used with --staged.`: `--ci` always checks the last commit, and a staged file skipped for its size must never pass CI (hard rule 11). `--ci --all` stays allowed | The index is not what CI checks; fail closed in CI | SPEC §7.8 (Details of `tenet check`) |
+=======
+## Decided by the owner on 2026-12-15 (HookProcess temp folder on runner.temp, branch `fix/hook-timeout-windows`): G1-g
+
+The Windows `Category=HookProcess` tests (G1-b, G1-e) still failed now and then after G1-f with "tenet: hook stopped:
+it did not finish within 1800 ms" (runs 49471965932, 49491612419, 49498083289). A temporary phase-timing diagnostic
+on the branch showed that neither process start (8–30 ms) nor reading the payload (about 3 ms) was the cost. The time
+went into SQLite writes: in a failing call the migrations took 1,397–1,576 ms or the capture work 1,281–1,755 ms,
+against about 5 ms and 40 ms a few seconds before. Defender real-time protection is off on the runner. The tests'
+repositories lie in the default temp folder, which on windows-latest is on the C: system disk. A probe in the same job,
+a 4 KiB write and a flush to disk every 100 ms, measured:
+
+| Disk | p50 | p99 | max |
+|---|---|---|---|
+| C: (default temp) | 3.2 ms | 211 ms | 1,211 ms |
+| D: (`runner.temp`) | 0.4 ms | 5.5 ms | 26 ms |
+
+On C: the slow flushes came in bursts of up to a minute (run 49514497015). In that job, 12 HookProcess runs with the
+temp folder on C: failed twice, both inside a burst; 12 runs with it on D: failed none. A hook call makes several
+flushes (each commit, and the checkpoint when a connection closes), so a call inside a burst runs out of the budget.
+G1-f cut the number of flushes on a fresh database and helped, but it cannot prevent a single stall of up to 1.2 s.
+Locally the AOT hook's first call in a fresh repository took 92–170 ms. The id G1-g follows G1-f.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| G1-g | (owner, 2026-12-15) CI's `Category=HookProcess` step sets `TMP` and `TEMP` to `runner.temp`, so on Windows the tests' throw-away repositories, and the database each hook writes, lie on the runner's D: disk rather than the C: system disk (Linux and macOS read `TMPDIR` and keep their default). The 2 s budget, the tests and the no-retry rule are unchanged. After the change, run 49518314816 passed on all three operating systems and its Windows build-and-test job passed five attempts out of five. Product hardening, one connection per hook call and `PRAGMA synchronous=NORMAL`, is deferred by the owner: it is measured in T4.12 instead | `.github/workflows/ci.yml` |
+>>>>>>> main
 
 ## Decided by the owner on 2026-12-15 (T4.10 review follow-up, branch `task/T4.10`): T4.10-r
 
