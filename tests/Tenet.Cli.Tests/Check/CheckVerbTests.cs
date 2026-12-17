@@ -1,9 +1,21 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Tenet.Checks.FailureMessages;
+using Tenet.Checks.RuleFiles;
+using Tenet.Checks.Runs;
+using Tenet.Checks.Targets;
+using Tenet.Cli.Check;
+using Tenet.Cli.Init;
 using Tenet.Cli.Tests.Capture;
 using Tenet.Cli.Tests.Doctor;
 using Tenet.Cli.Tests.Init;
 using Tenet.Cli.Tests.RuleFiles;
 using Tenet.Core.Capture;
+using Tenet.Core.Checks;
 using Tenet.Core.Config;
+using Tenet.Core.Domain;
+using Tenet.Core.Git;
+using Tenet.Core.Processes;
+using Tenet.Core.Results;
 
 namespace Tenet.Cli.Tests.Check;
 
@@ -156,6 +168,52 @@ public sealed class CheckVerbTests : IDisposable
         Assert.True(exitCode == 0, stdout + stderr);
         Assert.DoesNotContain("demoted", stderr, StringComparison.Ordinal);
         Assert.Contains("src/routes/a.ts:1", stdout, StringComparison.Ordinal);
+    }
+
+    // DECISIONS T4.5-a6 (review R3): a failure of the health step after a plain check is only a note on stderr, escaped for
+    // the terminal (R-SEC-9), and the check's exit code stays 0, as after tenet wrong (T4.10-r3). The real check objects run
+    // with a health service that reports a busy database.
+    [Fact]
+    public async Task FR17_AHealthFailureAfterAPlainCheck_IsAnEscapedNote_AndTheExitStaysZero()
+    {
+        Write("src/routes/a.ts", "ok();\n");
+        var git = new GitClient(new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(30)), CompositionRoot.Executables(), repository.Root);
+        var index = new GitIndex(new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(30)), CompositionRoot.Executables(), repository.Root);
+        var service = new CheckService(
+            new YamlRuleFileStore(repository.Root, new GuardedFiles()),
+            new CheckTargetSelector(git, git, index, index, repository.Root),
+            new NothingFoundRunner(),
+            CompositionRoot.CreateRuleTestSuite(repository.Root, DoctorRun.PinnedAstGrep),
+            new FailingHealth(),
+            repository.Root,
+            changedLinesOnly: true);
+        using var stdout = new StringWriter { NewLine = "\n" };
+        using var stderr = new StringWriter { NewLine = "\n" };
+        var handler = new CheckHandler(
+            stdout,
+            stderr,
+            () => repository.Root,
+            _ => Result.Success(),
+            (_, _, _) => Task.FromResult(Result<CheckGraph>.Success(new CheckGraph(service, NullLoggerFactory.Instance))),
+            new Dictionary<CheckFormat, ICheckReportWriter> { [CheckFormat.Text] = new CheckTextWriter(new FailureMessageRenderer()) },
+            DoctorRun.PinnedAstGrep);
+
+        var exitCode = await handler.RunAsync(new CheckOptions(false, false, false, null, CheckFormat.Text, false), CaptureRepository.Token);
+
+        Assert.Equal(
+            (0, "", "tenet check: note: rule health was not evaluated: locked \\x1B[2J\n"),
+            (exitCode, stdout.ToString(), stderr.ToString()));
+    }
+
+    // DECISIONS T4.5-a10 (review R1): --ci checks the last commit, so --staged with it is a usage error and nothing is checked.
+    [Fact]
+    public void FR10_CiWithStaged_IsAUsageError_ExitTwo()
+    {
+        Commit("src/routes/a.ts", "ok();\n");
+        Write("src/routes/a.ts", "db.query(1);\n");
+        repository.Git("add", "--", "src/routes/a.ts");
+
+        Assert.Equal((2, "", "tenet: --ci checks the last commit; it cannot be used with --staged.\n"), Check("--ci", "--staged"));
     }
 
     // DECISIONS T4.5-a9: a partly staged file over the 1 MiB snippet limit is skipped with a notice and the run goes on;
@@ -439,5 +497,21 @@ public sealed class CheckVerbTests : IDisposable
         var environment = new CliEnvironment(stdout, stderr, workingDirectory, folders, new ClaudeHome(repository.ClaudeFolder, null)) { AstGrep = astGrep };
         var exitCode = CompositionRoot.Run(["check", .. options], environment);
         return (exitCode, stdout.ToString(), stderr.ToString());
+    }
+
+    private sealed class NothingFoundRunner : ICheckRunner
+    {
+        public Task<Result<CheckRunResult>> RunAsync(CheckRunRequest request, CancellationToken cancellationToken) =>
+            Task.FromResult(Result<CheckRunResult>.Success(new CheckRunResult([], [], [], [])));
+    }
+
+    private sealed class FailingHealth : IRuleHealthService
+    {
+        public Task<Result<IReadOnlyList<RuleDemotionNotice>>> EvaluateAsync(
+            IReadOnlyDictionary<string, RuleMode> fileModes, CancellationToken cancellationToken) =>
+            Task.FromResult(Result<IReadOnlyList<RuleDemotionNotice>>.Failure(new Error(ErrorCode.DatabaseBusy, "locked \u001b[2J")));
+
+        public Task<Result<IReadOnlyList<RuleHealthReport>>> ListAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 }

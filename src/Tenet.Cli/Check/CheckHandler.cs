@@ -11,7 +11,7 @@ namespace Tenet.Cli.Check;
 /// Runs <c>tenet check</c> (SPEC.md §2, §4, §7.8; FR-10; DECISIONS W4-d T4.5 (6), (7)) in the repository of the working
 /// folder and prints the report in the chosen format. Exit codes, the highest that applies: 3 when the check could not run
 /// (a git, engine or database failure, a refused database under <c>--ci</c>, a shallow CI checkout); 2 for a usage or config
-/// error (two modes, a bad <c>--files</c> path, no <c>.tenet/</c>, an invalid repo config, a rule file or the rules
+/// error (two modes, <c>--ci</c> with <c>--staged</c>, a bad <c>--files</c> path, no <c>.tenet/</c>, an invalid repo config, a rule file or the rules
 /// folder that does not load, the other rules still being checked); 1 for a block-mode violation or a failing rule test; else 0. After a
 /// plain check, rule health demotions and a health failure note go to stderr and never change the exit code.
 /// </summary>
@@ -62,6 +62,12 @@ internal sealed class CheckHandler
         if (new[] { options.Changed, options.Staged, options.All }.Count(set => set) > 1)
         {
             return await FailAsync("use only one of --changed, --staged and --all.", VerbExitCode.UsageOrConfigError).ConfigureAwait(false);
+        }
+
+        // CI checks the last commit, never the index: a staged file skipped for its size must not pass CI (DECISIONS T4.5-a10).
+        if (options.Ci && options.Staged)
+        {
+            return await FailAsync("--ci checks the last commit; it cannot be used with --staged.", VerbExitCode.UsageOrConfigError).ConfigureAwait(false);
         }
 
         var cwd = workingDirectory();

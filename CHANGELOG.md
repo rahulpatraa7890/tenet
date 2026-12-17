@@ -288,12 +288,14 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   word that is not one of the four, a rule file or rules folder that does not load, or an invalid repo config.
 - `tenet check [--changed | --staged | --all] [--files <path>…] [--format text|json|github] [--ci]` runs the approved
   rules. `--changed` (the default) checks the lines changed against `HEAD` and every untracked, non-ignored file;
-  `--staged` checks what the next commit would hold (a file with unstaged changes too is checked from the index, and is
-  skipped with a notice when its staged content is over 1 MiB);
+  `--staged` checks what the next commit would hold: a staged file with unstaged changes, or whose working-tree copy is
+  missing or not a plain file, is checked from the index, and is skipped with the notice `could not check <file>: its
+  staged content is over 1 MiB` when its staged content is over 1 MiB;
   `--all` checks every line of every tracked and untracked file and reports unused `tenet-ignore` comments. `--files`
   narrows the check to the given files (relative to the current folder; a path outside the repository, with `..` or
   through a link is exit 2). `--ci` checks the last commit (`HEAD^1..HEAD`; a root commit is wholly checked, a shallow
-  clone exits 3 asking for `fetch-depth: 2`), ignores local demotions and marks, refuses a committed or linked
+  clone exits 3 asking for `fetch-depth: 2`; untracked files are not checked; `--ci --staged` is exit 2), ignores local
+  demotions and marks, refuses a committed or linked
   `.tenet/tenet.db` (exit 3) and also runs the rule tests. `text` prints the failure message on stdout and notices on
   stderr, nothing when nothing is broken; `json` prints a version 1 report (`violations`, `unused_suppressions`,
   `notices`, `rule_tests`); `github` prints GitHub Actions annotations with repository text escaped. Exit codes, the
