@@ -6,6 +6,17 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-18 (T4.7 bypass guard rework, branch `task/T4.7`): T4.7-1, T4.7-2
+
+The T4.7 review (2026-12-18) found the branch older than W4-f T4.16-2 and T4.6-1 and listed hook-skipping forms the
+guard did not find. The owner decided the points below; the exact matching rules the agent wrote for them are in SPEC
+§7.16 and wait for the owner's review of the branch (R-REV-4).
+
+| # | Decision | Reason | Recorded in |
+|---|---|---|---|
+| T4.7-1 | (owner, 2026-12-18) The bypass guard also denies hook skipping without `--no-verify`: `bash -c` / `sh -c` and similar shell wrappers whose inner command would be denied, `git -c core.hooksPath=…` (and `--config-env`, and the `GIT_CONFIG_*` variables setting `core.hooksPath`), and `HUSKY=0`. A form that cannot be read reliably is denied (a wrapper nested more than 4 deep, PowerShell `-EncodedCommand`). The forms still not found are listed in SPEC §7.16; CI stays the backstop | These skip the same hooks as `--no-verify` and are cheap to find in the command text | SPEC §7.16, §12 (FR-21) |
+| T4.7-2 | (owner, 2026-12-18) The denial of `tenet wrong`, `tenet rule mode`, `tenet review` and `tenet fix` (W4-f T4.6-1) is built in T4.7 itself, not in a follow-up; with it, T4.7 writes the `Bash\|Edit\|Write` matcher (W4-f T4.16-2) | The agent-facing pre-commit output of T4.6 must not ship before the model is kept from marking its own violations | SPEC §7.16; PLAN T4.7 |
+
 ## Decided by the owner on 2026-12-15 (T4.5 agent's choices and review, branch `task/T4.5`): T4.5-a
 
 Building `tenet check` on W4-d T4.5 (1)-(9) and W4-f T4.5-1 … T4.5-3 needed the choices below, where the documents are
