@@ -8,7 +8,7 @@ using Tenet.Profiles.Reports;
 namespace Tenet.Cli.Profiles;
 
 /// <summary>
-/// Runs <c>tenet profiles</c> (SPEC.md §2, §4, §7.9 Details; FR-13; DECISIONS W4-f T5.2-4, T5.2-9 … T5.2-11) on the
+/// Runs <c>tenet profiles</c> (SPEC.md §2, §4, §7.9 Details; FR-13; DECISIONS T5.2-4, T5.2-9 … T5.2-11) on the
 /// repository of the working directory and prints the report as text or JSON version 1. Exit 0 with the report or no
 /// data; 1 for a busy database or another database failure; 2 for <c>--model unknown</c>, an empty or blank
 /// <c>--model</c>, no <c>.tenet/</c>, an invalid config or a database setup refusal (tracked, linked, nested or newer).

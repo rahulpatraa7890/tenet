@@ -5,7 +5,7 @@ using Tenet.Core.Time;
 namespace Tenet.Profiles.Reports;
 
 /// <summary>
-/// The model profiles of <c>tenet profiles</c> (SPEC.md §7.9 Details; FR-13; DECISIONS W4-f T5.2-2 … T5.2-4, T5.2-7 …
+/// The model profiles of <c>tenet profiles</c> (SPEC.md §7.9 Details; FR-13; DECISIONS T5.2-2 … T5.2-4, T5.2-7 …
 /// T5.2-9): the breaks, fixes and last seen time per model and rule over the last <c>rules.health_window_days</c> days, as
 /// one block per model, optionally only the model named exactly. Every rule id with a break is kept, whatever its rule
 /// file says now (T5.2-8), so no rule file is read. Fails with the store's error, DatabaseBusy among them.

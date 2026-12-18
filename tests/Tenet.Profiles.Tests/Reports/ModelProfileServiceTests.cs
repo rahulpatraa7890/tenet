@@ -6,7 +6,7 @@ using Tenet.Profiles.Reports;
 
 namespace Tenet.Profiles.Tests.Reports;
 
-// FR-13, SPEC.md §7.9 (Details; DECISIONS W4-f T5.2-3, T5.2-4, T5.2-7 … T5.2-9): the profile of `tenet profiles` is the
+// FR-13, SPEC.md §7.9 (Details; DECISIONS T5.2-3, T5.2-4, T5.2-7 … T5.2-9): the profile of `tenet profiles` is the
 // store's rows over the window `rules.health_window_days` up to now, one block per model in the store's order (ordinal
 // model, then ordinal rule id), optionally only the model named exactly; no database yet is no data.
 public sealed class ModelProfileServiceTests

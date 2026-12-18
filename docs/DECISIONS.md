@@ -6,6 +6,65 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-18 (T5.2 `tenet profiles` output questions, branch `task/T5.2`): T5.2-5 … T5.2-12
+
+Building `tenet profiles` on W4-f T5.2-2 … T5.2-4 needed the answers below, where SPEC §7.9 was silent. The agent asked
+eight questions (Q1 … Q8), each with a recommendation; the owner accepted all eight recommendations on 2026-12-18.
+
+| # | Decision | Reason | Recorded in |
+|---|---|---|---|
+| T5.2-5 | (owner, 2026-12-18) Text header `tenet: model profiles over the last <n> days.` on its own line; per model a line with the model name, its rows indented by 2 spaces, one blank line between blocks | T5.2-3 said "printed in the header" but gave no text; the `tenet:` prefix of the other verbs | SPEC §7.9 (Details) |
+| T5.2-6 | (owner, 2026-12-18) Text `last <date>` is `yyyy-MM-dd` in UTC; JSON `last_seen` is the full ISO 8601 UTC time (`O`, §5.7) | People read a date; scripts lose no detail, and JSON v1 is frozen | SPEC §7.9 (Details) |
+| T5.2-7 | (owner, 2026-12-18) Rule rows within a model in ordinal order of rule id | Stable from run to run; the sort by breaks belongs to the handoff (T5.5-1) | SPEC §7.9 (Details) |
+| T5.2-8 | (owner, 2026-12-18) Every rule id with a break in the window is shown, whatever its rule file says now (deleted, renamed, not loading, `off`); no rule file is read. Differs from the scorecard, whose per-rule rows are only for rules that load now (T5.6-2) | The profile is history; one fewer way to fail | SPEC §7.9 (Details) |
+| T5.2-9 | (owner, 2026-12-18) `--model <name>` with no data for that model prints `tenet: no profile data for model <escaped name>.`, exit 0; an empty or blank `--model` is a usage error, exit 2 | The user sees the filter applied, which helps with a mistyped name | SPEC §7.9 (Details) |
+| T5.2-10 | (owner, 2026-12-18) `--format json` with no data prints `{"version":1,"window_days":n,"models":[]}`, exit 0 | A script always gets valid JSON v1 | SPEC §7.9 (Details) |
+| T5.2-11 | (owner, 2026-12-18) The database as in `tenet rule mode` / `wrong`: never created, migrations applied on open, the §5.7 checks; a setup refusal (tracked, linked, nested, newer) is exit 2, busy or another database failure exit 1; a missing native SQLite library stays exit 3 | Matches the closest read verbs; busy is not an internal failure | SPEC §7.9 (Details) |
+| T5.2-12 | (owner, 2026-12-18) T5.2 does not accept `--scorecard`, so the parser refuses it (exit 2); T5.6 adds it | No placeholder (R-SCOPE, no dead code); as W4-f T4.14-2 | SPEC §7.9 (Details); PLAN T5.6 |
+
+## Decided by the owner on 2026-12-15 (T4.5 agent's choices and review, branch `task/T4.5`): T4.5-a
+
+Building `tenet check` on W4-d T4.5 (1)-(9) and W4-f T4.5-1 … T4.5-3 needed the choices below, where the documents are
+silent. The owner accepted a1 … a7 on 2026-12-15 after the independent review of 4bf3188; a5 was decided once review findings F2 and F3 were fixed. a8 and a9 are the owner's rulings on review findings F1 and F3; a10 is the owner's ruling on re-review comment R1 (2026-12-17).
+
+| # | Choice | Reason | Recorded in |
+|---|---|---|---|
+| T4.5-a1 | (owner, 2026-12-15) The new git calls are two small interfaces split like `IGitHistory` (R-SOLID-I): `IGitChanges` on `GitClient` (unstaged diff, `HEAD^1..HEAD` or empty-tree commit diff, `rev-parse --verify` of a revision, `--is-shallow-repository`, `show :0:<path>`) and `IGitUntrackedFiles` on `GitIndex` (`ls-files -z --others --exclude-standard`; W4-d T4.5 (3) named `IGitIndex`). New limits: check diffs 16 MiB (W4-d T4.3 (5), T4.3-10), `show` of a staged file 4 MiB (1 MiB since T4.5-a9). `TrackedFileListing` moved from `Tenet.Agent` to `Tenet.Core/Git` so `--all` lists the tracked files in the same 1 MiB pages, with no file cap; an incomplete listing is exit 3 | The existing `IGitClient` and `IGitIndex` fakes do not change; `Tenet.Checks` may reference only Core | SPEC §6 |
+| T4.5-a2 | (owner, 2026-12-15) A database failure of `IModelAttributor` under `tenet check` is exit 3, like any database failure of W4-d T4.5 (6) (answers T5.1-b for T4.5). The attributor is injected into `CheckRunner`: `AiEditLineAttributor` for plain `tenet check`, `UnknownModelAttributor` under `--ci` | W4-d T4.5 (6): "database failure → 3" | SPEC §7.8 |
+| T4.5-a3 | (owner, 2026-12-15) An untracked file that git lists below a nested repository (an entry ending in `/`) is left out; every selected file must exist as a plain file with no link on its path below the root (a file read from the index needs none); `--files` matches whole repo-relative file paths, never a folder prefix, compared exactly (ordinal), so on Windows a path typed in another letter case than git lists it matches nothing (review note) | R-SEC-9: ast-grep must not read through a link | SPEC §7.8 (Details of `tenet check`) |
+| T4.5-a4 | (owner, 2026-12-15) A rule file that does not load: JSON notice `file` is `.tenet/rules/<id>.yml`, or `.tenet/rules` when its name is not a valid id or the folder failed, with the error message; in text, `tenet: rule file not loaded: <message>` on stderr. A rule test file problem that belongs to no loaded rule is `{"rule_id": null, "problems": [<problem>]}`; rule-test file problems of rules that did not load are not repeated in `rule_tests` (they already are notices). Text notices and unused suppressions go to stderr; a github `::notice` for line 0 has no `line` property | W4-f T4.5-3 gives the shapes, not these values | SPEC §7.8 (Details of `tenet check`) |
+| T4.5-a5 | (owner, 2026-12-15; decided with F2 and F3 fixed) A partly staged file is checked with `RunOnSnippetAsync` on its staged text, with the rules whose globs and language (by extension) match it, as a file run would pick them (§7.8 step 2); its hits get the file's path back. Its lines (content hash, suppressions) are read from the same staged text. A staged file whose working-tree copy is missing or not a plain file (`git add f; rm f`) is read from the index too (review F2). The index entry is read as `:0:<path>`, which pins stage 0 (W4-d T4.5 (8) wrote `:path`; review C4). The staged content is read with the 1 MiB snippet limit (§7.13; T4.5-a9) | W4-d T4.5 (8) | SPEC §7.8 |
+| T4.5-a6 | (owner, 2026-12-15; done in T4.5 after T4.10 merged) After a plain `tenet check` (never under `--ci`), rule health is evaluated through `IRuleHealthService` for the rules the run checked, from the modes their rule files set. Each demotion is announced with `RuleDemotionNotice` on stderr in every format (so stdout stays the text, JSON or github report); a failure is the note `tenet check: note: rule health was not evaluated: <message>` on stderr. Neither changes the exit code | SPEC §7.8 Details, §7.12; done as `tenet wrong` does it (T4.10-r3) | SPEC §7.12 |
+| T4.5-a7 | (owner, 2026-12-15) A new error code `PathOutsideRepository` for a `--files` path outside the root or with `..` (exit 2), beside `PathIsLink` for a link | A usage error needs its own code; `ConfigInvalid` is a config error | Code (`ErrorCode`) |
+| T4.5-a8 | (owner, 2026-12-15, review F1) Under `--ci`, `--changed` checks only the files and lines of `HEAD^1..HEAD`; untracked working-tree files are not added (they are only added without `--ci`, W4-d T4.5 (3)) | Build output or generated files that are not ignored must not fail CI with hits that are not in the commit; W4-d T4.5 (1) | SPEC §7.8 (Details of `tenet check`) |
+| T4.5-a9 | (owner, 2026-12-15, review F3, option (a)) The staged `show :0:<path>` of `--staged` is limited to 1 MiB, the snippet limit, as the backtest does (P3-6 (f)); W4-d T4.5 (8) had 4 MiB. A file `--staged` reads from the index (a partly staged file, or a staged file whose working-tree copy is missing or not a plain file, T4.5-a5) whose staged content is over 1 MiB is skipped with the notice `could not check <file>: its staged content is over 1 MiB` (line 0) and the run goes on: no exit 3. A staged file checked from the working tree (a plain file with no unstaged change) is checked as a file whatever its size (review R2) | A partly staged file is checked as a snippet, and ast-grep snippets are limited to 1 MiB; one large file must not fail the whole check (T4.6 pre-commit fails open) | SPEC §7.8 (Details of `tenet check`), §7.13 |
+| T4.5-a10 | (owner, 2026-12-17, review R1) `--ci` together with `--staged` is a usage error, exit 2, with `tenet: --ci checks the last commit; it cannot be used with --staged.`: `--ci` always checks the last commit, and a staged file skipped for its size must never pass CI (hard rule 11). `--ci --all` stays allowed | The index is not what CI checks; fail closed in CI | SPEC §7.8 (Details of `tenet check`) |
+
+## Decided by the owner on 2026-12-15 (HookProcess temp folder on runner.temp, branch `fix/hook-timeout-windows`): G1-g
+
+The Windows `Category=HookProcess` tests (G1-b, G1-e) still failed now and then after G1-f with "tenet: hook stopped:
+it did not finish within 1800 ms" (runs 49471965932, 49491612419, 49498083289). A temporary phase-timing diagnostic
+on the branch showed that neither process start (8–30 ms) nor reading the payload (about 3 ms) was the cost. The time
+went into SQLite writes: in a failing call the migrations took 1,397–1,576 ms or the capture work 1,281–1,755 ms,
+against about 5 ms and 40 ms a few seconds before. Defender real-time protection is off on the runner. The tests'
+repositories lie in the default temp folder, which on windows-latest is on the C: system disk. A probe in the same job,
+a 4 KiB write and a flush to disk every 100 ms, measured:
+
+| Disk | p50 | p99 | max |
+|---|---|---|---|
+| C: (default temp) | 3.2 ms | 211 ms | 1,211 ms |
+| D: (`runner.temp`) | 0.4 ms | 5.5 ms | 26 ms |
+
+On C: the slow flushes came in bursts of up to a minute (run 49514497015). In that job, 12 HookProcess runs with the
+temp folder on C: failed twice, both inside a burst; 12 runs with it on D: failed none. A hook call makes several
+flushes (each commit, and the checkpoint when a connection closes), so a call inside a burst runs out of the budget.
+G1-f cut the number of flushes on a fresh database and helped, but it cannot prevent a single stall of up to 1.2 s.
+Locally the AOT hook's first call in a fresh repository took 92–170 ms. The id G1-g follows G1-f.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| G1-g | (owner, 2026-12-15) CI's `Category=HookProcess` step sets `TMP` and `TEMP` to `runner.temp`, so on Windows the tests' throw-away repositories, and the database each hook writes, lie on the runner's D: disk rather than the C: system disk (Linux and macOS read `TMPDIR` and keep their default). The 2 s budget, the tests and the no-retry rule are unchanged. After the change, run 49518314816 passed on all three operating systems and its Windows build-and-test job passed five attempts out of five. Product hardening, one connection per hook call and `PRAGMA synchronous=NORMAL`, is deferred by the owner: it is measured in T4.12 instead | `.github/workflows/ci.yml` |
+
 ## Decided by the owner on 2026-12-15 (T4.10 review follow-up, branch `task/T4.10`): T4.10-r
 
 The review of `task/T4.10` (aacd6c0) approved it with comments. The grouped health query of W4-f T4.10-2 could not use
@@ -122,14 +181,6 @@ this entry. 63 decisions are recorded here.
 | T5.2-2 | (owner, 2026-12-15) Breaks are §7.9's, counted as distinct (model, rule, file, `content_hash`); `fixes` = groups whose newest row is `fixed`; `last_seen` = newest `ts` | Same grouping as T4.10-2 | SPEC §7.9 (Details) |
 | T5.2-3 | (owner, 2026-12-15) `tenet profiles` uses the scorecard's window, `rules.health_window_days`, printed in the header | Consistent numbers | SPEC §7.9 (Details) |
 | T5.2-4 | (owner, 2026-12-15) Text blocks per model, rows `<rule-id>  breaks <b>  fixes <f>  last <date>`, escaped; exact `--model`, `unknown` refused (2); `tenet: no profile data.` exit 0; JSON version 1 `{"version":1,"window_days":n,"models":[{"model","rules":[{"rule_id","breaks","fixes","last_seen"}]}]}`; 2 no `.tenet/` or bad config, 3 internal | Output and JSON contract were unspecified | SPEC §7.9 (Details) |
-| T5.2-5 | (owner, 2026-12-18) Text header `tenet: model profiles over the last <n> days.` on its own line; per model a line with the model name, its rows indented by 2 spaces, one blank line between blocks | T5.2-3 said "printed in the header" but gave no text; the `tenet:` prefix of the other verbs | SPEC §7.9 (Details) |
-| T5.2-6 | (owner, 2026-12-18) Text `last <date>` is `yyyy-MM-dd` in UTC; JSON `last_seen` is the full ISO 8601 UTC time (`O`, §5.7) | People read a date; scripts lose no detail, and JSON v1 is frozen | SPEC §7.9 (Details) |
-| T5.2-7 | (owner, 2026-12-18) Rule rows within a model in ordinal order of rule id | Stable from run to run; the sort by breaks belongs to the handoff (T5.5-1) | SPEC §7.9 (Details) |
-| T5.2-8 | (owner, 2026-12-18) Every rule id with a break in the window is shown, whatever its rule file says now (deleted, renamed, not loading, `off`); no rule file is read. Differs from the scorecard, whose per-rule rows are only for rules that load now (T5.6-2) | The profile is history; one fewer way to fail | SPEC §7.9 (Details) |
-| T5.2-9 | (owner, 2026-12-18) `--model <name>` with no data for that model prints `tenet: no profile data for model <escaped name>.`, exit 0; an empty or blank `--model` is a usage error, exit 2 | The user sees the filter applied, which helps with a mistyped name | SPEC §7.9 (Details) |
-| T5.2-10 | (owner, 2026-12-18) `--format json` with no data prints `{"version":1,"window_days":n,"models":[]}`, exit 0 | A script always gets valid JSON v1 | SPEC §7.9 (Details) |
-| T5.2-11 | (owner, 2026-12-18) The database as in `tenet rule mode` / `wrong`: never created, migrations applied on open, the §5.7 checks; a setup refusal (tracked, linked, nested, newer) is exit 2, busy or another database failure exit 1; a missing native SQLite library stays exit 3 | Matches the closest read verbs; busy is not an internal failure | SPEC §7.9 (Details) |
-| T5.2-12 | (owner, 2026-12-18) T5.2 does not accept `--scorecard`, so the parser refuses it (exit 2); T5.6 adds it | No placeholder (R-SCOPE, no dead code); as W4-f T4.14-2 | SPEC §7.9 (Details); PLAN T5.6 |
 | **T5.4** | **Handoff writer** | | |
 | T5.4-1 | (owner, 2026-12-15) (a) The `stop` hook also rewrites the handoff; FR-14 and §10 read "after every edit and every turn" | The PostToolUse matcher is only `Edit\|Write`, so a `TodoWrite` call never updated it | SPEC §3.1, §7.10, §10; REQUIREMENTS FR-14; ARCHITECTURE §3, §4 |
 | T5.4-2 | (owner, 2026-12-15) Every session whose handoff was updated in the last 7 days, newest first, whatever its status; history sessions never appear | `stop` ends a session after every turn, so "active" means nothing | SPEC §5.6, §7.10; REQUIREMENTS FR-14; ARCHITECTURE §3 |

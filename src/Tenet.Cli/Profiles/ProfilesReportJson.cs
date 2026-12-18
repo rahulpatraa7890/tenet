@@ -5,7 +5,7 @@ using Tenet.Profiles.Reports;
 namespace Tenet.Cli.Profiles;
 
 /// <summary>
-/// The JSON of <c>tenet profiles --format json</c>, version 1 (SPEC.md §7.9 Details; DECISIONS W4-f T5.2-4, T5.2-6,
+/// The JSON of <c>tenet profiles --format json</c>, version 1 (SPEC.md §7.9 Details; DECISIONS T5.2-4, T5.2-6,
 /// T5.2-10; public contract, R-VER-2): <c>{"version":1,"window_days":n,"models":[{"model","rules":[{"rule_id","breaks",
 /// "fixes","last_seen"}]}]}</c>, with an empty <c>models</c> list when there is no data.
 /// </summary>

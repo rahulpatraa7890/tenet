@@ -95,4 +95,7 @@ public enum ErrorCode
 
     /// <summary>An example or statement of a rule from words is blank, over its limits, or the examples lack an invalid or a valid one (SPEC.md §7.17; DECISIONS P3-11).</summary>
     ExampleInvalid,
+
+    /// <summary>A path given on the command line is outside the repository root or has a <c>..</c> segment (DECISIONS W4-d T4.5 (7); R-SEC-9).</summary>
+    PathOutsideRepository,
 }

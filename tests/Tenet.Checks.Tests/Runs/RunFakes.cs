@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Tenet.Core.Checks;
 using Tenet.Core.Domain;
+using Tenet.Core.Profiles;
 using Tenet.Core.Redaction;
 using Tenet.Core.Results;
 using Tenet.Core.Storage;
@@ -39,8 +40,39 @@ internal sealed class FakeEngine : ICheckEngine
         return Task.FromResult(Result<IReadOnlyList<Hit>>.Success(hits));
     }
 
-    public Task<Result<IReadOnlyList<Hit>>> RunOnSnippetAsync(IReadOnlyList<RuleCheck> rules, string snippet, CancellationToken cancellationToken) =>
-        throw new NotSupportedException("the check runner runs on files");
+    /// <summary>Hits of a snippet run, by the snippet's text; each comes back with an empty file, as the engine gives it.</summary>
+    public Dictionary<string, List<Hit>> SnippetHits { get; } = new(StringComparer.Ordinal);
+
+    public List<(IReadOnlyList<RuleCheck> Rules, string Snippet)> SnippetRuns { get; } = [];
+
+    public Task<Result<IReadOnlyList<Hit>>> RunOnSnippetAsync(IReadOnlyList<RuleCheck> rules, string snippet, CancellationToken cancellationToken)
+    {
+        SnippetRuns.Add((rules, snippet));
+        var ids = rules.Select(rule => rule.RuleId).ToHashSet(StringComparer.Ordinal);
+        IReadOnlyList<Hit> hits = [.. SnippetHits.GetValueOrDefault(snippet, []).Where(hit => ids.Contains(hit.RuleId)).Select(hit => hit with { File = "" })];
+        return Task.FromResult(Result<IReadOnlyList<Hit>>.Success(hits));
+    }
+}
+
+/// <summary>
+/// The session's model when there is one, else a model per file from <see cref="ByFile"/>, else <c>unknown</c>; records
+/// what it was asked, and fails when <see cref="Failure"/> is set.
+/// </summary>
+internal sealed class FakeAttributor : IModelAttributor
+{
+    public Dictionary<string, string> ByFile { get; } = new(StringComparer.Ordinal);
+
+    public List<ModelAttributionInput> Asked { get; } = [];
+
+    public Error? Failure { get; set; }
+
+    public Task<Result<string>> AttributeAsync(ModelAttributionInput input, CancellationToken cancellationToken)
+    {
+        Asked.Add(input);
+        return Task.FromResult(Failure is { } failure
+            ? Result<string>.Failure(failure)
+            : Result<string>.Success(input.SessionModel ?? ByFile.GetValueOrDefault(input.File.Value, "unknown")));
+    }
 }
 
 /// <summary>The violations table in memory, with the key, line update and lifecycle of <c>SqliteViolationStore</c>.</summary>
