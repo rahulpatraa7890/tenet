@@ -9,7 +9,8 @@ namespace Tenet.Checks.Fixes;
 /// The <c>tenet fix</c> file writer (SPEC.md §7.19 step 5 and its details; DECISIONS W4-f T4.15-4; FR-24; R-REV-4). Per
 /// file: one read through <see cref="IGuardedFiles"/> (1 MiB, UTF-8, no link, inside the repository root); each rule's
 /// replacements from the fix applier on that text, in rule-id order, keeping only those that start on a selected hit's
-/// line, change the code, and do not overlap a replacement already kept (an earlier rule's wins); the new text computed by
+/// line, change the code, and do not overlap a replacement already kept (an earlier rule's wins; the rule of one left out
+/// is named in <see cref="FixedFile.LeftOutRuleIds"/>, DECISIONS T4.15-a2); the new text computed by
 /// Tenet from the byte ranges; the file read again and compared with the first read just before writing (a file that
 /// changed is left alone: <c>changed while fixing</c>); then one whole-file write (SPEC.md §5.7). One pass, no loop to a
 /// fixed point. A leading byte order mark is kept and is not part of the code the engine sees; in a file whose line ends
@@ -66,6 +67,7 @@ public sealed class FileFixer
         var crlf = UsesCrlf(code);
 
         var kept = new List<(FixReplacement Replacement, string RuleId)>();
+        var leftOut = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var target in targets.OrderBy(target => target.Check.RuleId, StringComparer.Ordinal))
         {
             var found = await applier.FindReplacementsAsync(target.Check, target.Fix, code, cancellationToken).ConfigureAwait(false);
@@ -79,9 +81,17 @@ public sealed class FileFixer
             foreach (var replacement in found.Value.OrderBy(item => item.Start).ThenByDescending(item => item.End))
             {
                 var text = crlf ? WithCrlf(replacement.Text) : replacement.Text;
-                if (target.Lines.Contains(LineIndex(lineStarts, replacement.Start) + 1)
-                    && Utf8.GetString(input, replacement.Start, replacement.End - replacement.Start) != text
-                    && !kept.Any(entry => Overlaps(entry.Replacement, replacement)))
+                if (!target.Lines.Contains(LineIndex(lineStarts, replacement.Start) + 1)
+                    || Utf8.GetString(input, replacement.Start, replacement.End - replacement.Start) == text)
+                {
+                    continue;
+                }
+
+                if (kept.Any(entry => Overlaps(entry.Replacement, replacement)))
+                {
+                    leftOut.Add(target.Check.RuleId);
+                }
+                else
                 {
                     kept.Add((replacement with { Text = text }, target.Check.RuleId));
                 }
@@ -98,7 +108,10 @@ public sealed class FileFixer
             file,
             ordered.Count,
             [.. kept.Select(entry => entry.RuleId).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
-            Hunks(input, lineStarts, ordered));
+            Hunks(input, lineStarts, ordered))
+        {
+            LeftOutRuleIds = [.. leftOut],
+        };
         if (dryRun)
         {
             return Result<FixedFile?>.Success(fixedFile);

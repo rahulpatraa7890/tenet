@@ -8,7 +8,8 @@ namespace Tenet.Cli.Fix;
 /// The output of <c>tenet fix</c> (SPEC.md §7.19; DECISIONS W4-f T4.15-5). On stdout: under <c>--dry-run</c> a unified diff
 /// with no context lines (<c>-U0</c>) per file; otherwise <c>fixed &lt;file&gt;: &lt;n&gt; change(s) (&lt;rule ids&gt;)</c> per
 /// file, then <c>tenet: fix: &lt;f&gt; file(s) changed.</c>; with nothing to fix, <c>tenet: fix: nothing to fix.</c>. On
-/// stderr: rule files that did not load, notices and files that could not be fixed. Repository text (paths, code) is
+/// stderr: rule files that did not load, notices, files that could not be fixed and fixes left out because they overlap
+/// another fix (DECISIONS T4.15-a2). Repository text (paths, code) is
 /// escaped for the terminal (R-SEC-9).
 /// </summary>
 internal static class FixReportWriter
@@ -34,6 +35,14 @@ internal static class FixReportWriter
         foreach (var failed in report.Failed)
         {
             await error.WriteLineAsync(Line($"tenet: fix: could not fix {failed.File}: {failed.Reason}")).ConfigureAwait(false);
+        }
+
+        foreach (var file in report.Fixed)
+        {
+            foreach (var ruleId in file.LeftOutRuleIds)
+            {
+                await error.WriteLineAsync(Line($"tenet: fix: {file.File}: a fix of rule {ruleId} overlaps another fix and was left out; run tenet fix again")).ConfigureAwait(false);
+            }
         }
 
         foreach (var file in report.Fixed)

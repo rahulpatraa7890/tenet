@@ -183,6 +183,71 @@ public sealed partial class FixVerbTests : IDisposable
         Assert.Equal("db.query(1);\n", File.ReadAllText(Path.Combine(outside, "a.ts")));
     }
 
+    // A later rule's replacement that overlaps one already kept is left out with a notice naming the file and the rule, so
+    // the developer knows to run tenet fix again; the exit code is not changed (owner, 2026-12-18, DECISIONS T4.15-a2).
+    [Fact]
+    public void FR24_AnOverlappingLaterFix_IsLeftOutWithANotice_ExitZero()
+    {
+        WriteRule("other", "warn", "db.query($$$ARGS)", "store.query($$$ARGS)");
+        Write(File1, "db.query(1);\n");
+
+        var (exitCode, stdout, stderr) = Fix();
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal("repo.query(1);\n", Read(File1));
+        Assert.Equal("fixed src/routes/a.ts: 1 change(s) (no-db)\ntenet: fix: 1 file(s) changed.\n", stdout);
+        Assert.Equal(
+            "tenet: fix: src/routes/a.ts: a fix of rule other overlaps another fix and was left out; run tenet fix again\n",
+            stderr);
+    }
+
+    // End to end with the real ast-grep: CRLF line ends are kept, also in the lines a fix adds.
+    [Fact]
+    public void FR24_ACrlfFile_KeepsItsLineEnds()
+    {
+        WriteRule("no-db", "warn", fix: "\"repo\\n  .$METHOD($$$ARGS)\"");
+        Write(File1, "ok();\r\ndb.query(2);\r\n");
+
+        var (exitCode, stdout, stderr) = Fix("--files", File1);
+
+        Assert.True(exitCode == 0, stdout + stderr);
+        Assert.Equal("ok();\r\nrepo\r\n  .query(2);\r\n", Read(File1));
+    }
+
+    // End to end with the real ast-grep: a byte order mark is kept and the code after it is fixed.
+    [Fact]
+    public void FR24_AFileWithAByteOrderMark_KeepsIt()
+    {
+        var path = Path.Combine(repository.Root, "src", "routes", "a.ts");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, [0xEF, 0xBB, 0xBF, .. "db.query(1);\n"u8]);
+
+        var (exitCode, stdout, stderr) = Fix("--files", File1);
+
+        Assert.True(exitCode == 0, stdout + stderr);
+        Assert.Equal<byte>([0xEF, 0xBB, 0xBF, .. "repo.query(1);\n"u8], File.ReadAllBytes(path));
+    }
+
+    // A changed file that is itself a symbolic link is never fixed: neither the link nor its target outside the repository
+    // is written (SPEC.md §7.19 step 5; R-SEC-17).
+    [Fact]
+    public void FR24_AChangedFileThatIsALink_IsNotFixed()
+    {
+        var target = Path.Combine(outside, "a.ts");
+        File.WriteAllText(target, "db.query(1);\n");
+        var link = Path.Combine(repository.Root, "src", "routes", "link.ts");
+        Directory.CreateDirectory(Path.GetDirectoryName(link)!);
+        TestLinks.File(link, target);
+        Write(File1, "ok();\n");
+
+        var (exitCode, stdout, stderr) = Fix();
+
+        Assert.True(exitCode == 0, stdout + stderr);
+        Assert.Equal("tenet: fix: nothing to fix.\n", stdout);
+        Assert.Equal("db.query(1);\n", File.ReadAllText(target));
+        Assert.NotNull(new FileInfo(link).LinkTarget);
+    }
+
     // A file that cannot be fixed (here: over the 1 MiB read limit) is reported and exit 1; the other files are still
     // written and it is left as it was.
     [Fact]

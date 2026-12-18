@@ -88,12 +88,13 @@ public sealed class FailureMessageRenderer : IFailureMessageRenderer
     }
 
     // The Fix line of SPEC.md §4.3 (DECISIONS W4-f T4.15-2). The replacement, already redacted, is repository code: it is
-    // escaped as doctor escapes text, keeping only line feeds and tabs; then its first 5 lines are taken, then its first 300
-    // UTF-16 code units (a surrogate pair is never split), and an ellipsis marks a cut. The limits are applied here, not
-    // trusted to the caller (R-SEC-12). An empty line stays empty, so no line ends in a space.
+    // escaped as doctor escapes text, keeping only line feeds and tabs (a CRLF pair is first made one line feed, so only a
+    // lone carriage return is escaped; DECISIONS T4.15-a9); then its first 5 lines are taken, then its first 300 UTF-16 code
+    // units (a surrogate pair is never split), and an ellipsis marks a cut. The limits are applied here, not trusted to the
+    // caller (R-SEC-12). An empty line stays empty, so no line ends in a space.
     private static string FixLines(string replacement)
     {
-        var lines = replacement.Split('\n').Select(line => string.Join('\t', line.Split('\t').Select(TerminalText.Escape))).ToList();
+        var lines = replacement.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n').Select(line => string.Join('\t', line.Split('\t').Select(TerminalText.Escape))).ToList();
         var text = string.Join('\n', lines.Take(MaxFixLines));
         var cut = lines.Count > MaxFixLines;
         if (text.Length > MaxFixLength)

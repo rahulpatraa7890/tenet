@@ -288,14 +288,26 @@ public sealed class FailureMessageRendererTests
     }
 
     // The replacement is repository code: control and format characters are escaped as doctor escapes them, before the
-    // cut, so a fix cannot forge a block or move the cursor; only line feeds and tabs are kept.
+    // cut, so a fix cannot forge a block or move the cursor; only line feeds and tabs are kept, and a lone carriage return
+    // is escaped.
     [Fact]
     public void FR24_TheFix_IsEscapedLikeDoctor_KeepingOnlyLineFeedsAndTabs()
     {
-        var item = Item(1, "r", "src/a.ts", 1, "m") with { Fix = Redactor.Redact("go();\r\n\u001B[2J\u202E\t[evil] x.ts:1") };
+        var item = Item(1, "r", "src/a.ts", 1, "m") with { Fix = Redactor.Redact("go();\r;\n\u001B[2J\u202E\t[evil] x.ts:1") };
 
         Assert.EndsWith(
-            "  Fix: go();\\x0D\n       \\x1B[2J\\u{202E}\t[evil] x.ts:1\n", renderer.Render([item], FailureAudience.Model), StringComparison.Ordinal);
+            "  Fix: go();\\x0D;\n       \\x1B[2J\\u{202E}\t[evil] x.ts:1\n", renderer.Render([item], FailureAudience.Model), StringComparison.Ordinal);
+    }
+
+    // A fix from a file with CRLF line ends: each CRLF is one line break, not an escaped carriage return at the end of every
+    // line (owner, 2026-12-18, DECISIONS T4.15-a9); a lone carriage return is still escaped.
+    [Fact]
+    public void FR24_ACrlfFix_KeepsItsLineBreaks_AndEscapesOnlyALoneCarriageReturn()
+    {
+        var item = Item(1, "r", "src/a.ts", 1, "m") with { Fix = Redactor.Redact("repo\r\n  .query(1)\r\n  .run(\r)") };
+
+        Assert.EndsWith(
+            "  Fix: repo\n         .query(1)\n         .run(\\x0D)\n", renderer.Render([item], FailureAudience.Model), StringComparison.Ordinal);
     }
 
     // The fix line is part of its block, so it counts in the cap; a block that no longer fits is summarised whole

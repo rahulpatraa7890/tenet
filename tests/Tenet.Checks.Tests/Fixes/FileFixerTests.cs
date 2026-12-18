@@ -31,6 +31,7 @@ public sealed class FileFixerTests
 
         Assert.Equal(1, result.Value!.Changes);
         Assert.Equal(["no-db"], result.Value.RuleIds);
+        Assert.Empty(result.Value.LeftOutRuleIds);
         Assert.Equal([(Root, FilePath, "db.query()\nrepo.query()\n")], files.Writes);
         Assert.All(files.Reads, read => Assert.Equal(FileFixer.MaxFileBytes, read.MaxBytes));
         Assert.Equal(2, files.Reads.Count);
@@ -91,6 +92,7 @@ public sealed class FileFixerTests
         Assert.Equal(2, result.Value!.Changes);
         Assert.Equal(["a-db", "b-log"], result.Value.RuleIds);
         Assert.Equal(["a-db", "b-log", "c-query"], fixes.Rules);
+        Assert.Equal(["c-query"], result.Value.LeftOutRuleIds);
     }
 
     [Fact]
