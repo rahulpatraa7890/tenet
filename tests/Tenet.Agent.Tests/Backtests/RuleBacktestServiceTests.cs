@@ -41,6 +41,18 @@ public sealed class RuleBacktestServiceTests
         Assert.Empty(backtester.Rules);
     }
 
+    // DECISIONS G3-b: an id of only digits is never a rule id, even when a rule in the set carries it.
+    [Fact]
+    public async Task FR08_AnIdOfOnlyDigits_IsFileNotFound_AndNothingIsBacktested()
+    {
+        var backtester = new FakeBacktester();
+
+        var result = await new RuleBacktestService(new FakeRules(new RuleFileSet([Rule("2024")], [])), backtester).RunAsync("2024", Token);
+
+        Assert.Equal(ErrorCode.FileNotFound, result.Error.Code);
+        Assert.Empty(backtester.Rules);
+    }
+
     [Fact]
     public async Task FR08_ARuleFileThatDoesNotLoad_IsAConfigError_WithItsReason()
     {

@@ -3,22 +3,33 @@ using Microsoft.Extensions.Logging;
 using Tenet.Agent.Backtests;
 using Tenet.Agent.Corrections.NoiseFilters;
 using Tenet.Checks.AstGrep;
+using Tenet.Checks.FailureMessages;
+using Tenet.Checks.Health;
+using Tenet.Checks.HitFilters;
 using Tenet.Checks.RuleFiles;
 using Tenet.Checks.RuleTests;
+using Tenet.Checks.Runs;
+using Tenet.Checks.Targets;
 using Tenet.Cli.Backtest;
+using Tenet.Cli.Check;
 using Tenet.Cli.Doctor;
 using Tenet.Cli.Init;
 using Tenet.Cli.Learn;
 using Tenet.Cli.Logging;
+using Tenet.Cli.ModeChange;
+using Tenet.Cli.Review;
 using Tenet.Cli.RuleTest;
 using Tenet.Cli.Sync;
 using Tenet.Cli.Uninstall;
+using Tenet.Cli.Wrong;
+using Tenet.Core.Checks;
 using Tenet.Core.Config;
 using Tenet.Core.Doctor;
 using Tenet.Core.Git;
 using Tenet.Core.Handoff;
 using Tenet.Core.Init;
 using Tenet.Core.Logging;
+using Tenet.Core.Profiles;
 using Tenet.Core.Processes;
 using Tenet.Core.Redaction;
 using Tenet.Core.Repository;
@@ -26,6 +37,8 @@ using Tenet.Core.Results;
 using Tenet.Core.Storage;
 using Tenet.Core.Time;
 using Tenet.Handoff.AgentsBlock;
+using Tenet.Profiles.Attribution;
+using Tenet.Profiles.Feedback;
 
 namespace Tenet.Cli;
 
@@ -97,13 +110,32 @@ internal static class CompositionRoot
         var root = new RootCommand(Description);
         root.Subcommands.Add(SyncCommand.Create(new SyncHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, environment.ClaudeHome)));
         root.Subcommands.Add(LearnCommand.Create(new LearnHandler(
-            environment.Output, environment.Error, () => environment.WorkingDirectory, environment.ConfigFolders, llm, starter)));
+            environment.Output, environment.Error, () => environment.WorkingDirectory, environment.ConfigFolders, environment.AstGrep, llm, starter)));
         root.Subcommands.Add(InitCommand.Create((noHooks, cancellationToken) => RunInitAsync(environment, noHooks, cancellationToken)));
         root.Subcommands.Add(UninstallCommand.Create((purge, cancellationToken) => RunUninstallAsync(environment, purge, cancellationToken)));
         root.Subcommands.Add(DoctorCommand.Create((format, cancellationToken) => RunDoctorAsync(environment, format, cancellationToken)));
         root.Subcommands.Add(BacktestCommand.Create(new BacktestHandler(
             environment.Output, environment.Error, () => environment.WorkingDirectory, repositoryRoot => OpenBacktest(repositoryRoot, environment.AstGrep))));
+        root.Subcommands.Add(ReviewCommand.Create(new ReviewHandler(
+            environment.Input,
+            environment.Output,
+            environment.Error,
+            () => environment.WorkingDirectory,
+            (repositoryRoot, cancellationToken) => OpenReviewAsync(repositoryRoot, environment, cancellationToken))));
+        root.Subcommands.Add(CheckCommand.Create((options, cancellationToken) => new CheckHandler(
+            environment.Output,
+            environment.Error,
+            () => environment.WorkingDirectory,
+            CheckRepoConfig,
+            (repositoryRoot, ci, token) => OpenCheckAsync(repositoryRoot, ci, environment.AstGrep, token),
+            CheckWriters(),
+            environment.AstGrep).RunAsync(options, cancellationToken)));
+        root.Subcommands.Add(WrongCommand.Create((id, reason, cancellationToken) =>
+            new WrongHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, OpenWrongAsync, EvaluateHealthAfterWrongAsync)
+                .RunAsync(id, reason, cancellationToken)));
         var rule = new Command("rule", "Work with the approved rules in .tenet/rules.");
+        rule.Subcommands.Add(RuleModeCommand.Create((ruleId, mode, cancellationToken) =>
+            new RuleModeHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, OpenRuleModeChange).RunAsync(ruleId, mode, cancellationToken)));
         rule.Subcommands.Add(RuleTestCommand.Create((ruleId, cancellationToken) => RunRuleTestAsync(environment, ruleId, cancellationToken)));
         root.Subcommands.Add(rule);
         return root;
@@ -111,12 +143,26 @@ internal static class CompositionRoot
 
     /// <summary>
     /// The rule tests of the repository at <paramref name="repositoryRoot"/> (SPEC.md §5.4), run with the ast-grep at
-    /// <paramref name="astGrep"/>, each run limited to 30 s. Reads files only.
+    /// <paramref name="astGrep"/>, each run limited to 30 s; a rule's fix is checked too (SPEC.md §7.19 step 3). Reads files
+    /// only: fixes are applied to the test cases in memory.
     /// </summary>
-    internal static RuleTestSuite CreateRuleTestSuite(string repositoryRoot, AstGrepPaths astGrep) =>
-        new(
+    internal static RuleTestSuite CreateRuleTestSuite(string repositoryRoot, AstGrepPaths astGrep)
+    {
+        var astGrepRunner = new TimeoutProcessRunner(new SystemProcessRunner(), AstGrepTimeout);
+        return new(
             new YamlRuleFileStore(repositoryRoot, new GuardedFiles()),
-            new RuleTester(new AstGrepCheckEngine(new TimeoutProcessRunner(new SystemProcessRunner(), AstGrepTimeout), astGrep)));
+            new RuleTester(new AstGrepCheckEngine(astGrepRunner, astGrep), new AstGrepFixApplier(astGrepRunner, astGrep)));
+    }
+
+    /// <summary>
+    /// The hit filters of a check run, in SPEC.md §7.8 step 3's order (R-PAT-6): changed lines, then <c>tenet-ignore</c>
+    /// suppression, which reads working-tree files through the guard and redacts each reason with <paramref name="redactor"/>.
+    /// </summary>
+    public static HitFilterChain CreateHitFilterChain(IRedactor redactor) => new(
+    [
+        new ChangedLinesFilter(),
+        new SuppressionFilter(new GuardedFiles(), redactor),
+    ]);
 
     /// <summary>
     /// The noise filters of silent corrections, in SPEC.md §7.2's order (R-PAT-6); <paramref name="maxCorrectionLines"/>
@@ -152,7 +198,7 @@ internal static class CompositionRoot
             new AgentsBlockStep(config => CreateAgentsBlockWriter(repositoryRoot, config.Redaction.ExtraPatterns)),
             new ClaudeIncludeStep(files),
             new ClaudeCodeHooksStep(files, ClaudeCodeHookEntry.All),
-            new GitHooksStep(CreateGitClient(repositoryRoot), CreateGitHookSetups(files, new GuardedDeletions())),
+            new GitHooksStep(CreateGitClient(repositoryRoot, Executables()), CreateGitHookSetups(files, new GuardedDeletions())),
         ];
         return new InitService(
             repositoryRoot, new RepoConfigFile(files), new YamlRepoConfig(repositoryRoot), steps, new InstalledRecord(files), new TrustNoticeStep());
@@ -185,11 +231,12 @@ internal static class CompositionRoot
     {
         var files = new GuardedFiles();
         var deletions = new GuardedDeletions();
-        var committedFiles = new CommittedFileGuard(new GitIndex(GitRunner(), repositoryRoot), shortNames, repositoryRoot);
+        var executables = Executables();
+        var committedFiles = new CommittedFileGuard(new GitIndex(GitRunner(), executables, repositoryRoot), shortNames, repositoryRoot);
         IUninstallStep[] steps =
         [
             new ClaudeCodeHooksRemovalStep(files, deletions, ClaudeCodeHookEntry.All),
-            new GitHooksRemovalStep(CreateGitClient(repositoryRoot), CreateGitHookSetups(files, deletions)),
+            new GitHooksRemovalStep(CreateGitClient(repositoryRoot, executables), CreateGitHookSetups(files, deletions)),
             new AgentsBlockRemovalStep(files),
             .. purge ? [new PurgeStep(deletions, committedFiles)] : Array.Empty<IUninstallStep>(),
         ];
@@ -207,7 +254,8 @@ internal static class CompositionRoot
         var repositoryRoot = RepositoryRootFinder.Find(workingDirectory);
 
         // `git --version` needs no repository; outside one, git runs in the working folder.
-        var git = CreateGitClient(repositoryRoot ?? Path.GetFullPath(workingDirectory));
+        var executables = Executables();
+        var git = CreateGitClient(repositoryRoot ?? Path.GetFullPath(workingDirectory), executables);
         var userConfig = new UserConfigDiagnostic(UserConfigPath.Resolve(configFolders), path => new YamlUserConfig(path));
         if (repositoryRoot is null)
         {
@@ -217,7 +265,15 @@ internal static class CompositionRoot
         var files = new GuardedFiles();
         var repoConfig = new YamlRepoConfig(repositoryRoot);
         var databasePath = Path.Combine(repositoryRoot, ".tenet", "tenet.db");
-        var database = new DatabaseInspector(databasePath, new SqliteConnectionFactory(databasePath));
+        var connections = new SqliteConnectionFactory(databasePath);
+        var database = new DatabaseInspector(databasePath, connections);
+
+        // Run once: the rule-health check reads the database only after this check passed.
+        var databaseCheck = new OnceDiagnostic(new DatabaseDiagnostic(
+            repositoryRoot,
+            new CommittedFileGuard(new GitIndex(GitRunner(), executables, repositoryRoot), new Win32ShortNames(), repositoryRoot),
+            database,
+            TenetMigrations.CreateReader().Read().Count));
         return
         [
             new GitDiagnostic(git),
@@ -229,20 +285,21 @@ internal static class CompositionRoot
 
             // Inspect only reads; the deletions are there because the setups also serve uninstall.
             new GitHooksDiagnostic(repositoryRoot, git, repoConfig, CreateGitHookSetups(files, new GuardedDeletions())),
-            new DatabaseDiagnostic(
-                repositoryRoot,
-                new CommittedFileGuard(new GitIndex(GitRunner(), repositoryRoot), new Win32ShortNames(), repositoryRoot),
-                database,
-                TenetMigrations.CreateReader().Read().Count),
+            databaseCheck,
             new RuleFilesDiagnostic(new YamlRuleFileStore(repositoryRoot, files)),
             new RuleTestsDiagnostic(CreateRuleTestSuite(repositoryRoot, astGrep), astGrep),
+            new RuleHealthDiagnostic(
+                databaseCheck,
+                databasePath,
+                repoConfig,
+                rules => new RuleHealthService(new SqliteRuleHealthStore(new ImmutableConnections(connections)), rules, new SystemClock())),
         ];
     }
 
     /// <summary>
     /// The objects of <c>tenet backtest</c> for the repository at <paramref name="repositoryRoot"/> (SPEC.md §7.6; DECISIONS
     /// P3-6): its repo config and log, the rule files, hardened git and the bundled ast-grep, each process with a 60 s limit
-    /// (P3-6 (m)). No database and no LLM. <paramref name="astGrep"/> is the ast-grep beside tenet (P3-3 (d)).
+    /// (P3-6 (m)). No LLM; the database only for a candidate (P3-6b). <paramref name="astGrep"/> is the ast-grep beside tenet (P3-3 (d)).
     /// </summary>
     internal static Result<BacktestGraph> OpenBacktest(string repositoryRoot, AstGrepPaths astGrep)
     {
@@ -260,23 +317,235 @@ internal static class CompositionRoot
 
         var loggers = CreateLoggerFactory(repositoryRoot, redactor.Value, new SystemClock());
         var gitRunner = new TimeoutProcessRunner(new SystemProcessRunner(), BacktestProcessTimeout);
-        var git = new GitClient(gitRunner, repositoryRoot);
+        var executables = Executables();
+        var git = new GitClient(gitRunner, executables, repositoryRoot);
         var backtester = new Backtester(
             git,
             git,
-            new GitIndex(gitRunner, repositoryRoot),
+            new GitIndex(gitRunner, executables, repositoryRoot),
             new AstGrepCheckEngine(new TimeoutProcessRunner(new SystemProcessRunner(), BacktestProcessTimeout), astGrep),
             repositoryRoot,
             config.Value.Learning.BacktestCommits,
             loggers.CreateLogger<Backtester>(),
             BacktestLimits.Default);
         var service = new RuleBacktestService(new YamlRuleFileStore(repositoryRoot, new GuardedFiles()), backtester);
-        return Result<BacktestGraph>.Success(new BacktestGraph(service, loggers));
+
+        // DECISIONS P3-6b: a candidate's backtest opens the database (checked and migrated like sync and learn) and stores
+        // the evidence; a rule's does not open it.
+        async Task<Result<CandidateBacktestService>> Candidates(CancellationToken cancellationToken)
+        {
+            var database = await RepositoryDatabase.OpenAsync(
+                repositoryRoot, SqliteConnectionFactory.DefaultBusyTimeout, gitRunner, executables, checkTracked: true, new SystemClock(), cancellationToken)
+                .ConfigureAwait(false);
+            return database.IsSuccess
+                ? Result<CandidateBacktestService>.Success(new CandidateBacktestService(
+                    new SqliteRuleCandidateStore(database.Value), new CandidateRuleParser(), backtester, redactor.Value))
+                : Result<CandidateBacktestService>.Failure(database.Error);
+        }
+
+        return Result<BacktestGraph>.Success(new BacktestGraph(service, Candidates, loggers));
     }
 
-    private static GitClient CreateGitClient(string repositoryRoot) => new(GitRunner(), repositoryRoot);
+    /// <summary>
+    /// The objects of <c>tenet review</c> for the repository at <paramref name="repositoryRoot"/> (SPEC.md §7.7; DECISIONS
+    /// P3-9): the repository graph (config, database refused when committed, hardened git, log), each git call and each
+    /// ast-grep run limited to 30 s (60 s when an edited rule is backtested again, P3-9 (v)), and <c>$EDITOR</c> from the
+    /// environment's variables. No LLM (R-SEC-14).
+    /// </summary>
+    internal static async Task<Result<ReviewGraph>> OpenReviewAsync(string repositoryRoot, CliEnvironment environment, CancellationToken cancellationToken)
+    {
+        var opened = await RepositoryGraph.OpenAsync(
+            repositoryRoot, SqliteConnectionFactory.DefaultBusyTimeout, GitRunner(), Executables(), checkTracked: true, cancellationToken).ConfigureAwait(false);
+        if (!opened.IsSuccess)
+        {
+            return Result<ReviewGraph>.Failure(opened.Error);
+        }
+
+        var service = opened.Value.Review(environment.AstGrep, AstGrepTimeout, BacktestProcessTimeout, environment.Variables, new SystemProcessRunner());
+        return Result<ReviewGraph>.Success(new ReviewGraph(service, opened.Value.ReviewHealth(), opened.Value));
+    }
+
+    /// <summary>
+    /// The marking of <c>tenet wrong</c> for the repository at <paramref name="repositoryRoot"/> (SPEC.md §7.12; DECISIONS
+    /// W4-d T4.9 (1)): its database, refused when it is a link or git tracks it (§5.7), or null when there is none yet,
+    /// which is not created. No config, git history, ast-grep or LLM.
+    /// </summary>
+    internal static async Task<Result<FalseAlarmMarking?>> OpenWrongAsync(string repositoryRoot, CancellationToken cancellationToken)
+    {
+        var database = await RepositoryDatabase.OpenExistingAsync(repositoryRoot, GitRunner(), Executables(), new SystemClock(), cancellationToken)
+            .ConfigureAwait(false);
+        if (!database.IsSuccess)
+        {
+            return Result<FalseAlarmMarking?>.Failure(database.Error);
+        }
+
+        return Result<FalseAlarmMarking?>.Success(database.Value is { } connections ? new FalseAlarmMarking(new SqliteViolationStore(connections)) : null);
+    }
+
+    /// <summary>
+    /// The health evaluation at the end of <c>tenet wrong</c> for the rule <paramref name="ruleId"/> of the repository at
+    /// <paramref name="repositoryRoot"/> (SPEC.md §7.12; DECISIONS W4-f T4.9-1, T4.10-r3): the repo config's <c>rules</c>
+    /// settings, the rule files and the existing database, opened as <c>tenet wrong</c> opens it and never created. No
+    /// git history, ast-grep or LLM.
+    /// </summary>
+    internal static async Task<Result<IReadOnlyList<RuleDemotionNotice>>> EvaluateHealthAfterWrongAsync(
+        string repositoryRoot, string ruleId, CancellationToken cancellationToken)
+    {
+        var config = new YamlRepoConfig(repositoryRoot).Load();
+        if (!config.IsSuccess)
+        {
+            return Result<IReadOnlyList<RuleDemotionNotice>>.Failure(config.Error);
+        }
+
+        var database = await RepositoryDatabase.OpenExistingAsync(repositoryRoot, GitRunner(), Executables(), new SystemClock(), cancellationToken)
+            .ConfigureAwait(false);
+        if (!database.IsSuccess)
+        {
+            return Result<IReadOnlyList<RuleDemotionNotice>>.Failure(database.Error);
+        }
+
+        if (database.Value is not { } connections)
+        {
+            return Result<IReadOnlyList<RuleDemotionNotice>>.Success([]);
+        }
+
+        var health = new RuleHealthService(new SqliteRuleHealthStore(connections), config.Value.Rules, new SystemClock());
+        return await new RuleHealthAfterMark(new YamlRuleFileStore(repositoryRoot, new GuardedFiles()), health)
+            .EvaluateAsync(ruleId, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The change of <c>tenet rule mode</c> for the repository at <paramref name="repositoryRoot"/> (SPEC.md §2, §5.5, §7.12;
+    /// DECISIONS W4-d T4.9): the rule files, the AGENTS.md block writer with the repo config's redaction, and the database,
+    /// opened only after the rule file is written and never created. No rule test, ast-grep or LLM; an invalid config is
+    /// the failure.
+    /// </summary>
+    internal static Result<IRuleModeChange> OpenRuleModeChange(string repositoryRoot)
+    {
+        var config = new YamlRepoConfig(repositoryRoot).Load();
+        if (!config.IsSuccess)
+        {
+            return Result<IRuleModeChange>.Failure(config.Error);
+        }
+
+        var redactor = Redactor.Create(config.Value.Redaction.ExtraPatterns);
+        if (!redactor.IsSuccess)
+        {
+            return Result<IRuleModeChange>.Failure(redactor.Error);
+        }
+
+        async Task<Result<RuleModeStores?>> OpenDatabaseAsync(CancellationToken cancellationToken)
+        {
+            var database = await RepositoryDatabase.OpenExistingAsync(repositoryRoot, GitRunner(), Executables(), new SystemClock(), cancellationToken)
+                .ConfigureAwait(false);
+            if (!database.IsSuccess)
+            {
+                return Result<RuleModeStores?>.Failure(database.Error);
+            }
+
+            return Result<RuleModeStores?>.Success(database.Value is { } connections
+                ? new RuleModeStores(new SqliteRuleHealthStore(connections), new SqliteRuleIndex(connections))
+                : null);
+        }
+
+        var files = new GuardedFiles();
+        var ruleFiles = new YamlRuleFileStore(repositoryRoot, files);
+        return Result<IRuleModeChange>.Success(
+            new RuleModeChange(ruleFiles, new AgentsBlockWriter(repositoryRoot, ruleFiles, files, redactor.Value), OpenDatabaseAsync, redactor.Value));
+    }
+
+    /// <summary>
+    /// The repo config of <c>tenet check</c> (SPEC.md §5.2): it loads, and its <c>redaction.extra_patterns</c> are valid; a
+    /// failure is a config error (exit 2, DECISIONS W4-d T4.5 (6)).
+    /// </summary>
+    internal static Result CheckRepoConfig(string repositoryRoot)
+    {
+        var config = new YamlRepoConfig(repositoryRoot).Load();
+        if (!config.IsSuccess)
+        {
+            return Result.Failure(config.Error);
+        }
+
+        var redactor = Redactor.Create(config.Value.Redaction.ExtraPatterns);
+        return redactor.IsSuccess ? Result.Success() : Result.Failure(redactor.Error);
+    }
+
+    /// <summary>
+    /// The objects of <c>tenet check</c> for the repository at <paramref name="repositoryRoot"/> (SPEC.md §7.8; DECISIONS
+    /// W4-d T4.5, W4-f T4.5-1 … T4.5-3, T5.1-3): its database, opened and migrated, and under <paramref name="ci"/> first
+    /// refused when git tracks it or it is a link (§5.7, T4.5-2); the hardened git client; the ast-grep at
+    /// <paramref name="astGrep"/>, each run limited to 30 s; the hit filters; the model of each violation from the recorded
+    /// AI edits, or <c>unknown</c> in CI; and the rule tests. Any failure here is exit 3. No LLM (R-SEC-14).
+    /// </summary>
+    internal static async Task<Result<CheckGraph>> OpenCheckAsync(string repositoryRoot, bool ci, AstGrepPaths astGrep, CancellationToken cancellationToken)
+    {
+        var config = new YamlRepoConfig(repositoryRoot).Load();
+        if (!config.IsSuccess)
+        {
+            return Result<CheckGraph>.Failure(config.Error);
+        }
+
+        var redactor = Redactor.Create(config.Value.Redaction.ExtraPatterns);
+        if (!redactor.IsSuccess)
+        {
+            return Result<CheckGraph>.Failure(redactor.Error);
+        }
+
+        var clock = new SystemClock();
+        var gitRunner = GitRunner();
+        var executables = Executables();
+        var database = await RepositoryDatabase.OpenAsync(
+            repositoryRoot, SqliteConnectionFactory.DefaultBusyTimeout, gitRunner, executables, checkTracked: ci, clock, cancellationToken).ConfigureAwait(false);
+        if (!database.IsSuccess)
+        {
+            return Result<CheckGraph>.Failure(database.Error);
+        }
+
+        var connections = database.Value;
+        var loggers = CreateLoggerFactory(repositoryRoot, redactor.Value, clock);
+        var files = new GuardedFiles();
+        var git = new GitClient(gitRunner, executables, repositoryRoot);
+        var index = new GitIndex(gitRunner, executables, repositoryRoot);
+        IModelAttributor attributor = ci ? new UnknownModelAttributor() : new AiEditLineAttributor(new SqliteAiEditStore(connections));
+        var runner = new CheckRunner(
+            new AstGrepCheckEngine(new TimeoutProcessRunner(new SystemProcessRunner(), AstGrepTimeout), astGrep),
+            CreateHitFilterChain(redactor.Value),
+            new SqliteViolationStore(connections),
+            new SqliteRuleHealthStore(connections),
+            attributor,
+            files,
+            redactor.Value,
+            clock,
+            loggers.CreateLogger<CheckRunner>());
+        var service = new CheckService(
+            new YamlRuleFileStore(repositoryRoot, files),
+            new CheckTargetSelector(git, git, index, index, repositoryRoot),
+            runner,
+            CreateRuleTestSuite(repositoryRoot, astGrep),
+            new RuleHealthService(new SqliteRuleHealthStore(connections), config.Value.Rules, clock),
+            repositoryRoot,
+            config.Value.Checks.ChangedLinesOnly);
+        return Result<CheckGraph>.Success(new CheckGraph(service, loggers));
+    }
+
+    // The output formats of tenet check, picked by --format (R-PAT-3).
+    private static Dictionary<CheckFormat, ICheckReportWriter> CheckWriters() => new()
+    {
+        [CheckFormat.Text] = new CheckTextWriter(new FailureMessageRenderer()),
+        [CheckFormat.Json] = new CheckJsonWriter(),
+        [CheckFormat.Github] = new CheckGithubWriter(),
+    };
+
+    private static GitClient CreateGitClient(string repositoryRoot, IExecutableLocator executables) =>
+        new(GitRunner(), executables, repositoryRoot);
 
     private static TimeoutProcessRunner GitRunner() => new(new SystemProcessRunner(), GitTimeout);
+
+    /// <summary>
+    /// Finds git in PATH only, never in the current folder (DECISIONS G4-b). One per object graph: it keeps what it
+    /// found, so a graph looks for git once.
+    /// </summary>
+    internal static PathExecutableLocator Executables() => new(new ProcessEnvironmentVariables());
 
     // The first setup that applies is used: the managers first, plain .git/hooks last (SPEC.md §7.11).
     private static IGitHookSetup[] CreateGitHookSetups(GuardedFiles files, GuardedDeletions deletions)

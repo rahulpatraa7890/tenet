@@ -301,6 +301,7 @@ public sealed class RuleFileParserTests
     [Theory]
     [InlineData("  - kind: chat\n    session: 0f3c2a9e-7b41-4d2e-9a6c-5e8b1d4f7a20\n", "  - kind: review\n    session: 0f3c2a9e-7b41-4d2e-9a6c-5e8b1d4f7a20\n")]
     [InlineData("  - kind: chat\n    session: 0f3c2a9e-7b41-4d2e-9a6c-5e8b1d4f7a20\n", "  - kind: imported\n    pack: ../x\n    source_rule: a\n")]
+    [InlineData("  - kind: chat\n    session: 0f3c2a9e-7b41-4d2e-9a6c-5e8b1d4f7a20\n", "  - kind: imported\n    pack: acme\n    source_rule: \"2024\"\n")]
     [InlineData("  - kind: chat\n    session: 0f3c2a9e-7b41-4d2e-9a6c-5e8b1d4f7a20\n", "  - kind: words\n    by: \"a\\nb\"\n")]
     [InlineData("  - kind: chat\n    session: 0f3c2a9e-7b41-4d2e-9a6c-5e8b1d4f7a20\n", "  - kind: chat\n")]
     [InlineData("  - kind: chat\n    session: 0f3c2a9e-7b41-4d2e-9a6c-5e8b1d4f7a20\n", "  - session: 0f3c2a9e-7b41-4d2e-9a6c-5e8b1d4f7a20\n")]

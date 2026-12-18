@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Tenet.Agent.Learning;
 using Tenet.Agent.Llm;
+using Tenet.Checks.AstGrep;
 using Tenet.Core.Config;
 using Tenet.Core.Processes;
 using Tenet.Core.Redaction;
@@ -26,6 +27,10 @@ internal sealed partial class LearnHandler
 
     private static readonly string[] LearnArguments = ["learn"];
 
+    // DECISIONS P3-11 (k): the line of tenet learn --rule until PLAN T3.11b adds the confirmation dialogue.
+    private const string RuleNeedsDialogue =
+        "tenet: learn --rule needs its confirmation dialogue, which comes with PLAN T3.11b; nothing was sent.";
+
     private static readonly HashSet<ErrorCode> ConfigErrors =
         [ErrorCode.ConfigInvalid, ErrorCode.FileNotFound, ErrorCode.DatabaseNewerThanTenet];
 
@@ -33,38 +38,73 @@ internal sealed partial class LearnHandler
     private readonly TextWriter error;
     private readonly Func<string> workingDirectory;
     private readonly ConfigFolders configFolders;
+    private readonly AstGrepPaths astGrep;
     private readonly ILearnLlm llm;
     private readonly IDetachedTenetStarter starter;
 
     public LearnHandler(
-        TextWriter output, TextWriter error, Func<string> workingDirectory, ConfigFolders configFolders, ILearnLlm llm, IDetachedTenetStarter starter)
+        TextWriter output,
+        TextWriter error,
+        Func<string> workingDirectory,
+        ConfigFolders configFolders,
+        AstGrepPaths astGrep,
+        ILearnLlm llm,
+        IDetachedTenetStarter starter)
     {
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
         ArgumentNullException.ThrowIfNull(workingDirectory);
         ArgumentNullException.ThrowIfNull(configFolders);
+        ArgumentNullException.ThrowIfNull(astGrep);
         ArgumentNullException.ThrowIfNull(llm);
         ArgumentNullException.ThrowIfNull(starter);
         this.output = output;
         this.error = error;
         this.workingDirectory = workingDirectory;
         this.configFolders = configFolders;
+        this.astGrep = astGrep;
         this.llm = llm;
         this.starter = starter;
     }
 
     public async Task<int> RunAsync(bool detach, CancellationToken cancellationToken)
     {
-        if (TenetFolder.FindRepositoryRoot(workingDirectory()) is not { } repoRoot)
+        if (await FindRepositoryAsync().ConfigureAwait(false) is not { } repoRoot)
         {
-            await error.WriteLineAsync(
-                "tenet: no Tenet repository here: run tenet learn inside a git repository that has a .tenet folder (tenet init).").ConfigureAwait(false);
             return VerbExitCode.UsageOrConfigError;
         }
 
         return detach
             ? await StartInBackgroundAsync(repoRoot).ConfigureAwait(false)
             : await LearnAsync(repoRoot, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// <c>tenet learn --rule</c> (SPEC.md §7.17; DECISIONS P3-11 (a), (k), (l)): the repository is found first; the
+    /// developer's confirmation dialogue comes with PLAN T3.11b, so until then the run stops here with exit 2, before any
+    /// config, database or LLM client is opened.
+    /// </summary>
+    public async Task<int> RunRuleAsync(CancellationToken cancellationToken)
+    {
+        if (await FindRepositoryAsync().ConfigureAwait(false) is null)
+        {
+            return VerbExitCode.UsageOrConfigError;
+        }
+
+        await error.WriteLineAsync(RuleNeedsDialogue.AsMemory(), cancellationToken).ConfigureAwait(false);
+        return VerbExitCode.UsageOrConfigError;
+    }
+
+    private async Task<string?> FindRepositoryAsync()
+    {
+        if (TenetFolder.FindRepositoryRoot(workingDirectory()) is { } repoRoot)
+        {
+            return repoRoot;
+        }
+
+        await error.WriteLineAsync(
+            "tenet: no Tenet repository here: run tenet learn inside a git repository that has a .tenet folder (tenet init).").ConfigureAwait(false);
+        return null;
     }
 
     private async Task<int> StartInBackgroundAsync(string repoRoot)
@@ -98,7 +138,7 @@ internal sealed partial class LearnHandler
 
         var llmConfig = userConfig.Value.Llm;
         var opened = await RepositoryGraph.OpenAsync(
-                repoRoot, SqliteConnectionFactory.DefaultBusyTimeout, new TimeoutProcessRunner(new SystemProcessRunner(), GitTimeout), checkTracked: true, cancellationToken)
+                repoRoot, SqliteConnectionFactory.DefaultBusyTimeout, new TimeoutProcessRunner(new SystemProcessRunner(), GitTimeout), CompositionRoot.Executables(), checkTracked: true, cancellationToken)
             .ConfigureAwait(false);
         if (!opened.IsSuccess)
         {
@@ -112,7 +152,7 @@ internal sealed partial class LearnHandler
             return await FailAsync(clients.Error, failure => Failed(graph.CreateLogger<LearnHandler>(), failure.Message)).ConfigureAwait(false);
         }
 
-        var run = await graph.Learn(clients.Value).RunAsync(cancellationToken).ConfigureAwait(false);
+        var run = await graph.Learn(clients.Value, astGrep).RunAsync(cancellationToken).ConfigureAwait(false);
         return await ReportAsync(run).ConfigureAwait(false);
     }
 
@@ -134,6 +174,7 @@ internal sealed partial class LearnHandler
         else
         {
             await output.WriteLineAsync(LearnMessages.Summary(run)).ConfigureAwait(false);
+            await output.WriteLineAsync(LearnMessages.Candidates(run)).ConfigureAwait(false);
             if (run.Refused > 0)
             {
                 await error.WriteLineAsync(LearnMessages.Refused(run.Refused)).ConfigureAwait(false);

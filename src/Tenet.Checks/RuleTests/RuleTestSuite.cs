@@ -93,7 +93,7 @@ public sealed class RuleTestSuite
     private async Task<Result<RuleTestOutcome>> TestAsync(RuleFile rule, RuleTestFile? tests, CancellationToken cancellationToken) =>
         tests is null
             ? Result<RuleTestOutcome>.Success(NotTested(rule.Id, $"no test file {TestFilePath(rule.Id)}"))
-            : await tester.TestAsync(rule.Check, tests, cancellationToken).ConfigureAwait(false);
+            : await tester.TestAsync(rule.Check, rule.Fix, tests, cancellationToken).ConfigureAwait(false);
 
     private static RuleTestOutcome NotTested(string ruleId, string problem) => new(ruleId, 0, 0, [problem]);
 

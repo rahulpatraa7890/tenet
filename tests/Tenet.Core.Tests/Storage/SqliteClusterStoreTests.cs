@@ -343,6 +343,26 @@ public sealed class SqliteClusterStoreTests : IAsyncLifetime
         Assert.Equal(ClusterStatus.Proposed, (await Store.GetAsync(cluster, Token)).Value!.Status);
     }
 
+    // SPEC.md §9 "Rule generation in learn", DECISIONS P3-7 (a): every proposed cluster without a candidate, oldest first
+    // by id, whatever its language or creation time.
+    [Fact]
+    public async Task FR07_ListAwaitingGeneration_ReturnsProposedClustersWithoutACandidate_ById()
+    {
+        var first = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 0)), Created.AddMinutes(9));
+        var open = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 1)));
+        var withCandidate = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 2)));
+        var closed = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 3)));
+        var python = await ClusterWith(await fixture.StoreAsync(fixture.Chat(TestKeys.Session1, 4, language: "python")));
+        await Database.ExecuteAsync($"UPDATE clusters SET status = 'proposed' WHERE id IN ({first}, {withCandidate}, {python});");
+        await Database.ExecuteAsync($"UPDATE clusters SET status = 'closed' WHERE id = {closed};");
+        Assert.NotNull((await new SqliteRuleCandidateStore(Database.Connections).AddAsync(Candidate(withCandidate), Token)).Value);
+
+        var listed = (await Store.ListAwaitingGenerationAsync(Token)).Value;
+
+        Assert.Equal([first, python], listed.Select(cluster => cluster.Id));
+        Assert.DoesNotContain(open, listed.Select(cluster => cluster.Id));
+    }
+
     [Fact]
     public async Task CloseNotExpressible_OfAnUnknownCluster_ReturnsFalse()
     {
@@ -358,6 +378,13 @@ public sealed class SqliteClusterStoreTests : IAsyncLifetime
     }
 
     private static CancellationToken Token => StoreDatabase.Token;
+
+    private NewRuleCandidate Candidate(long cluster) => NewRuleCandidate.Learned(
+        cluster,
+        new NewCandidateRule(
+            "a", Database.Redact("s"), Database.Redact("r"), "typescript", [Database.Redact("**/*.ts")],
+            Database.Redact("{\"pattern\":\"x\"}"), null, null, Database.Redact("m")),
+        Database.Redact("{}"));
 
     private NewCluster NewCluster(string ruleStatement) => new(Database.Redact(ruleStatement), Created);
 

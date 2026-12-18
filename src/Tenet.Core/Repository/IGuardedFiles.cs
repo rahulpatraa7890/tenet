@@ -15,4 +15,11 @@ public interface IGuardedFiles
 
     /// <summary>Replaces <paramref name="path"/> with <paramref name="text"/> as a whole-file write, creating its folders.</summary>
     Result WriteText(string baseFolder, string path, string text, bool executable);
+
+    /// <summary>
+    /// Creates <paramref name="path"/> with <paramref name="text"/> as the same whole-file write, creating its folders, but
+    /// never replaces a file: when one exists, also one that appears during the write, it fails with FileExists and writes
+    /// nothing (a new rule file, SPEC.md §7.7; DECISIONS P3-9 w). The new file is not executable.
+    /// </summary>
+    Result CreateText(string baseFolder, string path, string text);
 }

@@ -93,7 +93,18 @@ internal sealed class GuardedFiles : IGuardedFiles
     /// executable on Unix when <paramref name="executable"/> is true, and is created only if nothing (not even a dangling
     /// link) is there.
     /// </summary>
-    public Result WriteText(string baseFolder, string path, string text, bool executable)
+    public Result WriteText(string baseFolder, string path, string text, bool executable) =>
+        Write(baseFolder, path, text, executable, createNew: false);
+
+    /// <summary>
+    /// Creates <paramref name="path"/> with <paramref name="text"/> through the same temporary file, but never replaces a file
+    /// (DECISIONS P3-9 w): a file there before the write, or one that appears before the final move, fails with FileExists.
+    /// The move without overwrite is the operating system's own check, so a file created meanwhile is not replaced.
+    /// </summary>
+    public Result CreateText(string baseFolder, string path, string text) =>
+        Write(baseFolder, path, text, executable: false, createNew: true);
+
+    private Result Write(string baseFolder, string path, string text, bool executable, bool createNew)
     {
         if (Refuse(baseFolder, path) is { } refused)
         {
@@ -118,6 +129,10 @@ internal sealed class GuardedFiles : IGuardedFiles
         {
             CreateFolders(baseFolder, folder);
             var exists = File.Exists(fullPath);
+            if (createNew && (exists || Directory.Exists(fullPath)))
+            {
+                return Result.Failure(AlreadyThere(path));
+            }
 
             // Checked once more after the folders are made and before the temporary file is written: a link created since the
             // first check is refused. A link made after this check is not followed either: the move replaces a link itself
@@ -155,15 +170,23 @@ internal sealed class GuardedFiles : IGuardedFiles
             }
 
             beforeStep(WriteStep.Move);
-            File.Move(temporary, fullPath, overwrite: exists);
+            File.Move(temporary, fullPath, overwrite: exists && !createNew);
             return Result.Success();
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             DeleteQuietly(temporary);
+            if (createNew && (File.Exists(fullPath) || Directory.Exists(fullPath)))
+            {
+                return Result.Failure(AlreadyThere(path));
+            }
+
             return Result.Failure(new Error(ErrorCode.FileWriteFailed, $"{path} cannot be written: {exception.Message}"));
         }
     }
+
+    private static Error AlreadyThere(string path) =>
+        new(ErrorCode.FileExists, $"{path} already exists and is never replaced; nothing was written.");
 
     // Removes a temporary file left by a failed write.
     private static void DeleteQuietly(string temporary)

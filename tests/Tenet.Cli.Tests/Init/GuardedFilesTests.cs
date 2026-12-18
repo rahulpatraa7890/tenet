@@ -312,6 +312,53 @@ public sealed class GuardedFilesTests : IDisposable
         Assert.Equal(UnixFileMode.None, modeWhileWriting & ~(UnixFileMode.UserRead | UnixFileMode.UserWrite));
     }
 
+    // DECISIONS P3-9 (w): CreateText is the whole-file write that never replaces a file (a new rule file).
+    [Fact]
+    public void Create_NewFile_CreatesItsFoldersAndTheExactText()
+    {
+        var path = Path.Combine(root, "a", "b", "new.yml");
+
+        var result = files.CreateText(root, path, "one\n");
+
+        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
+        Assert.Equal("one\n", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void Create_ExistingFile_FailsWithFileExists_AndKeepsIt()
+    {
+        var path = Path.Combine(root, "x.yml");
+        File.WriteAllText(path, "old");
+
+        var result = files.CreateText(root, path, "new");
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCode.FileExists, result.Error.Code);
+        Assert.Equal("old", File.ReadAllText(path));
+        Assert.Equal(["x.yml"], Directory.GetFiles(root).Select(Path.GetFileName));
+    }
+
+    // A file that appears after the first check, just before the move, is still not replaced.
+    [Fact]
+    public void Create_AFileThatAppearsBeforeTheMove_IsNotReplaced()
+    {
+        var path = Path.Combine(root, "x.yml");
+        var racing = new GuardedFiles(step =>
+        {
+            if (step == WriteStep.Move)
+            {
+                File.WriteAllText(path, "theirs");
+            }
+        });
+
+        var result = racing.CreateText(root, path, "mine");
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorCode.FileExists, result.Error.Code);
+        Assert.Equal("theirs", File.ReadAllText(path));
+        Assert.Equal(["x.yml"], Directory.GetFiles(root).Select(Path.GetFileName));
+    }
+
     // A hard link needs no special rights: `mklink /H` on Windows, `ln` elsewhere.
     private static void CreateHardLink(string link, string target)
     {

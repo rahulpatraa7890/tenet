@@ -14,12 +14,30 @@ namespace Tenet.Checks.Tests.AstGrep;
 public sealed class AstGrepEngineIntegrationTests
 {
     private const string ConsoleLog = """{"pattern": "console.log($$$)"}""";
+    private const string ConsoleLogArgs = """{"pattern": "console.log($$$A)"}""";
     private const string PrintCall = """{"pattern": "print($A)"}""";
 
     private readonly AstGrepCheckEngine engine =
         new(new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(60)), PinnedAstGrep.Paths);
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    // SPEC.md §7.8 step 2; DECISIONS W4-f T4.15-1, T4.3-6: in the same single run, a rule run with its fix gives each hit
+    // the concrete replacement, never the template with its $ variables; a rule without a fix gives none.
+    [Fact]
+    public async Task FR24_ARuleRunWithItsFix_GivesEachHitTheConcreteReplacement()
+    {
+        using var repo = new ScratchFolder();
+        repo.Write("a.ts", "console.log(order);\nconsole.log(1);\n");
+
+        var result = await engine.RunAsync(
+            [PinnedAstGrep.Rule("r1", ConsoleLogArgs) with { Fix = "logger.info($$$A)" }, PinnedAstGrep.Rule("r2", ConsoleLogArgs)], repo.Root, ["a.ts"], Token);
+
+        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
+        Assert.Equal(
+            [new Hit("r1", "a.ts", 1, "logger.info(order)"), new Hit("r2", "a.ts", 1), new Hit("r1", "a.ts", 2, "logger.info(1)"), new Hit("r2", "a.ts", 2)],
+            result.Value);
+    }
 
     // ast-grep otherwise reads sgconfig.yml from its working directory; an invalid one would stop every scan.
     [Fact]

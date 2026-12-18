@@ -37,9 +37,9 @@ internal sealed class BacktestRepository : IDisposable
         return new RuleCheck("no-console", "typescript", files, document.RootElement.Clone());
     }
 
-    public GitClient Client() => new(Runner(), Root);
+    public GitClient Client() => new(Runner(), GitLocators.OnPath(), Root);
 
-    public GitIndex Index() => new(Runner(), Root);
+    public GitIndex Index() => new(Runner(), GitLocators.OnPath(), Root);
 
     public AstGrepCheckEngine Engine() => new(Runner(), AstGrep);
 

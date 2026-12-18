@@ -17,6 +17,7 @@ public sealed partial class LearnService
     private readonly ICorrectionDetector silent;
     private readonly ICorrectionDetector chat;
     private readonly IClusterer clusterer;
+    private readonly CandidateProposer proposer;
     private readonly LlmUsageTally usage;
     private readonly ILogger<LearnService> logger;
 
@@ -29,6 +30,7 @@ public sealed partial class LearnService
         ICorrectionDetector silent,
         ICorrectionDetector chat,
         IClusterer clusterer,
+        CandidateProposer proposer,
         LlmUsageTally usage,
         ILogger<LearnService> logger)
     {
@@ -36,12 +38,14 @@ public sealed partial class LearnService
         ArgumentNullException.ThrowIfNull(silent);
         ArgumentNullException.ThrowIfNull(chat);
         ArgumentNullException.ThrowIfNull(clusterer);
+        ArgumentNullException.ThrowIfNull(proposer);
         ArgumentNullException.ThrowIfNull(usage);
         ArgumentNullException.ThrowIfNull(logger);
         this.lease = lease;
         this.silent = silent;
         this.chat = chat;
         this.clusterer = clusterer;
+        this.proposer = proposer;
         this.usage = usage;
         this.logger = logger;
     }
@@ -84,6 +88,7 @@ public sealed partial class LearnService
         else
         {
             SummaryLogged(logger, LearnMessages.Summary(run));
+            SummaryLogged(logger, LearnMessages.Candidates(run));
         }
 
         CostLogged(logger, LearnMessages.CostLine(run.Usage));
@@ -113,25 +118,44 @@ public sealed partial class LearnService
         }
 
         var run = clustered.Value;
-        return new LearnRun(
-            run.BudgetUsedUp ? LearnOutcome.BudgetUsedUp : LearnOutcome.Done,
+        if (run.BudgetUsedUp)
+        {
+            // DECISIONS P2-32 (c): a used-up budget runs no later step.
+            return Clustered(LearnOutcome.BudgetUsedUp, silentFound, chatFound, run, new CandidateRun(0, 0, false), failure: null);
+        }
+
+        // DECISIONS P3-7: rule generation runs after clustering; refused corrections do not stop it.
+        var generated = await proposer.ProposeAsync(cancellationToken).ConfigureAwait(false);
+        if (!generated.IsSuccess)
+        {
+            return Clustered(LearnOutcome.Failed, silentFound, chatFound, run, new CandidateRun(0, 0, false), generated.Error);
+        }
+
+        var outcome = generated.Value.BudgetUsedUp ? LearnOutcome.BudgetUsedUp : LearnOutcome.Done;
+        return Clustered(outcome, silentFound, chatFound, run, generated.Value, failure: null);
+    }
+
+    private LearnRun Clustered(LearnOutcome outcome, int silentFound, int chatFound, ClusteringRun run, CandidateRun candidates, Error? failure) =>
+        new(
+            outcome,
             TookLease: true,
             silentFound,
             chatFound,
             run.Clustered,
             run.Proposed,
             run.Refused,
-            Failure: null,
+            candidates.Proposed,
+            candidates.NotExpressible,
+            failure,
             usage.Totals);
-    }
 
     // R-LLM-6: a used-up budget is a clean stop, not a failure.
     private LearnRun Stop(Error error, int silentFound, int chatFound) => error.Code == ErrorCode.LlmBudgetUsedUp
-        ? new LearnRun(LearnOutcome.BudgetUsedUp, true, silentFound, chatFound, 0, 0, 0, null, usage.Totals)
-        : new LearnRun(LearnOutcome.Failed, true, silentFound, chatFound, 0, 0, 0, error, usage.Totals);
+        ? new LearnRun(LearnOutcome.BudgetUsedUp, true, silentFound, chatFound, 0, 0, 0, 0, 0, null, usage.Totals)
+        : new LearnRun(LearnOutcome.Failed, true, silentFound, chatFound, 0, 0, 0, 0, 0, error, usage.Totals);
 
     private LearnRun Empty(LearnOutcome outcome, bool tookLease, Error? failure) =>
-        new(outcome, tookLease, 0, 0, 0, 0, 0, failure, usage.Totals);
+        new(outcome, tookLease, 0, 0, 0, 0, 0, 0, 0, failure, usage.Totals);
 
     [LoggerMessage(EventId = 80, Level = LogLevel.Information,
         Message = "tenet learn is already running in this repository (its lease is held and live); this run did nothing.")]

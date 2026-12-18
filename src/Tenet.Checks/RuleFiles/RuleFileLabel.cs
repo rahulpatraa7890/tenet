@@ -53,6 +53,14 @@ internal sealed class RuleFileLabel
     public static RuleFileLabel ForCandidate() =>
         new("the generated rule", ErrorCode.RuleInvalid, RuleFileFormat, "the generated rule", "the generated rule");
 
+    /// <summary>The label of the YAML a developer edits in <c>tenet review</c>: its errors are RuleInvalid (SPEC.md §7.7; DECISIONS P3-9 (l)).</summary>
+    public static RuleFileLabel ForEdit() => new(
+        "the edited rule",
+        ErrorCode.RuleInvalid,
+        "The edited rule holds only summary, rationale, files, rule and message (SPEC.md §7.7).",
+        "the edited rule",
+        "the edited rule");
+
     public Error Invalid(string problem) => new(code, $"{Path}: {problem}");
 
     public Error InvalidAt(Mark mark, string problem) =>

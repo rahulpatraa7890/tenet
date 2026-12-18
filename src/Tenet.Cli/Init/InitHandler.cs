@@ -1,4 +1,5 @@
 using Tenet.Core.Init;
+using Tenet.Core.Text;
 
 namespace Tenet.Cli.Init;
 

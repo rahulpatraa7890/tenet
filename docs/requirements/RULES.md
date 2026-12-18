@@ -128,7 +128,7 @@ Use the pattern named here for the situation named here. Do not add a pattern th
 | R-TEST-6 | Every generated ast-grep rule used in a test is run through the real pinned ast-grep binary at least once in the test suite (integration test, may be tagged `Integration`). |
 | R-TEST-7 | A bug fix starts with a test that reproduces the bug. |
 | R-TEST-8 | A test must not be deleted, skipped or weakened to make a build pass. If a test is wrong, say so and ask. |
-| R-TEST-9 | `dotnet build` and `dotnet test` must pass with zero warnings before every commit. |
+| R-TEST-9 | Before every commit, `dotnet build` must pass with zero warnings and the tests of every test project the change touches, with the architecture test, must pass. The full `dotnet test` must pass in CI on Windows, macOS and Linux on the pushed branch before review or merge, and on `merge/queue` before `main` moves (owner, DECISIONS W-c). |
 | R-TEST-10 | Hook, git-hook and path-handling tests run in CI on Windows, macOS and Linux. They cover PowerShell and bash invocation, paths with spaces, CRLF checkouts and LF hook scripts. |
 | R-TEST-11 | Every security rule R-SEC-9 … R-SEC-15 has a test that tries to break it with a hostile fixture (a repo config with an LLM endpoint, a git config that runs a marker script, a rule file with a custom language, an over-long rule message). |
 
@@ -138,7 +138,7 @@ Use the pattern named here for the situation named here. Do not add a pattern th
 
 | Id | Rule |
 |---|---|
-| R-SEC-1 | Everything passes through `IRedactor` before it is written to the database, a log, a file or an LLM request. The store interfaces accept only redacted types (`Redacted<T>`), so skipping redaction does not compile. |
+| R-SEC-1 | Everything passes through `IRedactor` before it is written to the database, a log, a file, an LLM request or a failure message (SPEC.md §4.3). The store interfaces accept only redacted types (`Redacted<T>`), so skipping redaction does not compile. |
 | R-SEC-2 | API keys are read from environment variables only. They are never written to config, logs, the database, test fixtures or rule files. |
 | R-SEC-3 | The only outbound network calls are to the LLM endpoint in the user config. No telemetry, no crash reporting, no update checks, no other hosts. |
 | R-SEC-4 | An LLM request contains only what SPEC.md §9 lists for that call. Never a whole transcript or a whole file. |
@@ -233,7 +233,7 @@ Added at the owner's request on 2026-11-25.
 | R-REV-1 | From PLAN.md task T0.10 onward, each task is committed on its own branch `task/T<phase>.<n>`. It reaches `main` only after a review by someone other than its author: the owner, another developer, or a separate AI agent that starts with fresh context and did not write the change. |
 | R-REV-2 | The reviewer checks the change against the task's "Done when", SPEC.md and every section of this file, and cites rules by id. The reviewer runs the build and the tests; reading the diff is not enough. |
 | R-REV-3 | Every finding is either fixed or answered in writing. The author does not close a finding by deleting or weakening a test or a check (R-TEST-8). |
-| R-REV-4 | Changes to security-sensitive code need the **owner's** review, not only an agent's: `GitClient`, config loading, the rule file loader, the rule pack reader and writer, the `tenet fix` file writer, the history importer, hook adapters (including the pre-edit note) and anything `tenet init` writes, redaction, LLM request building, and release or CI workflows. |
+| R-REV-4 | Changes to security-sensitive code need the **owner's** review, not only an agent's: `GitClient`, config loading, the rule file loader, the rule pack reader and writer, the `tenet fix` file writer, the history importer, hook adapters (including the pre-edit note) and anything `tenet init` writes, the HANDOFF.md writer, redaction, LLM request building, and release or CI workflows. |
 | R-REV-5 | A review covers one task. A change that mixes several tasks or unrelated edits is sent back to be split (R-GIT-1). |
 | R-REV-6 | A commit reaches `main` on GitHub only after CI was green on that exact commit: build and test on Windows, macOS and Linux, and the AOT publish for all eight RIDs (owner, 2026-11-27). The merge result is pushed to a branch first; `main` is then fast-forwarded to it. GitHub branch protection on `main` enforces this (required status checks, no force push, no deletion). Only the owner can turn it on; the rule is in force from the day the owner does, and that date is recorded in `docs/DECISIONS.md`. |
 

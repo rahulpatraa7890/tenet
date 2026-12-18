@@ -1,0 +1,37 @@
+﻿tenet: 11 rules broken
+[db-via-repository] src/routes/r0.ts:3
+  Database access belongs in src/repositories/. Move this call into a repository
+  function and call that from the route.
+  False alarm? tenet wrong 103 --reason mismatch|not-wanted
+[no-console-log] src/routes/r0.ts:6
+  Use logger.info from src/log.ts instead of console.log.
+  False alarm? tenet wrong 106 --reason mismatch|not-wanted
+[db-via-repository] src/routes/r0.ts:9
+  Database access belongs in src/repositories/. Move this call into a repository
+  function and call that from the route.
+  False alarm? tenet wrong 109 --reason mismatch|not-wanted
+[db-via-repository] src/routes/r1.ts:1
+  Database access belongs in src/repositories/. Move this call into a repository
+  function and call that from the route.
+  False alarm? tenet wrong 101 --reason mismatch|not-wanted
+[no-console-log] src/routes/r1.ts:4
+  Use logger.info from src/log.ts instead of console.log.
+  False alarm? tenet wrong 104 --reason mismatch|not-wanted
+[db-via-repository] src/routes/r1.ts:7
+  Database access belongs in src/repositories/. Move this call into a repository
+  function and call that from the route.
+  False alarm? tenet wrong 107 --reason mismatch|not-wanted
+[no-console-log] src/routes/r1.ts:10
+  Use logger.info from src/log.ts instead of console.log.
+  False alarm? tenet wrong 110 --reason mismatch|not-wanted
+[no-console-log] src/routes/r2.ts:2
+  Use logger.info from src/log.ts instead of console.log.
+  False alarm? tenet wrong 102 --reason mismatch|not-wanted
+[db-via-repository] src/routes/r2.ts:5
+  Database access belongs in src/repositories/. Move this call into a repository
+  function and call that from the route.
+  False alarm? tenet wrong 105 --reason mismatch|not-wanted
+[no-console-log] src/routes/r2.ts:8
+  Use logger.info from src/log.ts instead of console.log.
+  False alarm? tenet wrong 108 --reason mismatch|not-wanted
+… and 1 more (run tenet check)

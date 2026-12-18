@@ -35,11 +35,11 @@ internal sealed class TempGitRepository : IDisposable
 
     /// <summary>A GitIndex on this repository with a generous time limit.</summary>
     public GitIndex Index() =>
-        new(new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(60)), Root);
+        new(new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(60)), GitLocators.OnPath(), Root);
 
     /// <summary>A GitClient on this repository with a generous time limit.</summary>
     public GitClient Client() =>
-        new(new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(60)), Root);
+        new(new TimeoutProcessRunner(new SystemProcessRunner(), TimeSpan.FromSeconds(60)), GitLocators.OnPath(), Root);
 
     /// <summary>Writes a file with LF line ends, creating its folders.</summary>
     public void Write(string relativePath, string content)

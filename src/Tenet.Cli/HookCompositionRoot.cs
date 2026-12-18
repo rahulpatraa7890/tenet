@@ -65,7 +65,12 @@ internal static class HookCompositionRoot
     {
         var elapsed = Stopwatch.GetElapsedTime(startTimestamp);
         var settings = new HookSettings(
-            WorkBudget(elapsed), MaximumHookTime, new TimeoutProcessRunner(new SystemProcessRunner(), MaximumHookTime), startTimestamp, new SystemProcessRunner());
+            WorkBudget(elapsed),
+            MaximumHookTime,
+            new TimeoutProcessRunner(new SystemProcessRunner(), MaximumHookTime),
+            new PathExecutableLocator(new ProcessEnvironmentVariables()),
+            startTimestamp,
+            new SystemProcessRunner());
         return Guard(() => RunAsync(args, openInput, output, error, workingDirectory, settings), WatchdogLimit(elapsed));
     }
 
@@ -91,6 +96,7 @@ internal static class HookCompositionRoot
             workBudget,
             workBudget > MaximumHookTime ? workBudget : MaximumHookTime,
             gitRunner ?? new TimeoutProcessRunner(new SystemProcessRunner(), MaximumHookTime),
+            new PathExecutableLocator(new ProcessEnvironmentVariables()),
             Stopwatch.GetTimestamp(),
             learnStarter);
         return Guard(() => RunAsync(args, openInput, output, error, workingDirectory, settings), watchdogLimit);
@@ -204,7 +210,7 @@ internal static class HookCompositionRoot
         }
 
         var opened = await RepositoryGraph.OpenAsync(
-            repoRoot, HookBusyTimeout, settings.GitRunner, TrackedCheckEvents.Contains(request.Event), cancellationToken).ConfigureAwait(false);
+            repoRoot, HookBusyTimeout, settings.GitRunner, settings.Executables, TrackedCheckEvents.Contains(request.Event), cancellationToken).ConfigureAwait(false);
         if (!opened.IsSuccess)
         {
             return Result<HookResponse>.Failure(opened.Error);

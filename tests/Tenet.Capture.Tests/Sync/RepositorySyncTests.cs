@@ -281,5 +281,7 @@ public sealed class RepositorySyncTests : IAsyncLifetime
             throw new InvalidOperationException("Sync does not ask for git's version.");
 
         public Task<Result<bool>> HasHeadCommitAsync(CancellationToken cancellationToken) => Task.FromResult(Result<bool>.Success(true));
+
+        public Task<Result<string?>> UserNameAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("Not used here.");
     }
 }
