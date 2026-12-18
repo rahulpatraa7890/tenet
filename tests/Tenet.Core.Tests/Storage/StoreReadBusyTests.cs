@@ -59,7 +59,7 @@ public sealed class StoreReadBusyTests : IAsyncLifetime
 
     [Fact]
     public async Task HandoffStore_ListUpdatedSince_WhileLocked_ReturnsDatabaseBusy() =>
-        AssertBusy(await new SqliteHandoffStore(shortWait).ListUpdatedSinceAsync(DateTimeOffset.UnixEpoch, Token));
+        AssertBusy(await new SqliteHandoffStore(shortWait).ListUpdatedSinceAsync(DateTimeOffset.UnixEpoch, 10, Token));
 
     [Fact]
     public async Task HandoffStore_ListEditedFiles_WhileLocked_ReturnsDatabaseBusy() =>

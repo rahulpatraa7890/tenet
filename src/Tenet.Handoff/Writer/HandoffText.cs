@@ -12,7 +12,7 @@ namespace Tenet.Handoff.Writer;
 /// and LF become <c> ⏎ </c>, every other control character and DEL is written as <c>\xHH</c>, and every format character,
 /// U+2028 and U+2029 as <c>\u{XXXX}</c>, as <c>doctor</c> prints repository text (§7.14). No line can then start with
 /// anything but the fixed labels. Lists are joined with <c>; </c>. Caps: 20 done items, 50 files, 300 characters per
-/// item (counted on the escaped text, a surrogate pair never split), and the whole file at most 64 KiB of UTF-8, the
+/// item (counted on the escaped text, cut only between whole escapes and never inside a surrogate pair), and the whole file at most 64 KiB of UTF-8, the
 /// oldest sessions dropped first. Until T5.5 each section ends with an empty warnings line for its model.
 /// </summary>
 public static class HandoffText
@@ -36,10 +36,18 @@ public static class HandoffText
     private const string UnknownModel = "unknown";
 
     /// <summary>
-    /// The file for <paramref name="sections"/>, given newest first: as many of the newest as fit in <see cref="MaxBytes"/>;
-    /// with none, <c># Handoff</c> and <c>No session in the last 7 days.</c>
+    /// The most sections the file can hold: even the smallest section (one-character id, tool and model, no data) does not
+    /// fit more often than this in <see cref="MaxBytes"/>, so the writer reads no more rows (T5.4 review).
     /// </summary>
-    public static string Render(IReadOnlyList<HandoffSection> sections)
+    public static readonly int MaxSections =
+        MaxBytes / Encoding.UTF8.GetByteCount(Section("x", "x", "x", DateTimeOffset.UnixEpoch, NoData, NoData, NoData, NoData, NoData));
+
+    /// <summary>
+    /// The file for <paramref name="sections"/>, given newest first: as many of the newest as fit in <see cref="MaxBytes"/>;
+    /// with none, <c># Handoff</c> and <c>No session in the last 7 days.</c> The sections are read one at a time and no
+    /// further once the file is full.
+    /// </summary>
+    public static string Render(IEnumerable<HandoffSection> sections)
     {
         ArgumentNullException.ThrowIfNull(sections);
         var text = new StringBuilder(Header);
@@ -63,24 +71,33 @@ public static class HandoffText
         return written == 0 ? NoSession : text.ToString();
     }
 
+    private static string Section(HandoffSection section) => Section(
+        Item(section.SessionId) ?? NoData,
+        Item(section.Tool) ?? NoData,
+        Item(section.Model.Value) ?? UnknownModel,
+        section.UpdatedAt,
+        Single(section.Task),
+        List(section.Done, MaxDoneItems),
+        Single(section.NextStep),
+        List(section.HalfDoneFiles, MaxFiles),
+        List(section.RejectedApproaches, int.MaxValue));
+
     // The lines are joined with "\n" here, never taken from this source file, whose line breaks depend on the checkout.
-    private static string Section(HandoffSection section)
-    {
-        var model = Item(section.Model.Value) ?? UnknownModel;
-        var updated = section.UpdatedAt.UtcDateTime.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture);
-        return new StringBuilder()
-            .Append("## Session ").Append(Item(section.SessionId) ?? NoData)
-            .Append(" — ").Append(Item(section.Tool) ?? NoData)
+    // Every value is already escaped and capped.
+    private static string Section(
+        string sessionId, string tool, string model, DateTimeOffset updatedAt, string task, string done, string next, string files, string rejected) =>
+        new StringBuilder()
+            .Append("## Session ").Append(sessionId)
+            .Append(" — ").Append(tool)
             .Append(" / ").Append(model)
-            .Append(" — updated ").Append(updated).Append('\n')
-            .Append("**Task:** ").Append(Single(section.Task)).Append('\n')
-            .Append("**Done:** ").Append(List(section.Done, MaxDoneItems)).Append('\n')
-            .Append("**Next step:** ").Append(Single(section.NextStep)).Append('\n')
-            .Append("**Half-done files:** ").Append(List(section.HalfDoneFiles, MaxFiles)).Append('\n')
-            .Append("**Rejected approaches:** ").Append(List(section.RejectedApproaches, int.MaxValue)).Append('\n')
+            .Append(" — updated ").Append(updatedAt.UtcDateTime.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture)).Append('\n')
+            .Append("**Task:** ").Append(task).Append('\n')
+            .Append("**Done:** ").Append(done).Append('\n')
+            .Append("**Next step:** ").Append(next).Append('\n')
+            .Append("**Half-done files:** ").Append(files).Append('\n')
+            .Append("**Rejected approaches:** ").Append(rejected).Append('\n')
             .Append("**Warnings for ").Append(model).Append(":** ").Append(NoData).Append('\n')
             .ToString();
-    }
 
     private static string Single(Redacted<string>? value) => value is null ? NoData : Item(value.Value) ?? NoData;
 
@@ -90,7 +107,9 @@ public static class HandoffText
         return items.Count == 0 ? NoData : string.Join("; ", items);
     }
 
-    // One field value on one line, escaped and capped; null when it is blank (no data).
+    // One field value on one line, escaped and capped; null when it is blank (no data). Each character is escaped on its
+    // own and kept only when its whole escape still fits in MaxItemLength, so the cut never ends inside an escape, inside
+    // the " ⏎ " of a line break or between the halves of a surrogate pair (DECISIONS T5.4-a2).
     private static string? Item(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
@@ -98,14 +117,19 @@ public static class HandoffText
             return null;
         }
 
-        var oneLine = value.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Replace("\n", LineBreak, StringComparison.Ordinal);
-        var escaped = TerminalText.Escape(oneLine);
-        if (escaped.Length <= MaxItemLength)
+        var oneLine = value.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        var item = new StringBuilder(Math.Min(oneLine.Length, MaxItemLength));
+        foreach (var rune in oneLine.EnumerateRunes())
         {
-            return escaped;
+            var unit = rune.Value == '\n' ? LineBreak : TerminalText.Escape(rune.ToString());
+            if (item.Length + unit.Length > MaxItemLength)
+            {
+                break;
+            }
+
+            item.Append(unit);
         }
 
-        var cut = char.IsHighSurrogate(escaped[MaxItemLength - 1]) ? MaxItemLength - 1 : MaxItemLength;
-        return escaped[..cut];
+        return item.ToString();
     }
 }

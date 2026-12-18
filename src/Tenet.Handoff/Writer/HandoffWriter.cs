@@ -10,11 +10,11 @@ namespace Tenet.Handoff.Writer;
 /// <summary>
 /// Renders <c>.tenet/HANDOFF.md</c> from the <c>handoffs</c> table and writes it (SPEC.md §5.6, §7.10; FR-14; DECISIONS
 /// W4-f T5.4-2 … T5.4-5): every session whose handoff was updated in the last 7 days, newest first, whatever its status,
-/// with its tool word and model from the session. Every stored text is redacted again before it is rendered (R-SEC-1),
-/// and the text is escaped and capped by <see cref="HandoffText"/>. The file is written through
-/// <see cref="IGuardedFiles"/>: a temporary file in the same folder, then a move; a link at <c>.tenet</c> or at the file is
-/// refused (SPEC.md §5.7, R-SEC-6, R-SEC-17). No lock: a rare stale section from a parallel hook is fixed by that
-/// session's next hook (T5.4-4).
+/// with its tool word and model from the session, read in one query of at most <see cref="HandoffText.MaxSections"/>
+/// rows (more could never fit in the file). Every stored text is redacted again before it is rendered (R-SEC-1), and the
+/// text is escaped and capped by <see cref="HandoffText"/>. The file is written through <see cref="IGuardedFiles"/>: a
+/// temporary file in the same folder, then a move; a link at <c>.tenet</c> or at the file is refused (SPEC.md §5.7,
+/// R-SEC-6, R-SEC-17). No lock: a rare stale section from a parallel hook is fixed by that session's next hook (T5.4-4).
 /// </summary>
 public sealed class HandoffWriter : IHandoffWriter
 {
@@ -23,23 +23,20 @@ public sealed class HandoffWriter : IHandoffWriter
 
     private readonly string repositoryRoot;
     private readonly IHandoffStore handoffs;
-    private readonly ISessionStore sessions;
     private readonly IGuardedFiles files;
     private readonly IRedactor redactor;
     private readonly IClock clock;
 
     /// <summary>Creates the writer of the HANDOFF.md of the repository at <paramref name="repositoryRoot"/>.</summary>
-    public HandoffWriter(string repositoryRoot, IHandoffStore handoffs, ISessionStore sessions, IGuardedFiles files, IRedactor redactor, IClock clock)
+    public HandoffWriter(string repositoryRoot, IHandoffStore handoffs, IGuardedFiles files, IRedactor redactor, IClock clock)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repositoryRoot);
         ArgumentNullException.ThrowIfNull(handoffs);
-        ArgumentNullException.ThrowIfNull(sessions);
         ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(redactor);
         ArgumentNullException.ThrowIfNull(clock);
         this.repositoryRoot = repositoryRoot;
         this.handoffs = handoffs;
-        this.sessions = sessions;
         this.files = files;
         this.redactor = redactor;
         this.clock = clock;
@@ -48,36 +45,23 @@ public sealed class HandoffWriter : IHandoffWriter
     /// <inheritdoc />
     public async Task<Result<string>> RenderAsync(CancellationToken cancellationToken)
     {
-        var rows = await handoffs.ListUpdatedSinceAsync(clock.UtcNow - Window, cancellationToken).ConfigureAwait(false);
+        var rows = await handoffs.ListUpdatedSinceAsync(clock.UtcNow - Window, HandoffText.MaxSections, cancellationToken).ConfigureAwait(false);
         if (!rows.IsSuccess)
         {
             return Result<string>.Failure(rows.Error);
         }
 
-        var sections = new List<HandoffSection>(rows.Value.Count);
-        foreach (var row in rows.Value)
-        {
-            var session = await sessions.GetAsync(row.SessionId, cancellationToken).ConfigureAwait(false);
-            if (!session.IsSuccess)
-            {
-                return Result<string>.Failure(session.Error);
-            }
-
-            if (session.Value is { } stored)
-            {
-                sections.Add(new HandoffSection(
-                    row.SessionId,
-                    AiToolWord.Of(stored.Tool),
-                    redactor.Redact(stored.Model),
-                    row.UpdatedAt,
-                    Redact(row.Task),
-                    Redact(row.Done),
-                    Redact(row.NextStep),
-                    Redact(row.HalfDoneFiles),
-                    Redact(row.RejectedApproaches)));
-            }
-        }
-
+        // Lazy: a row is redacted only when the renderer still has room for it.
+        var sections = rows.Value.Select(row => new HandoffSection(
+            row.Handoff.SessionId,
+            row.Tool,
+            redactor.Redact(row.Model),
+            row.Handoff.UpdatedAt,
+            Redact(row.Handoff.Task),
+            Redact(row.Handoff.Done),
+            Redact(row.Handoff.NextStep),
+            Redact(row.Handoff.HalfDoneFiles),
+            Redact(row.Handoff.RejectedApproaches)));
         return Result<string>.Success(HandoffText.Render(sections));
     }
 

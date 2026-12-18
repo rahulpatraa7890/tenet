@@ -241,7 +241,7 @@ internal sealed class RepositoryGraph : IDisposable
         return new HandoffUpdate(
             new HandoffStateBuilder(store, redactor),
             store,
-            new HandoffWriter(repoRoot, store, new SqliteSessionStore(connections), new GuardedFiles(), redactor, clock),
+            new HandoffWriter(repoRoot, store, new GuardedFiles(), redactor, clock),
             clock,
             loggers.CreateLogger<HandoffUpdate>());
     }

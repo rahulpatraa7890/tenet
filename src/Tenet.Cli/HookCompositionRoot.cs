@@ -60,6 +60,7 @@ internal static class HookCompositionRoot
         var elapsed = Stopwatch.GetElapsedTime(startTimestamp);
         var settings = new HookSettings(
             WorkBudget(elapsed),
+            WorkDeadline,
             MaximumHookTime,
             new TimeoutProcessRunner(new SystemProcessRunner(), MaximumHookTime),
             new PathExecutableLocator(new ProcessEnvironmentVariables()),
@@ -88,6 +89,7 @@ internal static class HookCompositionRoot
     {
         var settings = new HookSettings(
             workBudget,
+            workBudget,
             workBudget > MaximumHookTime ? workBudget : MaximumHookTime,
             gitRunner ?? new TimeoutProcessRunner(new SystemProcessRunner(), MaximumHookTime),
             new PathExecutableLocator(new ProcessEnvironmentVariables()),
@@ -107,6 +109,20 @@ internal static class HookCompositionRoot
     internal static TimeSpan ConfiguredWorkBudget(int timeoutMs, TimeSpan elapsed)
     {
         var left = TimeSpan.FromMilliseconds(timeoutMs) - StopMargin - elapsed;
+        return left > TimeSpan.Zero ? left : TimeSpan.Zero;
+    }
+
+    /// <summary>
+    /// The work time left when <paramref name="elapsed"/> has passed since the budget's start (SPEC.md §3.3), counted to the
+    /// point where Tenet stops its work: <paramref name="workStop"/> after the start, or <c>checks.timeout_ms</c> less
+    /// <see cref="StopMargin"/> when that is earlier. Zero when that point has passed. A later step of a hook (the handoff)
+    /// starts only when enough of it is left.
+    /// </summary>
+    internal static TimeSpan WorkTimeLeft(TimeSpan workStop, int timeoutMs, TimeSpan elapsed)
+    {
+        var configured = TimeSpan.FromMilliseconds(timeoutMs) - StopMargin;
+        var stop = timeoutMs < DefaultTimeoutMs && configured < workStop ? configured : workStop;
+        var left = stop - elapsed;
         return left > TimeSpan.Zero ? left : TimeSpan.Zero;
     }
 
@@ -218,7 +234,8 @@ internal static class HookCompositionRoot
 
         try
         {
-            return await Router(graph, settings.LearnStarter).RunAsync(request, configured.Token).ConfigureAwait(false);
+            TimeSpan TimeLeft() => WorkTimeLeft(settings.WorkStop, timeoutMs, Stopwatch.GetElapsedTime(settings.StartTimestamp));
+            return await Router(graph, settings.LearnStarter, TimeLeft).RunAsync(request, configured.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (configured.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
@@ -231,15 +248,16 @@ internal static class HookCompositionRoot
         FormattableString.Invariant($"it did not finish within checks.timeout_ms ({timeoutMs} ms); nothing more was done."));
 
     // SPEC.md §3.1: each event's work; pre-commit checks come with the check runner (Phase 4). Post-tool-use and stop
-    // capture, then rewrite the handoff (§7.10; DECISIONS W4-f T5.4-1), whose failure is only logged; with T4.6 the
-    // post-tool-use handoff becomes its follow-up step with the 300 ms check of §3.3 (DECISIONS T5.4-a6). Stop and
+    // capture, then rewrite the handoff (§7.10; DECISIONS W4-f T5.4-1) when at least 300 ms of work time are left (§3.3;
+    // DECISIONS T5.4-a6); a skip, a failure or a stop by the budget is only logged. T4.6 moves the post-tool-use handoff
+    // into its step list after the checks. Stop and
     // post-commit then start `tenet learn` detached when learning.auto is on (DECISIONS P2-32 (e)); without a starter
     // (tests) they do not.
-    private static HookEventRouter Router(RepositoryGraph graph, IDetachedTenetStarter? learnStarter)
+    private static HookEventRouter Router(RepositoryGraph graph, IDetachedTenetStarter? learnStarter, Func<TimeSpan> timeLeft)
     {
         var handoff = graph.Handoff();
-        HookWork postToolUse = handoff.After(graph.Session.RunAsync);
-        HookWork stop = handoff.After(graph.Session.RunAsync);
+        HookWork postToolUse = handoff.After(graph.Session.RunAsync, timeLeft);
+        HookWork stop = handoff.After(graph.Session.RunAsync, timeLeft);
         HookWork postCommit = graph.PostCommit.RunAsync;
         if (learnStarter is not null)
         {

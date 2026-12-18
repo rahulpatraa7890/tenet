@@ -1,4 +1,3 @@
-using Tenet.Core.Domain;
 using Tenet.Core.Handoff;
 using Tenet.Core.Redaction;
 using Tenet.Core.Results;
@@ -19,7 +18,6 @@ public sealed class HandoffWriterTests
     private static readonly DateTimeOffset Now = new(2026, 12, 15, 12, 0, 0, TimeSpan.Zero);
 
     private readonly FakeHandoffStore handoffs = new();
-    private readonly FakeSessionStore sessions = new();
     private readonly FakeGuardedFiles files = new();
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -27,13 +25,12 @@ public sealed class HandoffWriterTests
     private static string HandoffPath => Path.Combine(Root, ".tenet", "HANDOFF.md");
 
     private IHandoffWriter Writer() =>
-        new HandoffWriter(Root, handoffs, sessions, files, Redactor.Create([]).Value, new FixedClock(Now));
+        new HandoffWriter(Root, handoffs, files, Redactor.Create([]).Value, new FixedClock(Now));
 
     [Fact]
     public async Task FR14_Write_RendersTheStoredHandoffs_ToTenetHandoffMd()
     {
-        sessions.Add(First, AiTool.ClaudeCode, "claude-opus-5-5");
-        handoffs.Rows.Add(Row(First, Now.AddMinutes(-3), task: "Fix sum.ts"));
+        handoffs.Rows.Add(Row(First, "claude-code", "claude-opus-5-5", Now.AddMinutes(-3), task: "Fix sum.ts"));
 
         var written = await Writer().WriteAsync(Token);
 
@@ -51,10 +48,8 @@ public sealed class HandoffWriterTests
     [Fact]
     public async Task FR14_TwoParallelSessions_GiveTwoSections_NewestFirst_FromTheLast7Days()
     {
-        sessions.Add(First, AiTool.ClaudeCode, "claude-opus-5-5", SessionStatus.Ended);
-        sessions.Add(Second, AiTool.Cursor, "gpt-6");
-        handoffs.Rows.Add(Row(Second, Now.AddMinutes(-1)));
-        handoffs.Rows.Add(Row(First, Now.AddDays(-2)));
+        handoffs.Rows.Add(Row(Second, "cursor", "gpt-6", Now.AddMinutes(-1)));
+        handoffs.Rows.Add(Row(First, "claude-code", "claude-opus-5-5", Now.AddDays(-2)));
 
         var text = (await Writer().RenderAsync(Token)).Value;
 
@@ -64,21 +59,20 @@ public sealed class HandoffWriterTests
         Assert.True(second > 0 && first > second, text);
     }
 
-    // A handoff whose session is not stored (it cannot happen with the schema's foreign key) is left out.
+    // T5.4 review: one bounded read; never more rows than the 64 KiB file can hold.
     [Fact]
-    public async Task FR14_AHandoffWithoutItsSession_IsLeftOut()
+    public async Task FR14_TheRead_IsLimitedToWhatTheFileCanHold()
     {
-        handoffs.Rows.Add(Row(First, Now));
+        await Writer().RenderAsync(Token);
 
-        Assert.Equal("# Handoff\nNo session in the last 7 days.\n", (await Writer().RenderAsync(Token)).Value);
+        Assert.Equal(HandoffText.MaxSections, handoffs.Limit);
     }
 
     // R-SEC-1: the stored text is redacted again before it is written, also the model in the header.
     [Fact]
     public async Task FR14_EveryStoredText_IsRedactedAgainBeforeItIsWritten()
     {
-        sessions.Add(First, AiTool.ClaudeCode, "model-" + AwsKey);
-        handoffs.Rows.Add(Row(First, Now, task: AwsKey, done: [AwsKey], next: AwsKey, files: [AwsKey], rejected: [AwsKey]));
+        handoffs.Rows.Add(Row(First, "claude-code", "model-" + AwsKey, Now, task: AwsKey, done: [AwsKey], next: AwsKey, files: [AwsKey], rejected: [AwsKey]));
 
         var written = await Writer().WriteAsync(Token);
 
@@ -91,8 +85,7 @@ public sealed class HandoffWriterTests
     [Fact]
     public async Task FR14_Render_WritesNothing()
     {
-        sessions.Add(First, AiTool.ClaudeCode, "claude-opus-5-5");
-        handoffs.Rows.Add(Row(First, Now));
+        handoffs.Rows.Add(Row(First, "claude-code", "claude-opus-5-5", Now));
 
         Assert.True((await Writer().RenderAsync(Token)).IsSuccess);
         Assert.Equal(0, files.Writes);
@@ -109,24 +102,11 @@ public sealed class HandoffWriterTests
         Assert.Equal(0, files.Writes);
     }
 
-    [Fact]
-    public async Task FR14_ASessionReadFailure_IsReturned_AndNothingIsWritten()
-    {
-        handoffs.Rows.Add(Row(First, Now));
-        sessions.Failure = new Error(ErrorCode.DatabaseBusy, "locked");
-
-        var written = await Writer().WriteAsync(Token);
-
-        Assert.Equal(ErrorCode.DatabaseBusy, written.Error.Code);
-        Assert.Equal(0, files.Writes);
-    }
-
     // SPEC.md §5.7: the file goes through IGuardedFiles, which refuses links; its failure is the writer's failure.
     [Fact]
     public async Task FR14_ARefusedWrite_IsReturned()
     {
-        sessions.Add(First, AiTool.ClaudeCode, "claude-opus-5-5");
-        handoffs.Rows.Add(Row(First, Now));
+        handoffs.Rows.Add(Row(First, "claude-code", "claude-opus-5-5", Now));
         files.WriteFailure = new Error(ErrorCode.PathIsLink, "a link");
 
         var written = await Writer().WriteAsync(Token);
@@ -134,15 +114,17 @@ public sealed class HandoffWriterTests
         Assert.Equal(ErrorCode.PathIsLink, written.Error.Code);
     }
 
-    private static Tenet.Core.Domain.Handoff Row(
+    private static SessionHandoff Row(
         string sessionId,
+        string tool,
+        string model,
         DateTimeOffset updatedAt,
         string? task = null,
         string[]? done = null,
         string? next = null,
         string[]? files = null,
         string[]? rejected = null) =>
-        new(0, sessionId, task, done ?? [], next, files ?? [], rejected ?? [], updatedAt);
+        new(new(0, sessionId, task, done ?? [], next, files ?? [], rejected ?? [], updatedAt), tool, model);
 
     private sealed class FixedClock(DateTimeOffset now) : IClock
     {
@@ -151,49 +133,25 @@ public sealed class HandoffWriterTests
 
     private sealed class FakeHandoffStore : IHandoffStore
     {
-        public List<Tenet.Core.Domain.Handoff> Rows { get; } = [];
+        public List<SessionHandoff> Rows { get; } = [];
 
         public DateTimeOffset? Since { get; private set; }
+
+        public int? Limit { get; private set; }
 
         public Error? Failure { get; set; }
 
         public Task<Result> SaveAsync(HandoffState state, DateTimeOffset updatedAt, CancellationToken cancellationToken) =>
             throw new NotSupportedException("the writer only reads the handoffs");
 
-        public Task<Result<IReadOnlyList<Tenet.Core.Domain.Handoff>>> ListUpdatedSinceAsync(DateTimeOffset since, CancellationToken cancellationToken)
+        public Task<Result<IReadOnlyList<SessionHandoff>>> ListUpdatedSinceAsync(DateTimeOffset since, int limit, CancellationToken cancellationToken)
         {
             Since = since;
+            Limit = limit;
             return Task.FromResult(Failure is { } failure
-                ? Result<IReadOnlyList<Tenet.Core.Domain.Handoff>>.Failure(failure)
-                : Result<IReadOnlyList<Tenet.Core.Domain.Handoff>>.Success(
-                    [.. Rows.Where(row => row.UpdatedAt >= since).OrderByDescending(row => row.UpdatedAt)]));
+                ? Result<IReadOnlyList<SessionHandoff>>.Failure(failure)
+                : Result<IReadOnlyList<SessionHandoff>>.Success(
+                    [.. Rows.Where(row => row.Handoff.UpdatedAt >= since).OrderByDescending(row => row.Handoff.UpdatedAt).Take(limit)]));
         }
-    }
-
-    private sealed class FakeSessionStore : ISessionStore
-    {
-        private readonly Dictionary<string, Session> stored = new(StringComparer.Ordinal);
-
-        public Error? Failure { get; set; }
-
-        public void Add(string id, AiTool tool, string model, SessionStatus status = SessionStatus.Active) =>
-            stored[id] = new Session(id, tool, model, null, 0, Now.AddHours(-1), null, status);
-
-        public Task<Result<Session?>> GetAsync(string id, CancellationToken cancellationToken) => Task.FromResult(
-            Failure is { } failure
-                ? Result<Session?>.Failure(failure)
-                : Result<Session?>.Success(stored.TryGetValue(id, out var session) ? session : null));
-
-        public Task<Result<bool>> AddAsync(NewSession session, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task<Result<bool>> NoteTranscriptMissingAsync(string sessionId, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task<Result<bool>> UpdateStateAsync(
-            string sessionId, Redacted<string>? model, SessionStatus status, DateTimeOffset at, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task<Result<IReadOnlyList<Session>>> ListWithTranscriptAsync(CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
     }
 }

@@ -59,20 +59,40 @@ public sealed partial class HandoffUpdate
         return saved.IsSuccess ? await writer.WriteAsync(cancellationToken).ConfigureAwait(false) : saved;
     }
 
+    /// <summary>The least work time that must remain for the step to start (SPEC.md §3.3).</summary>
+    public static readonly TimeSpan MinimumTimeLeft = TimeSpan.FromMilliseconds(300);
+
     /// <summary>
     /// The <see cref="HookWork"/> that runs <paramref name="work"/> (the capture) and then this step, whatever the capture's
-    /// result. The step's failure is only logged: the hook keeps <paramref name="work"/>'s result (DECISIONS W4-f T4.6-2).
+    /// result, but only when <paramref name="timeLeft"/>, read after the work, gives at least <see cref="MinimumTimeLeft"/>
+    /// before the point where Tenet stops its work (SPEC.md §3.3). A skip, a failure or a stop by the budget
+    /// (<see cref="OperationCanceledException"/>) is only logged: the hook keeps <paramref name="work"/>'s result
+    /// (DECISIONS W4-f T4.6-2).
     /// </summary>
-    public HookWork After(HookWork work)
+    public HookWork After(HookWork work, Func<TimeSpan> timeLeft)
     {
         ArgumentNullException.ThrowIfNull(work);
+        ArgumentNullException.ThrowIfNull(timeLeft);
         return async (request, cancellationToken) =>
         {
             var result = await work(request, cancellationToken).ConfigureAwait(false);
-            var handoff = await RunAsync(request, cancellationToken).ConfigureAwait(false);
-            if (!handoff.IsSuccess)
+            if (timeLeft() < MinimumTimeLeft)
             {
-                Failed(logger, handoff.Error.Message);
+                Skipped(logger);
+                return result;
+            }
+
+            try
+            {
+                var handoff = await RunAsync(request, cancellationToken).ConfigureAwait(false);
+                if (!handoff.IsSuccess)
+                {
+                    Failed(logger, handoff.Error.Message);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                Stopped(logger);
             }
 
             return result;
@@ -81,4 +101,12 @@ public sealed partial class HandoffUpdate
 
     [LoggerMessage(EventId = 160, Level = LogLevel.Warning, Message = "The handoff was not updated: {Reason}")]
     private static partial void Failed(ILogger logger, string reason);
+
+    [LoggerMessage(EventId = 161, Level = LogLevel.Warning,
+        Message = "The handoff was not updated: less than 300 ms of the hook's time was left; the session's next hook updates it.")]
+    private static partial void Skipped(ILogger logger);
+
+    [LoggerMessage(EventId = 162, Level = LogLevel.Warning,
+        Message = "The handoff was not updated: the hook ran out of time; the session's next hook updates it.")]
+    private static partial void Stopped(ILogger logger);
 }

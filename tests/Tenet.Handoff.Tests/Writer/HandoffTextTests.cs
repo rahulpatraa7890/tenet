@@ -166,6 +166,43 @@ public sealed class HandoffTextTests
         Assert.Equal(300, Field(text, "Task").Length);
     }
 
+    // T5.4 review: the cut never ends inside an escape (\xHH, \u{XXXX}) or inside the " ⏎ " of a line break; an escape
+    // that does not fit whole is left out.
+    [Theory]
+    [InlineData("\u0001", 4)]
+    [InlineData("\u202E", 8)]
+    [InlineData("\n", 3)]
+    public void FR14_TheCap_NeverCutsInsideAnEscape(string unit, int escapedLength)
+    {
+        var kept = HandoffText.MaxItemLength - escapedLength + 1;
+        var item = new string('x', kept) + unit;
+
+        var text = HandoffText.Render([Section(task: item)]);
+
+        Assert.Equal(new string('x', kept), Field(text, "Task"));
+    }
+
+    [Fact]
+    public void FR14_TheCap_KeepsEveryWholeEscapeThatFits()
+    {
+        var text = HandoffText.Render([Section(task: "x" + new string('\u0001', 100))]);
+
+        Assert.Equal("x" + string.Concat(Enumerable.Repeat("\\x01", 74)), Field(text, "Task"));
+    }
+
+    // T5.4 review: the writer reads at most MaxSections rows. Even of the smallest possible sections, one more than that
+    // does not fit in 64 KiB, so the limit never leaves out a section that would have been written.
+    [Fact]
+    public void FR14_MaxSections_IsMoreThanTheFileCanHold()
+    {
+        var smallest = new HandoffSection("x", "x", R("x"), Updated, null, [], null, [], []);
+
+        var text = HandoffText.Render([.. Enumerable.Repeat(smallest, HandoffText.MaxSections + 1)]);
+
+        Assert.InRange(text.Split("## Session ").Length - 1, 1, HandoffText.MaxSections);
+        Assert.InRange(HandoffText.MaxSections, 1, HandoffText.MaxBytes / 100);
+    }
+
     [Fact]
     public void FR14_TheCap_NeverSplitsASurrogatePair()
     {

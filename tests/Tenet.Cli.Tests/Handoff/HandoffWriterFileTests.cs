@@ -40,7 +40,7 @@ public sealed class HandoffWriterFileTests : IDisposable
         TestLinks.Directory(Path.Combine(other, ".tenet"), outside);
         var connections = repository.Connections;
         var writer = new HandoffWriter(
-            other, new SqliteHandoffStore(connections), new SqliteSessionStore(connections), new GuardedFiles(), Redactor.Create([]).Value, new SystemClock());
+            other, new SqliteHandoffStore(connections), new GuardedFiles(), Redactor.Create([]).Value, new SystemClock());
 
         var written = await writer.WriteAsync(CaptureRepository.Token);
 

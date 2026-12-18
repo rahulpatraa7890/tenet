@@ -23,10 +23,14 @@ public sealed class SqliteHandoffStore : IHandoffStore, IHandoffSourceStore
             half_done_json = excluded.half_done_json, rejected_json = excluded.rejected_json, updated_at = excluded.updated_at;
         """;
 
-    private const string SelectUpdatedSince =
+    // The 7-day window with each session's tool word and model in one query (T5.4 review): the updated_at index gives the
+    // order (its entries end with the row id), and each session is found by its key. The limit keeps the read bounded.
+    internal const string SelectUpdatedSince =
         """
-        SELECT id, session_id, task, done_json, next_step, half_done_json, rejected_json, updated_at
-        FROM handoffs WHERE updated_at >= $since ORDER BY updated_at DESC, id DESC;
+        SELECT h.id, h.session_id, h.task, h.done_json, h.next_step, h.half_done_json, h.rejected_json, h.updated_at,
+               s.tool, s.model
+        FROM handoffs AS h JOIN sessions AS s ON s.id = h.session_id
+        WHERE h.updated_at >= $since ORDER BY h.updated_at DESC, h.id DESC LIMIT $limit;
         """;
 
     // A payload that is not JSON, or has no string text, reads as NULL (no data).
@@ -116,8 +120,16 @@ public sealed class SqliteHandoffStore : IHandoffStore, IHandoffSourceStore
     }
 
     /// <inheritdoc />
-    public Task<Result<IReadOnlyList<Domain.Handoff>>> ListUpdatedSinceAsync(DateTimeOffset since, CancellationToken cancellationToken) =>
-        SqliteStatements.ReadAsync(connections, SelectUpdatedSince, [("$since", StoredTime.ToText(since))], Map, cancellationToken);
+    public Task<Result<IReadOnlyList<SessionHandoff>>> ListUpdatedSinceAsync(DateTimeOffset since, int limit, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(limit);
+        return SqliteStatements.ReadAsync(
+            connections,
+            SelectUpdatedSince,
+            [("$since", StoredTime.ToText(since)), ("$limit", limit)],
+            reader => new SessionHandoff(Map(reader), reader.GetString(8), reader.GetString(9)),
+            cancellationToken);
+    }
 
     /// <inheritdoc />
     public Task<Result<string?>> GetNewestUserMessageAsync(string sessionId, CancellationToken cancellationToken)

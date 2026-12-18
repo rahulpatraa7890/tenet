@@ -384,7 +384,7 @@ internal static class CompositionRoot
         }
 
         return Result<IHandoffWriter?>.Success(database.Value is { } connections
-            ? new HandoffWriter(repositoryRoot, new SqliteHandoffStore(connections), new SqliteSessionStore(connections), new GuardedFiles(), redactor.Value, clock)
+            ? new HandoffWriter(repositoryRoot, new SqliteHandoffStore(connections), new GuardedFiles(), redactor.Value, clock)
             : null);
     }
 

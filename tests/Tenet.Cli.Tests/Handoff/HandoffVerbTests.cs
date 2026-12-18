@@ -116,6 +116,43 @@ public sealed class HandoffVerbTests : IDisposable
         Assert.Equal((2, ""), (exitCode, stdout));
     }
 
+    // SPEC.md §5.7, §7.10, DECISIONS T4.9-a3, T5.4-a7, end to end with the real guards: a database git tracks is refused,
+    // exit 2, and nothing is printed or written.
+    [Fact]
+    public void FR14_ATrackedDatabase_IsExitTwo()
+    {
+        repository.WriteFixtureTranscript("todo-write.jsonl");
+        Assert.Equal(0, repository.Hook("claude-code", "post-tool-use", repository.Payload("PostToolUse")).ExitCode);
+        File.Delete(HandoffPath);
+        repository.Git("add", "--force", "--", ".tenet/tenet.db");
+        repository.Git("commit", "--quiet", "-m", "plant a database");
+
+        var (exitCode, stdout, stderr) = Run(repository.Root);
+
+        Assert.Equal((2, ""), (exitCode, stdout));
+        Assert.StartsWith("tenet handoff: ", stderr, StringComparison.Ordinal);
+        Assert.Contains("tracked by git", stderr, StringComparison.Ordinal);
+        Assert.False(File.Exists(HandoffPath));
+    }
+
+    // SPEC.md §5.7, end to end: a database file that is a link is refused, exit 2; nothing is read or written through it.
+    [Fact]
+    public void FR14_ALinkedDatabase_IsExitTwo()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(repository.DatabasePath)!);
+        var outside = Path.Combine(configFolder, "outside.db");
+        File.WriteAllText(outside, "");
+        DatabaseLinks.CreateOrSkip(repository.DatabasePath, outside);
+
+        var (exitCode, stdout, stderr) = Run(repository.Root);
+
+        Assert.Equal((2, ""), (exitCode, stdout));
+        Assert.StartsWith("tenet handoff: ", stderr, StringComparison.Ordinal);
+        Assert.Contains("link", stderr, StringComparison.Ordinal);
+        Assert.Equal("", File.ReadAllText(outside));
+        Assert.False(File.Exists(HandoffPath));
+    }
+
     private (int ExitCode, string Stdout, string Stderr) Run(string workingDirectory)
     {
         using var stdout = new StringWriter { NewLine = "\n" };

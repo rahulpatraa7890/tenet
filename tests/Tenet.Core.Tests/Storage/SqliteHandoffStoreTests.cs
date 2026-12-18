@@ -44,7 +44,7 @@ public sealed class SqliteHandoffStoreTests : IAsyncLifetime
             Token);
 
         Assert.True(saved.IsSuccess);
-        var handoff = Assert.Single((await store.ListUpdatedSinceAsync(At, Token)).Value);
+        var handoff = Assert.Single(await ListAsync(At));
         Assert.Equal(
             (S1, "Add sum.", "Commit", At),
             (handoff.SessionId, handoff.Task, handoff.NextStep, handoff.UpdatedAt));
@@ -60,7 +60,7 @@ public sealed class SqliteHandoffStoreTests : IAsyncLifetime
 
         Assert.Equal("[]|[]|[]|", await database.ScalarAsync(
             "SELECT done_json || '|' || half_done_json || '|' || rejected_json || '|' || COALESCE(task, '') || COALESCE(next_step, '') FROM handoffs;"));
-        var handoff = Assert.Single((await store.ListUpdatedSinceAsync(At, Token)).Value);
+        var handoff = Assert.Single(await ListAsync(At));
         Assert.Null(handoff.Task);
         Assert.Null(handoff.NextStep);
         Assert.Empty(handoff.Done);
@@ -73,7 +73,7 @@ public sealed class SqliteHandoffStoreTests : IAsyncLifetime
 
         await store.SaveAsync(Empty(S1) with { Task = R("second") }, At.AddMinutes(1), Token);
 
-        var handoff = Assert.Single((await store.ListUpdatedSinceAsync(At, Token)).Value);
+        var handoff = Assert.Single(await ListAsync(At));
         Assert.Equal(("second", At.AddMinutes(1)), (handoff.Task, handoff.UpdatedAt));
     }
 
@@ -83,9 +83,55 @@ public sealed class SqliteHandoffStoreTests : IAsyncLifetime
         await store.SaveAsync(Empty(S1), At.AddDays(-8), Token);
         await store.SaveAsync(Empty(S2), At, Token);
 
-        Assert.Equal([S2], (await store.ListUpdatedSinceAsync(At, Token)).Value.Select(handoff => handoff.SessionId));
+        Assert.Equal([S2], (await ListAsync(At)).Select(handoff => handoff.SessionId));
         Assert.Equal(
-            [S2, S1], (await store.ListUpdatedSinceAsync(At.AddDays(-8), Token)).Value.Select(handoff => handoff.SessionId));
+            [S2, S1], (await ListAsync(At.AddDays(-8))).Select(handoff => handoff.SessionId));
+    }
+
+    // T5.4 review: one query joins each handoff to its session's stored tool word and model, so HANDOFF.md needs no read
+    // per session.
+    [Fact]
+    public async Task FR14_ListUpdatedSince_CarriesTheSessionsToolWordAndModel()
+    {
+        await store.SaveAsync(Empty(S1), At, Token);
+
+        var entry = Assert.Single((await store.ListUpdatedSinceAsync(At, 10, Token)).Value);
+
+        Assert.Equal((S1, "claude-code", "m"), (entry.Handoff.SessionId, entry.Tool, entry.Model));
+    }
+
+    // T5.4 review: never more rows than the caller can use (HANDOFF.md's 64 KiB holds a bounded number of sections).
+    [Fact]
+    public async Task FR14_ListUpdatedSince_ReturnsAtMostTheLimit_TheNewest()
+    {
+        await store.SaveAsync(Empty(S1), At, Token);
+        await store.SaveAsync(Empty(S2), At.AddMinutes(1), Token);
+
+        var entries = (await store.ListUpdatedSinceAsync(At, 1, Token)).Value;
+
+        Assert.Equal([S2], entries.Select(entry => entry.Handoff.SessionId));
+    }
+
+    // The window query searches the updated_at index and finds each session by its key: no scan of either table and no
+    // sort of its own.
+    [Fact]
+    public async Task FR14_ListUpdatedSince_UsesTheIndexes()
+    {
+        var plan = new List<string>();
+        await using var connection = await database.Connections.OpenAsync(Token);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "EXPLAIN QUERY PLAN " + SqliteHandoffStore.SelectUpdatedSince;
+        command.Parameters.AddWithValue("$since", "2026-12-05T10:00:00.0000000+00:00");
+        command.Parameters.AddWithValue("$limit", 10);
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        while (await reader.ReadAsync(Token))
+        {
+            plan.Add(reader.GetString(3));
+        }
+
+        Assert.Contains(plan, step => step.Contains("USING INDEX handoffs_updated_at", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan, step => step.StartsWith("SCAN", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan, step => step.Contains("TEMP B-TREE", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -217,6 +263,9 @@ public sealed class SqliteHandoffStoreTests : IAsyncLifetime
     }
 
     private static HandoffState Empty(string sessionId) => new(sessionId, null, [], null, [], []);
+
+    private async Task<IReadOnlyList<Tenet.Core.Domain.Handoff>> ListAsync(DateTimeOffset since) =>
+        [.. (await store.ListUpdatedSinceAsync(since, 100, Token)).Value.Select(entry => entry.Handoff)];
 
     private Redacted<string> R(string text) => database.Redact(text);
 

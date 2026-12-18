@@ -144,6 +144,23 @@ public sealed class HookCompositionRootTests
             HookCompositionRoot.ConfiguredWorkBudget(timeoutMs, TimeSpan.FromMilliseconds(elapsedMs)));
     }
 
+    // SPEC.md §3.3: the time a later step of a hook (the handoff) still has, counted to the point where Tenet stops its
+    // work: the work stop from program start, or checks.timeout_ms less 200 ms when that is lower; never negative.
+    [Theory]
+    [InlineData(1_800, 2_000, 0, 1_800)]
+    [InlineData(1_800, 2_000, 1_600, 200)]
+    [InlineData(1_800, 500, 0, 300)]
+    [InlineData(1_800, 500, 350, 0)]
+    [InlineData(1_800, 1_000, 5_000, 0)]
+    [InlineData(10_000, 2_000, 100, 9_900)]
+    [InlineData(10_000, 1_000, 100, 700)]
+    public void FR14_WorkTimeLeft_CountsToTheStopPoint(int workStopMs, int timeoutMs, int elapsedMs, int expectedMs)
+    {
+        Assert.Equal(
+            TimeSpan.FromMilliseconds(expectedMs),
+            HookCompositionRoot.WorkTimeLeft(TimeSpan.FromMilliseconds(workStopMs), timeoutMs, TimeSpan.FromMilliseconds(elapsedMs)));
+    }
+
     [Theory]
     [InlineData(0, 1_900)]
     [InlineData(50, 1_850)]

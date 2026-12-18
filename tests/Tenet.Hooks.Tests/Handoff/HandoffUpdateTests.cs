@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Tenet.Core.Domain;
 using Tenet.Core.Handoff;
 using Tenet.Core.Hooks;
+using Tenet.Core.Processes;
 using Tenet.Core.Redaction;
 using Tenet.Core.Results;
 using Tenet.Core.Storage;
@@ -96,7 +97,7 @@ public sealed class HandoffUpdateTests
             return Task.FromResult(Result<HookResponse>.Success(response));
         };
 
-        var result = await Update().After(work)(Agent, Token);
+        var result = await Update().After(work, Plenty)(Agent, Token);
 
         Assert.Same(response, result.Value);
         Assert.Equal(["capture", "build " + Session, "save " + Session, "write"], calls);
@@ -111,12 +112,101 @@ public sealed class HandoffUpdateTests
         HookWork succeeds = (_, _) => Task.FromResult(Result<HookResponse>.Success(HookResponse.Nothing));
         HookWork fails = (_, _) => Task.FromResult(Result<HookResponse>.Failure(captureFailure));
 
-        var succeeded = await Update().After(succeeds)(Agent, Token);
-        var failed = await Update().After(fails)(Agent, Token);
+        var succeeded = await Update().After(succeeds, Plenty)(Agent, Token);
+        var failed = await Update().After(fails, Plenty)(Agent, Token);
 
         Assert.Same(HookResponse.Nothing, succeeded.Value);
         Assert.Same(captureFailure, failed.Error);
         Assert.Equal(2, calls.Count(call => call == "write"));
+    }
+
+    // SPEC.md §3.3: the handoff starts only when at least 300 ms of work time remain before Tenet's stop point; a skip is
+    // only logged and the work's result is kept.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(299)]
+    public async Task FR14_After_LessThan300MsLeft_SkipsTheHandoff_AndKeepsTheWorksResult(int leftMs)
+    {
+        HookWork work = (_, _) =>
+        {
+            calls.Add("capture");
+            return Task.FromResult(Result<HookResponse>.Success(HookResponse.Nothing));
+        };
+
+        var result = await Update().After(work, () => TimeSpan.FromMilliseconds(leftMs))(Agent, Token);
+
+        Assert.Same(HookResponse.Nothing, result.Value);
+        Assert.Equal(["capture"], calls);
+    }
+
+    [Fact]
+    public async Task FR14_After_Exactly300MsLeft_RunsTheHandoff()
+    {
+        HookWork work = (_, _) => Task.FromResult(Result<HookResponse>.Success(HookResponse.Nothing));
+
+        await Update().After(work, () => TimeSpan.FromMilliseconds(300))(Agent, Token);
+
+        Assert.Equal(["build " + Session, "save " + Session, "write"], calls);
+    }
+
+    // The time left is read after the work, not before it: a slow capture leaves no time for the handoff.
+    [Fact]
+    public async Task FR14_After_TheTimeLeft_IsReadAfterTheWork()
+    {
+        var left = TimeSpan.FromSeconds(1);
+        HookWork work = (_, _) =>
+        {
+            left = TimeSpan.FromMilliseconds(100);
+            return Task.FromResult(Result<HookResponse>.Success(HookResponse.Nothing));
+        };
+
+        await Update().After(work, () => left)(Agent, Token);
+
+        Assert.Empty(calls);
+    }
+
+    // A handoff stopped by the budget (an OperationCanceledException) is only logged: the capture's result is kept, so a
+    // successful capture never turns into a fail-open exit.
+    [Fact]
+    public async Task FR14_After_ACancelledHandoff_KeepsTheWorksResult()
+    {
+        writer.Throws = new OperationCanceledException();
+        var response = HookResponse.Violations("tenet: a violation", hasBlockModeViolation: true);
+        HookWork work = (_, _) => Task.FromResult(Result<HookResponse>.Success(response));
+
+        var result = await Update().After(work, Plenty)(Agent, Token);
+
+        Assert.Same(response, result.Value);
+    }
+
+    // Stop: capture → handoff → learn. A cancelled handoff after a successful capture still lets learn start.
+    [Fact]
+    public async Task FR14_Stop_ACancelledHandoff_StillStartsLearn_WhenTheCaptureSucceeded()
+    {
+        writer.Throws = new OperationCanceledException();
+        var starter = new CountingStarter();
+        HookWork capture = (_, _) => Task.FromResult(Result<HookResponse>.Success(HookResponse.Nothing));
+        var learn = new Tenet.Hooks.Learning.DetachedLearnStart(
+            starter, "/repo", auto: true, NullLogger<Tenet.Hooks.Learning.DetachedLearnStart>.Instance);
+        var stopRequest = new AgentHookRequest(HookEvent.Stop, "/repo", AiTool.ClaudeCode, Session, null, null);
+
+        var result = await learn.After(Update().After(capture, Plenty))(stopRequest, Token);
+
+        Assert.Same(HookResponse.Nothing, result.Value);
+        Assert.Equal(1, starter.Starts);
+    }
+
+    private static TimeSpan Plenty() => TimeSpan.FromSeconds(10);
+
+    private sealed class CountingStarter : IDetachedTenetStarter
+    {
+        public int Starts { get; private set; }
+
+        public Result StartDetached(IReadOnlyList<string> arguments, string workingDirectory)
+        {
+            Starts++;
+            return Result.Success();
+        }
     }
 
     private sealed class FixedClock(DateTimeOffset now) : IClock
@@ -150,7 +240,7 @@ public sealed class HandoffUpdateTests
             return Task.FromResult(Failure is { } failure ? Result.Failure(failure) : Result.Success());
         }
 
-        public Task<Result<IReadOnlyList<Tenet.Core.Domain.Handoff>>> ListUpdatedSinceAsync(DateTimeOffset since, CancellationToken cancellationToken) =>
+        public Task<Result<IReadOnlyList<SessionHandoff>>> ListUpdatedSinceAsync(DateTimeOffset since, int limit, CancellationToken cancellationToken) =>
             throw new NotSupportedException("the writer reads the rows");
     }
 
@@ -161,8 +251,15 @@ public sealed class HandoffUpdateTests
         public Task<Result<string>> RenderAsync(CancellationToken cancellationToken) =>
             throw new NotSupportedException("hooks write the file");
 
+        public Exception? Throws { get; set; }
+
         public Task<Result> WriteAsync(CancellationToken cancellationToken)
         {
+            if (Throws is { } exception)
+            {
+                throw exception;
+            }
+
             calls.Add("write");
             return Task.FromResult(Failure is { } failure ? Result.Failure(failure) : Result.Success());
         }
