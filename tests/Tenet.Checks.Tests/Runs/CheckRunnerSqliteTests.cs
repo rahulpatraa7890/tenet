@@ -39,6 +39,7 @@ public sealed class CheckRunnerSqliteTests : IAsyncLifetime
             new HitFilterChain([new ChangedLinesFilter(), new SuppressionFilter(files, redactor)]),
             store,
             new SqliteRuleHealthStore(connections),
+            new FakeAttributor(),
             files,
             redactor,
             new FixedClock(Now),
@@ -89,7 +90,7 @@ public sealed class CheckRunnerSqliteTests : IAsyncLifetime
             ViolationSource.Hook,
             Session,
             AiTool.ClaudeCode,
-            redactor.Redact("claude-opus"),
+            "claude-opus",
             false);
         var result = await runner.RunAsync(request, Token);
         Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);

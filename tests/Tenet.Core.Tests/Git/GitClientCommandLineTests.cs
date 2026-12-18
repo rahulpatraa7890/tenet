@@ -322,6 +322,18 @@ public sealed class GitClientCommandLineTests
         Assert.Equal(["--verify", "--quiet", "--end-of-options", "HEAD^{commit}"], After(revParse, "rev-parse"));
     }
 
+    // DECISIONS W4-d T4.5 (1): the revision tenet check asks about comes after --end-of-options, so it is never an option.
+    [Fact]
+    public async Task CommitExists_IsRevParseVerifyQuiet_WithTheRevisionAfterEndOfOptions()
+    {
+        var runner = Scripted(TwoFilters);
+
+        await Client(runner).CommitExistsAsync("HEAD^1", Token);
+
+        var revParse = Assert.Single(runner.Requests, request => Subcommand(request) == "rev-parse");
+        Assert.Equal(["--verify", "--quiet", "--end-of-options", "HEAD^1^{commit}"], After(revParse, "rev-parse"));
+    }
+
     // DECISIONS P3-9 (c): approved_by is read with one hardened `git config --get user.name`, after the filter listing.
     [Fact]
     public async Task FR09_UserName_IsOneGitConfigGetUserName_AfterTheFilterListing()
