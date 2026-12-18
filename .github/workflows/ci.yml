@@ -61,15 +61,23 @@ jobs:
       # stayed under 26 ms; the hook calls caught in a stall ran out of the 2 s budget. Windows reads TMP and TEMP;
       # Linux and macOS read TMPDIR and keep their default.
       # Measured on branch fix/hook-timeout-windows, 2026-12-15.
-      - run: dotnet test -c Release --no-build --filter "Category!=HookProcess"
+      # The NetworkProcess tests also need the AOT build, and strace: they run in their own step below.
+      - run: dotnet test -c Release --no-build --filter "Category!=HookProcess&Category!=NetworkProcess"
       - if: ${{ startsWith(matrix.os, 'ubuntu') }}
-        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev strace
       - run: dotnet publish src/Tenet.Cli -c Release -r ${{ matrix.rid }} -warnaserror -o artifacts/publish/${{ matrix.rid }}
       - run: dotnet test -c Release --no-build --filter "Category=HookProcess"
         env:
           TENET_HOOK_TEST_EXE: ${{ github.workspace }}/artifacts/publish/${{ matrix.rid }}/tenet${{ runner.os == 'Windows' && '.exe' || '' }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
+      # The runtime network test (SPEC.md §7.23; DECISIONS W4-f T4.14-1; FR-19, R-SEC-14), on Linux only: the AOT tenet
+      # runs every offline verb under `strace -f -e trace=connect`, and any IPv4 or IPv6 connect fails it. With CI=true a
+      # missing strace fails the tests rather than skipping them.
+      - if: ${{ startsWith(matrix.os, 'ubuntu') }}
+        run: dotnet test -c Release --no-build --filter "Category=NetworkProcess"
+        env:
+          TENET_HOOK_TEST_EXE: ${{ github.workspace }}/artifacts/publish/${{ matrix.rid }}/tenet
 
   # Native AOT does not cross-compile between operating systems, so each RID builds on a matching runner.
   # glibc builds use the oldest supported Ubuntu image; musl builds run in an Alpine SDK container whose SDK version
