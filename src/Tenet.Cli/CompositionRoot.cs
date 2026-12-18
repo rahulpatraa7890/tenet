@@ -13,6 +13,7 @@ using Tenet.Cli.Init;
 using Tenet.Cli.Learn;
 using Tenet.Cli.Logging;
 using Tenet.Cli.ModeChange;
+using Tenet.Cli.Profiles;
 using Tenet.Cli.Review;
 using Tenet.Cli.RuleTest;
 using Tenet.Cli.Sync;
@@ -33,6 +34,7 @@ using Tenet.Core.Storage;
 using Tenet.Core.Time;
 using Tenet.Handoff.AgentsBlock;
 using Tenet.Profiles.Feedback;
+using Tenet.Profiles.Reports;
 
 namespace Tenet.Cli;
 
@@ -119,6 +121,10 @@ internal static class CompositionRoot
         root.Subcommands.Add(WrongCommand.Create((id, reason, cancellationToken) =>
             new WrongHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, OpenWrongAsync, EvaluateHealthAfterWrongAsync)
                 .RunAsync(id, reason, cancellationToken)));
+        root.Subcommands.Add(ProfilesCommand.Create((model, format, cancellationToken) =>
+            new ProfilesHandler(environment.Output, environment.Error, () => environment.WorkingDirectory,
+                    (repositoryRoot, token) => OpenProfilesAsync(repositoryRoot, new SystemClock(), token))
+                .RunAsync(model, format, cancellationToken)));
         var rule = new Command("rule", "Work with the approved rules in .tenet/rules.");
         rule.Subcommands.Add(RuleModeCommand.Create((ruleId, mode, cancellationToken) =>
             new RuleModeHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, OpenRuleModeChange).RunAsync(ruleId, mode, cancellationToken)));
@@ -438,6 +444,31 @@ internal static class CompositionRoot
         var ruleFiles = new YamlRuleFileStore(repositoryRoot, files);
         return Result<IRuleModeChange>.Success(
             new RuleModeChange(ruleFiles, new AgentsBlockWriter(repositoryRoot, ruleFiles, files, redactor.Value), OpenDatabaseAsync, redactor.Value));
+    }
+
+    /// <summary>
+    /// The profile service of <c>tenet profiles</c> for the repository at <paramref name="repositoryRoot"/> (SPEC.md §7.9
+    /// Details; DECISIONS W4-f T5.2-3, T5.2-11): the window from the repo config's <c>rules.health_window_days</c>, and the
+    /// database opened as <c>tenet wrong</c> opens it, never created (none is no data), with now from
+    /// <paramref name="clock"/>. No rule file, git history, ast-grep or LLM; an invalid config is the failure.
+    /// </summary>
+    internal static async Task<Result<ModelProfileService>> OpenProfilesAsync(string repositoryRoot, IClock clock, CancellationToken cancellationToken)
+    {
+        var config = new YamlRepoConfig(repositoryRoot).Load();
+        if (!config.IsSuccess)
+        {
+            return Result<ModelProfileService>.Failure(config.Error);
+        }
+
+        var database = await RepositoryDatabase.OpenExistingAsync(repositoryRoot, GitRunner(), Executables(), clock, cancellationToken)
+            .ConfigureAwait(false);
+        if (!database.IsSuccess)
+        {
+            return Result<ModelProfileService>.Failure(database.Error);
+        }
+
+        var store = database.Value is { } connections ? new SqliteModelProfileStore(connections) : null;
+        return Result<ModelProfileService>.Success(new ModelProfileService(store, clock, config.Value.Rules.HealthWindowDays));
     }
 
     private static GitClient CreateGitClient(string repositoryRoot, IExecutableLocator executables) =>

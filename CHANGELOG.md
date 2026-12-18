@@ -286,6 +286,18 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   in tenet review`). A database or AGENTS.md step that fails after the rule file was written is a note, so `off` always works.
   Exit 1 for an unknown rule id or a rule file that cannot be written; exit 2 for an id that is not a rule id, a mode
   word that is not one of the four, a rule file or rules folder that does not load, or an invalid repo config.
+- `tenet profiles [--model <name>] [--format text|json]` shows, per model, the breaks and fixes per rule over the last
+  `rules.health_window_days` days. Text starts with `tenet: model profiles over the last <n> days.`, then one block per
+  model: the model's name, then rows `  <rule-id>  breaks <b>  fixes <f>  last <yyyy-MM-dd>` in rule id order, with a
+  blank line between blocks. A break is a distinct (model, rule, file, content) group of warn or block violations; a
+  group marked as a false alarm is not counted, nor are violations whose model is `unknown`. Rules whose file was
+  deleted or no longer loads are still shown. `--model` names one model exactly; `--model unknown` and an empty name
+  are refused (exit 2). With no data it prints `tenet: no profile data.` (or `tenet: no profile data for model <name>.`)
+  and exits 0; no database yet is no data, and none is created. `--format json` prints JSON version 1:
+  `{"version":1,"window_days":n,"models":[{"model","rules":[{"rule_id","breaks","fixes","last_seen"}]}]}`, with
+  `last_seen` the full ISO 8601 UTC time and an empty `models` list when there is no data. Exit 2 for no `.tenet/`, an
+  invalid repo config or a database that is refused (tracked by git, a link, nested or newer than Tenet); exit 1 for
+  a busy database or another database failure.
 
 ### Changed
 

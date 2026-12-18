@@ -134,7 +134,7 @@ Goal: scaffold the solution and remove the biggest technical risks before real c
 ## Phase 5 — Profiles + handoff (1 week) — FR-13, FR-14, FR-26
 
 - [x] **T5.1** `IModelAttributor` strategies (session; AI-edit line match; unknown) per SPEC.md §7.9.
-- [ ] **T5.2** `model_profiles` query in `IModelProfileStore` (not a SQL view; DECISIONS W4-f T5.2-1) and `tenet profiles` (FR-13).
+- [x] **T5.2** `model_profiles` query in `IModelProfileStore` (not a SQL view; DECISIONS W4-f T5.2-1) and `tenet profiles` (FR-13).
 - [x] **T5.3** Next migration (numbered in merge order): handoffs. Handoff state builder from stored events (task, todo list, half-done files, rejected approaches).
 - [ ] **T5.4** `IHandoffWriter` per SPEC.md §5.6 and §7.10; atomic write; multi-session sections; `tenet handoff` (FR-14).
 - [ ] **T5.5** Model warnings in the handoff from the profile.
