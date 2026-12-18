@@ -3,22 +3,26 @@ using System.Text.RegularExpressions;
 
 namespace Tenet.Cli.Tests.Network;
 
-/// <summary>What a program did under <see cref="ConnectTrace"/>: its exit code, its output, and every internet connect.</summary>
-internal sealed record TracedRun(int ExitCode, string Stdout, string Stderr, IReadOnlyList<string> InternetConnects)
+/// <summary>What a program did under <see cref="ConnectTrace"/>: its exit code, its output, and every network use.</summary>
+internal sealed record TracedRun(int ExitCode, string Stdout, string Stderr, IReadOnlyList<string> NetworkUses)
 {
     public override string ToString() =>
-        $"exit {ExitCode}\nstdout:\n{Stdout}\nstderr:\n{Stderr}\ninternet connects:\n{string.Join('\n', InternetConnects)}";
+        $"exit {ExitCode}\nstdout:\n{Stdout}\nstderr:\n{Stderr}\nnetwork uses:\n{string.Join('\n', NetworkUses)}";
 }
 
 /// <summary>
-/// Runs a program under <c>strace -f -e trace=connect</c> (SPEC.md §7.23; DECISIONS W4-f T4.14-1) and reports every
-/// <c>connect</c> to an <c>AF_INET</c> or <c>AF_INET6</c> address made by it or by any process it starts (<c>-f</c> follows
-/// git, ast-grep and the editor). A connect is counted whether it succeeded or not: trying is already a network use.
-/// <c>AF_UNIX</c> and <c>AF_NETLINK</c> connects stay on the machine and are not counted. Linux only.
+/// Runs a program under <c>strace -f -e trace=connect,sendto,sendmsg,sendmmsg,io_uring_setup</c> (SPEC.md §7.23;
+/// DECISIONS W4-f T4.14-1, T4.14-3) and reports every network use by it or by any process it starts (<c>-f</c> follows
+/// git, ast-grep and the editor): a <c>connect</c>, <c>sendto</c>, <c>sendmsg</c> or <c>sendmmsg</c> that names an
+/// <c>AF_INET</c> or <c>AF_INET6</c> address, so an unconnected UDP datagram and TCP Fast Open count as well as a connect,
+/// and any <c>io_uring_setup</c>, because a ring could send without a traced call. A call is counted whether it succeeded
+/// or not: trying is already a network use. <c>AF_UNIX</c> and <c>AF_NETLINK</c> addresses stay on the machine and are
+/// not counted. Linux only.
 /// </summary>
 internal static partial class ConnectTrace
 {
     private const string StraceName = "strace";
+    private const string TracedCalls = "connect,sendto,sendmsg,sendmmsg,io_uring_setup";
     private static readonly TimeSpan ProcessTimeout = TimeSpan.FromSeconds(120);
 
     /// <summary>
@@ -73,8 +77,8 @@ internal static partial class ConnectTrace
             WorkingDirectory = workingDirectory,
         };
 
-        // --seccomp-bpf stops only at connect, so the hooks under trace keep close to their real speed.
-        foreach (var argument in new[] { "-f", "--seccomp-bpf", "-e", "trace=connect", "-o", log, "--", program }.Concat(arguments))
+        // --seccomp-bpf stops only at the traced calls, so the hooks under trace keep close to their real speed.
+        foreach (var argument in new[] { "-f", "--seccomp-bpf", "-e", "trace=" + TracedCalls, "-o", log, "--", program }.Concat(arguments))
         {
             startInfo.ArgumentList.Add(argument);
         }
@@ -96,7 +100,7 @@ internal static partial class ConnectTrace
                 await process.StandardInput.WriteAsync(input.AsMemory(), timeout.Token);
                 process.StandardInput.Close();
                 await process.WaitForExitAsync(timeout.Token);
-                return new TracedRun(process.ExitCode, await output, await error, InternetConnects(File.ReadLines(log)).ToList());
+                return new TracedRun(process.ExitCode, await output, await error, NetworkUses(File.ReadLines(log)).ToList());
             }
             catch (OperationCanceledException)
             {
@@ -110,11 +114,22 @@ internal static partial class ConnectTrace
         }
     }
 
-    /// <summary>The lines of an strace log that are a connect to an IPv4 or IPv6 address.</summary>
-    public static IEnumerable<string> InternetConnects(IEnumerable<string> lines) => lines.Where(line => InternetConnect().IsMatch(line));
+    /// <summary>
+    /// The lines of an strace log that are a network use: a connect or send to an IPv4 or IPv6 address, or an io_uring.
+    /// </summary>
+    public static IEnumerable<string> NetworkUses(IEnumerable<string> lines) =>
+        lines.Where(line => InternetCall().IsMatch(line) || IoUringSetup().IsMatch(line));
 
-    // `connect(<fd>, {sa_family=AF_INET, ...` or AF_INET6; a call split by another process (`<unfinished ...>`) keeps its
-    // address on the first line, and the `<... connect resumed>` line has none, so each connect counts once.
-    [GeneratedRegex(@"\bconnect\(\d+,\s*\{sa_family=AF_INET6?[,}]")]
-    private static partial Regex InternetConnect();
+    // The call starts the line (after the process id that -f writes) and an IPv4 or IPv6 address follows anywhere on it:
+    // `connect(<fd>, {sa_family=AF_INET, ...`, `sendto(<fd>, <data>, <len>, <flags>, {sa_family=AF_INET6, ...`,
+    // `sendmsg(<fd>, {msg_name={sa_family=AF_INET, ...` or `sendmmsg(<fd>, [{msg_hdr={msg_name={sa_family=AF_INET, ...`.
+    // A send with no address (`NULL`) goes to a socket that is already connected, and that connect is counted. A call split
+    // by another process (`<unfinished ...>`) keeps its arguments on the first line, and its `<... resumed>` line has
+    // none, so each call counts once.
+    [GeneratedRegex(@"^(?:\d+\s+)?(?:connect|sendto|sendmsg|sendmmsg)\(.*\{sa_family=AF_INET6?[,}]")]
+    private static partial Regex InternetCall();
+
+    // Any io_uring_setup, whatever it returned: Tenet has no use for io_uring.
+    [GeneratedRegex(@"^(?:\d+\s+)?io_uring_setup\(")]
+    private static partial Regex IoUringSetup();
 }

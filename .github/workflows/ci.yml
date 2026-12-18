@@ -72,7 +72,8 @@ jobs:
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
       # The runtime network test (SPEC.md §7.23; DECISIONS W4-f T4.14-1; FR-19, R-SEC-14), on Linux only: the AOT tenet
-      # runs every offline verb under `strace -f -e trace=connect`, and any IPv4 or IPv6 connect fails it. With CI=true a
+      # runs every offline verb under strace (connect, sendto, sendmsg, sendmmsg, io_uring_setup), and any IPv4 or IPv6
+      # connect or send, or any io_uring, fails it (DECISIONS W4-f T4.14-3). With CI=true a
       # missing strace fails the tests rather than skipping them.
       - if: ${{ startsWith(matrix.os, 'ubuntu') }}
         run: dotnet test -c Release --no-build --filter "Category=NetworkProcess"

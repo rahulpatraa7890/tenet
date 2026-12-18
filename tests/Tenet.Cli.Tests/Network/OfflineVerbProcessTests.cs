@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Tenet.Cli.Tests.Capture;
 using Tenet.Core.Backtests;
 using Tenet.Core.Capture;
@@ -10,19 +11,22 @@ using static Tenet.Cli.Tests.Capture.SyntheticTranscript;
 namespace Tenet.Cli.Tests.Network;
 
 /// <summary>
-/// The runtime half of the network test (SPEC.md §7.23; DECISIONS W4-f T4.14-1, T4.14-2; FR-19, R-SEC-14): the native AOT
-/// <c>tenet</c> (<see cref="HookProcessExecutable"/>) runs every offline verb that exists, under
-/// <c>strace -f -e trace=connect</c>, on one throw-away repository that has a transcript, a rule candidate, an approved
-/// rule and a file that breaks it, so each verb does its real work: git, the bundled ast-grep and the editor run as child
-/// processes and are traced too. Any connect to an IPv4 or IPv6 address fails the test. The static half is
-/// <c>NetworkSourceTests</c> in Tenet.Core.Tests; the detector is proven by <see cref="ConnectTraceProcessTests"/>.
+/// The runtime half of the network test (SPEC.md §7.23; DECISIONS W4-f T4.14-1 … T4.14-5; FR-19, R-SEC-14): the native
+/// AOT <c>tenet</c> (<see cref="HookProcessExecutable"/>) runs every offline verb that exists under <see cref="ConnectTrace"/>
+/// (strace on connect, sendto, sendmsg, sendmmsg and io_uring_setup), on one throw-away repository that has a transcript,
+/// a rule candidate, an approved rule and a file that breaks it, so each verb does its real work: git, the bundled
+/// ast-grep and the editor run as child processes and are traced too. Each step is checked by its exit code and by one
+/// effect it must have had (a row, a file, its output), so a verb that stopped early cannot pass. Any network use fails
+/// the test. The static half is <c>NetworkSourceTests</c> in Tenet.Core.Tests; the detector is proven by
+/// <see cref="ConnectTraceProcessTests"/>.
 /// </summary>
 /// <remarks>
 /// Covered: <c>init</c>, <c>sync --history</c>, <c>review</c> (with a scripted <c>$EDITOR</c>), <c>check</c> and
 /// <c>check --ci</c>, the Claude Code hooks (session-start, model-switch, post-tool-use, stop), the git hooks (pre-commit,
-/// post-commit) and <c>doctor</c>. <c>rule export</c>, <c>rule import</c>, <c>fix</c> and <c>profiles --scorecard</c> are
-/// added by T3.13, T4.15 and T5.6 (DECISIONS W4-f T4.14-2). <c>learning.auto</c> is off, so no hook starts
-/// <c>tenet learn</c>, the one verb allowed to use the network (R-SEC-14).
+/// post-commit), <c>doctor</c>, <c>backtest</c>, <c>rule test</c>, <c>wrong</c>, <c>rule mode</c>, plain <c>sync</c> and,
+/// last, <c>uninstall</c>. <c>rule export</c>, <c>rule import</c>, <c>fix</c> and <c>profiles --scorecard</c> are added by
+/// T3.13, T4.15 and T5.6 (DECISIONS W4-f T4.14-2). <c>learning.auto</c> is off, so no hook starts <c>tenet learn</c>, the
+/// one verb allowed to use the network (R-SEC-14).
 /// </remarks>
 [Trait("Category", NetworkProcessCollection.Category)]
 [Collection(NetworkProcessCollection.Name)]
@@ -33,7 +37,7 @@ public sealed class OfflineVerbProcessTests : IDisposable
 
     private readonly CaptureRepository repository = CaptureRepository.Create("version: 1\nlearning:\n  auto: false\n");
     private readonly string scratch = Directory.CreateTempSubdirectory("tenet-tests-network-").FullName;
-    private readonly List<string> connects = [];
+    private readonly List<string> networkUses = [];
 
     public OfflineVerbProcessTests() =>
         File.AppendAllText(Path.Combine(repository.Root, ".git", "config"), "[user]\n\tname = Ann Example\n");
@@ -47,7 +51,7 @@ public sealed class OfflineVerbProcessTests : IDisposable
     }
 
     [Fact]
-    public async Task FR19_TheOfflineVerbs_OpenNoInternetConnection()
+    public async Task FR19_TheOfflineVerbs_UseNoNetwork()
     {
         var tenet = HookProcessExecutable.FullPath();
         var strace = ConnectTrace.Strace();
@@ -69,6 +73,7 @@ public sealed class OfflineVerbProcessTests : IDisposable
         Expect("warm-up", await ConnectTrace.RunAsync(strace, tenet, ["hook", "git", "post-commit"], scratch), 0);
 
         Expect("init", await Tenet("", "init"), 0);
+        Assert.True(File.Exists(GitHook("pre-commit")), "init did not install the git hooks");
 
         repository.WriteHistoryTranscript(HistorySession);
         var sync = Expect("sync --history", await Tenet("", "sync", "--history"), 0);
@@ -77,7 +82,7 @@ public sealed class OfflineVerbProcessTests : IDisposable
         await AddCandidateAsync();
         var review = Expect("review", await Tenet("e\na\n", "review"), 0);
         Assert.True(File.Exists(editor + ".ran"), "review did not start the scripted editor\n" + review);
-        Assert.True(File.Exists(Path.Combine(repository.Root, ".tenet", "rules", RuleId + ".yml")), "review did not approve the rule\n" + review);
+        Assert.True(File.Exists(RuleFile), "review did not approve the rule\n" + review);
 
         Directory.CreateDirectory(Path.Combine(repository.Root, "src"));
         var app = Path.Combine(repository.Root, "src", "app.ts");
@@ -87,34 +92,98 @@ public sealed class OfflineVerbProcessTests : IDisposable
         var ci = Expect("check --ci", await Tenet("", "check", "--all", "--ci", "--format", "json"), 0);
         Assert.Contains(RuleId, ci.Stdout, StringComparison.Ordinal);
 
+        // Each hook leaves its mark in the database: session-start registers the session with the transcript's model,
+        // model-switch stores the model it switched to, post-tool-use and stop read the transcript's new lines, and stop
+        // ends the session.
         File.WriteAllText(repository.TranscriptPath, User("Log the total.", 1) + Write(app, "console.log(1);\n", 2));
-        Expect("hook session-start", await Hook("session-start", repository.Payload("SessionStart", ",\"source\":\"startup\"")), 0);
-        Expect("hook model-switch", await Hook("model-switch", repository.Payload("PostModelSwitch", ",\"to_model\":\"claude-opus-5-5\"")), 0);
+        var sessionStart = Expect("hook session-start", await Hook("session-start", repository.Payload("SessionStart", ",\"source\":\"startup\"")), 0);
+        Effect(Equals(SyntheticTranscript.Model, await SessionModelAsync()), "session-start registered the session with the transcript's model", sessionStart);
+        var modelSwitch = Expect("hook model-switch", await Hook("model-switch", repository.Payload("PostModelSwitch", ",\"to_model\":\"claude-opus-5-5\"")), 0);
+        Effect(Equals("claude-opus-5-5", await SessionModelAsync()), "model-switch stored the new model", modelSwitch);
 
         // T4.6 makes post-tool-use report the broken rule to the model with exit 2; until then it exits 0.
         Expect("hook post-tool-use", await Hook("post-tool-use", repository.Payload("PostToolUse", ",\"tool_name\":\"Write\"")), 0, 2);
         File.AppendAllText(repository.TranscriptPath, Reply("Done.", 3));
-        Expect("hook stop", await Hook("stop", repository.Payload("Stop", ",\"stop_hook_active\":false")), 0);
-        Assert.Equal(2L, await repository.ScalarAsync($"SELECT COUNT(*) FROM events WHERE session_id = '{CaptureRepository.SessionId}' AND kind IN ('user_msg', 'edit');"));
+        var stop = Expect("hook stop", await Hook("stop", repository.Payload("Stop", ",\"stop_hook_active\":false")), 0);
+        Effect(
+            Equals(2L, await repository.ScalarAsync($"SELECT COUNT(*) FROM events WHERE session_id = '{CaptureRepository.SessionId}' AND kind IN ('user_msg', 'edit');")),
+            "post-tool-use and stop stored the user message and the edit",
+            stop);
+        Effect(
+            Equals("ended", await repository.ScalarAsync($"SELECT status FROM sessions WHERE id = '{CaptureRepository.SessionId}';")),
+            "stop ended the session",
+            stop);
 
+        // T4.6 adds the checks to pre-commit; until then its whole work is to start, find the repository and say nothing.
         repository.Git("add", "--", "src/app.ts");
-        Expect("hook pre-commit", await Tenet("", "hook", "git", "pre-commit"), 0);
+        var preCommit = Expect("hook pre-commit", await Tenet("", "hook", "git", "pre-commit"), 0);
+        Effect(preCommit.Stdout.Length == 0 && preCommit.Stderr.Length == 0, "pre-commit said nothing", preCommit);
 
-        // The hooks init installed would run tenet outside the trace, so this commit runs none.
-        repository.Git("-c", "core.hooksPath=" + scratch, "commit", "--quiet", "-m", "log the total");
-        Expect("hook post-commit", await Tenet("", "hook", "git", "post-commit"), 0);
+        var logged = CommitWithoutHooks("src/app.ts", "log the total");
+        Assert.Equal(0L, await CommitCountAsync(logged));
+        var postCommit = Expect("hook post-commit", await Tenet("", "hook", "git", "post-commit"), 0);
+        Effect(Equals(1L, await CommitCountAsync(logged)), "post-commit recorded the commit", postCommit);
 
-        Expect("doctor", await Tenet("", "doctor"), 0, 1);
-        Expect("doctor --format json", await Tenet("", "doctor", "--format", "json"), 0, 1);
+        var doctor = Expect("doctor", await Tenet("", "doctor"), 0, 1);
+        Effect(Regex.IsMatch(doctor.Stdout, @"(?m)^ok\s+rule-tests: "), "doctor ran the rule tests and they passed", doctor);
+        var doctorJson = Expect("doctor --format json", await Tenet("", "doctor", "--format", "json"), 0, 1);
+        Effect(doctorJson.Stdout.Contains("\"rule-tests\"", StringComparison.Ordinal), "doctor --format json named the rule-tests check", doctorJson);
 
-        Assert.True(connects.Count == 0, "Internet connections were opened (R-SEC-14):\n" + string.Join('\n', connects));
+        var backtest = Expect("backtest", await Tenet("", "backtest", RuleId), 0);
+        Effect(backtest.Stdout.Contains("src/app.ts:1", StringComparison.Ordinal), "backtest reported the current hit", backtest);
+
+        var ruleTest = Expect("rule test", await Tenet("", "rule", "test", RuleId), 0);
+        Effect(ruleTest.Stdout.Contains("1 passed, 0 failed", StringComparison.Ordinal), "rule test ran the rule's test file", ruleTest);
+
+        // The violation plain `check` recorded above (the rule starts in warn mode), marked a false alarm.
+        var violation = await repository.ScalarAsync($"SELECT id FROM violations WHERE rule_id = '{RuleId}' AND source = 'check' AND mode = 'warn' AND status = 'open';");
+        var id = Convert.ToString(Assert.IsType<long>(violation), System.Globalization.CultureInfo.InvariantCulture);
+        var wrong = Expect("wrong", await Tenet("", "wrong", id, "--reason", "mismatch"), 0);
+        Effect(Equals("wrong", await repository.ScalarAsync($"SELECT status FROM violations WHERE id = {id};")), "wrong marked the violation", wrong);
+
+        Assert.DoesNotContain("mode: block", File.ReadAllText(RuleFile), StringComparison.Ordinal);
+        var ruleMode = Expect("rule mode", await Tenet("", "rule", "mode", RuleId, "block"), 0);
+        Effect(File.ReadAllText(RuleFile).Contains("mode: block", StringComparison.Ordinal), "rule mode wrote the mode to the rule file", ruleMode);
+
+        // A commit no hook recorded, which plain sync records.
+        File.WriteAllText(Path.Combine(repository.Root, "NOTES.md"), "notes\n");
+        var unrecorded = CommitWithoutHooks("NOTES.md", "add notes");
+        Assert.Equal(0L, await CommitCountAsync(unrecorded));
+        var plainSync = Expect("sync", await Tenet("", "sync"), 0);
+        Effect(Equals(1L, await CommitCountAsync(unrecorded)), "sync recorded the commit", plainSync);
+
+        // Last, as it takes the hooks away.
+        var uninstall = Expect("uninstall", await Tenet("", "uninstall"), 0);
+        Effect(!File.Exists(GitHook("pre-commit")) && !File.Exists(GitHook("post-commit")), "uninstall removed the git hooks", uninstall);
+
+        Assert.True(networkUses.Count == 0, "The network was used (R-SEC-14):\n" + string.Join('\n', networkUses));
     }
 
-    // Every step must end as it would without the trace, so the verb really did its work; its connects are collected and
+    private string RuleFile => Path.Combine(repository.Root, ".tenet", "rules", RuleId + ".yml");
+
+    private string GitHook(string name) => Path.Combine(repository.Root, ".git", "hooks", name);
+
+    private Task<object?> SessionModelAsync() =>
+        repository.ScalarAsync($"SELECT model FROM sessions WHERE id = '{CaptureRepository.SessionId}';");
+
+    private Task<object?> CommitCountAsync(string sha) => repository.ScalarAsync($"SELECT COUNT(*) FROM commits WHERE sha = '{sha}';");
+
+    // Commits a file with no hook: the hooks init installed would run tenet outside the trace. Returns the new sha.
+    private string CommitWithoutHooks(string relativePath, string message)
+    {
+        repository.Git("add", "--", relativePath);
+        repository.Git("-c", "core.hooksPath=" + scratch, "commit", "--quiet", "-m", message);
+        return repository.Git("rev-parse", "HEAD").Trim();
+    }
+
+    // A step's effect: what the verb should have done, with its run to show when it did not.
+    private static void Effect(bool held, string effect, TracedRun run) => Assert.True(held, "Expected: " + effect + "\n" + run);
+
+    // Every step must end as it would without the trace, so the verb really did its work; its network uses are collected and
     // named by step.
     private TracedRun Expect(string step, TracedRun run, params int[] exitCodes)
     {
-        connects.AddRange(run.InternetConnects.Select(line => step + ": " + line));
+        networkUses.AddRange(run.NetworkUses.Select(line => step + ": " + line));
         Assert.True(exitCodes.Contains(run.ExitCode), $"tenet {step}\n{run}");
         return run;
     }
