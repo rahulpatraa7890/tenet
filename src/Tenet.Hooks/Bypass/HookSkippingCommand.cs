@@ -8,10 +8,19 @@ namespace Tenet.Hooks.Bypass;
 /// <c>--no-verify</c> or <c>-n</c>, or a <c>git push</c> with <c>--no-verify</c>, in any command of the line. It reads the
 /// options as git does: <c>-n</c> among other short options in one word (<c>-an</c>), an unambiguous abbreviation of
 /// <c>--no-verify</c>, git's own options before the subcommand, and values that only look like options (<c>-m -n</c>,
-/// <c>-mn</c>) or paths after <c>--</c> are not options. The text is only read (R-SEC-9).
+/// <c>-mn</c>) or paths after <c>--</c> are not options. A git command whose own option <c>-c</c> or <c>--config-env</c>
+/// sets <c>core.hooksPath</c> is found whatever its subcommand. A shell wrapper (<c>bash -c</c>, <c>cmd /c</c>,
+/// <c>eval</c>, …) is read again: each argument as a command line, and the arguments from the first one that is not an
+/// option as one command; a wrapper nested more than <see cref="MaxWrapperDepth"/> deep, or PowerShell's encoded command,
+/// cannot be read reliably and is found (DECISIONS T4.7-1). The text is only read (R-SEC-9).
 /// </summary>
 internal static class HookSkippingCommand
 {
+    /// <summary>How many shell wrappers inside one another are read; one more is found as skipping hooks.</summary>
+    public const int MaxWrapperDepth = 4;
+
+    private const string HooksPathKey = "core.hooksPath";
+
     // git reads an unambiguous prefix of a long option as the option; `--no-ver` could also be `--no-verbose`, which both
     // commit and push have, so git refuses it and nothing is committed or pushed.
     private static readonly FrozenSet<string> NoVerify =
@@ -44,6 +53,14 @@ internal static class HookSkippingCommand
         ShortWithStuckValue: "",
         LongWithValue: new[] { "--push-option", "--repo", "--receive-pack", "--exec" }.ToFrozenSet(StringComparer.Ordinal));
 
+    // Programs that run their arguments as a command, and PowerShell, whose encoded command cannot be read.
+    private static readonly FrozenSet<string> Wrappers =
+        new[] { "sh", "bash", "dash", "zsh", "ksh", "mksh", "ash", "fish", "pwsh", "powershell", "cmd", "eval" }
+            .ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly FrozenSet<string> PowerShells =
+        new[] { "pwsh", "powershell" }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
     private static readonly SearchValues<char> AssignmentNameCharacters =
         SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_");
 
@@ -57,6 +74,7 @@ internal static class HookSkippingCommand
         AfterPrefixWord,
         GitOptions,
         SubcommandArguments,
+        WrapperArguments,
         Ignored,
     }
 
@@ -64,15 +82,39 @@ internal static class HookSkippingCommand
     public static bool IsIn(string commandLine, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(commandLine);
+        return IsIn(commandLine, depth: 0, cancellationToken);
+    }
 
+    private static bool IsIn(string commandLine, int depth, CancellationToken cancellationToken)
+    {
         var phase = Phase.CommandStart;
         Subcommand? subcommand = null;
         var skipNext = false;
+        var configValueNext = false;
+        string? wrapper = null;
+        var wrapperArguments = new List<string>();
         foreach (var word in ShellWords.Read(commandLine, cancellationToken))
         {
             if (word is null)
             {
-                (phase, subcommand, skipNext) = (Phase.CommandStart, null, false);
+                if (wrapper is not null && WrapperSkipsHooks(wrapper, wrapperArguments, depth, cancellationToken))
+                {
+                    return true;
+                }
+
+                (phase, subcommand, skipNext, configValueNext, wrapper) = (Phase.CommandStart, null, false, false, null);
+                wrapperArguments.Clear();
+                continue;
+            }
+
+            if (configValueNext)
+            {
+                configValueNext = false;
+                if (SetsHooksPath(word))
+                {
+                    return true;
+                }
+
                 continue;
             }
 
@@ -86,9 +128,28 @@ internal static class HookSkippingCommand
             {
                 case Phase.CommandStart or Phase.AfterPrefixWord:
                     phase = AtCommandStart(word, phase);
+                    if (phase == Phase.WrapperArguments)
+                    {
+                        wrapper = ProgramName(word);
+                    }
+
+                    break;
+                case Phase.WrapperArguments:
+                    wrapperArguments.Add(word);
                     break;
                 case Phase.GitOptions:
-                    if (word.StartsWith('-'))
+                    if (word is "-c" or "--config-env")
+                    {
+                        configValueNext = true;
+                    }
+                    else if (word.StartsWith("--config-env=", StringComparison.Ordinal))
+                    {
+                        if (SetsHooksPath(word["--config-env=".Length..]))
+                        {
+                            return true;
+                        }
+                    }
+                    else if (word.StartsWith('-'))
                     {
                         skipNext = GitOptionsWithValue.Contains(word);
                     }
@@ -130,7 +191,60 @@ internal static class HookSkippingCommand
             return phase;
         }
 
-        return IsGit(word) ? Phase.GitOptions : Phase.Ignored;
+        if (IsGit(word))
+        {
+            return Phase.GitOptions;
+        }
+
+        return Wrappers.Contains(ProgramName(word)) ? Phase.WrapperArguments : Phase.Ignored;
+    }
+
+    // A wrapper's arguments: each read as a command line, and those from the first that is not an option (does not start
+    // with - or /) read as one command, as eval and cmd /c join them.
+    private static bool WrapperSkipsHooks(string wrapper, List<string> arguments, int depth, CancellationToken cancellationToken)
+    {
+        if (depth >= MaxWrapperDepth || (PowerShells.Contains(wrapper) && arguments.Exists(IsEncodedCommandOption)))
+        {
+            return true;
+        }
+
+        foreach (var argument in arguments)
+        {
+            if (IsIn(argument, depth + 1, cancellationToken))
+            {
+                return true;
+            }
+        }
+
+        var command = arguments.FindIndex(argument => !argument.StartsWith('-') && !argument.StartsWith('/'));
+        return command >= 0 && IsIn(string.Join(' ', arguments.Skip(command)), depth + 1, cancellationToken);
+    }
+
+    // PowerShell takes any leading part of -EncodedCommand, and -ec, after - or /.
+    private static bool IsEncodedCommandOption(string argument)
+    {
+        if (argument.Length < 2 || argument[0] is not ('-' or '/'))
+        {
+            return false;
+        }
+
+        var name = argument[1..];
+        return "encodedcommand".StartsWith(name, StringComparison.OrdinalIgnoreCase) || name.Equals("ec", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // The value of git's -c or --config-env: the key, up to the first =, is core.hooksPath in any letter case.
+    private static bool SetsHooksPath(string value)
+    {
+        var equals = value.IndexOf('=', StringComparison.Ordinal);
+        var key = equals < 0 ? value : value[..equals];
+        return key.Equals(HooksPathKey, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // The program's name without its folder and without .exe.
+    private static string ProgramName(string word)
+    {
+        var name = word[(word.LastIndexOfAny(['/', '\\']) + 1)..];
+        return name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^".exe".Length] : name;
     }
 
     // NAME=value before a command sets a variable for it.
@@ -143,11 +257,7 @@ internal static class HookSkippingCommand
     }
 
     // `git`, `git.exe`, or either named by a path (`/usr/bin/git`, `C:\Program Files\Git\cmd\git.exe`).
-    private static bool IsGit(string word)
-    {
-        var name = word[(word.LastIndexOfAny(['/', '\\']) + 1)..];
-        return name.Equals("git", StringComparison.OrdinalIgnoreCase) || name.Equals("git.exe", StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool IsGit(string word) => ProgramName(word).Equals("git", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The options of one git subcommand that matter for finding a skipped hook.</summary>
     /// <param name="SkipsHooksShort">The short option that skips hooks, or null when it has none.</param>

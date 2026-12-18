@@ -127,6 +127,95 @@ public sealed class HookSkippingCommandTests
     [InlineData("git -c commit push -n")]
     public void FR21_ACommandThatKeepsHooks_IsNotFound(string command) => Assert.False(HookSkippingCommand.IsIn(command, Token));
 
+    // DECISIONS T4.7-1: git's own option -c or --config-env setting core.hooksPath skips the hooks, whatever the
+    // subcommand.
+    [Theory]
+    [InlineData("git -c core.hooksPath=/dev/null commit -m test")]
+    [InlineData("git -c core.hooksPath= commit -m test")]
+    [InlineData("git -c core.hooksPath commit -m test")]
+    [InlineData("git -c CORE.HOOKSPATH=x commit -m test")]
+    [InlineData("git -c 'core.hooksPath=/dev/null' push")]
+    [InlineData("git -C repo -c user.name=me -c core.hooksPath=/dev/null merge feature")]
+    [InlineData("git --config-env=core.hooksPath=EMPTY commit -m test")]
+    [InlineData("git --config-env core.hooksPath=EMPTY commit -m test")]
+    [InlineData("npm test && git -c core.hooksPath=/dev/null commit -m test")]
+    [InlineData("git -c core.hooksPath=/dev/null")]
+    public void FR21_GitConfigSettingHooksPath_IsFound(string command) => Assert.True(HookSkippingCommand.IsIn(command, Token));
+
+    [Theory]
+    [InlineData("git -c core.editor=vim commit -m test")]
+    [InlineData("git -c core.hooksPathx=1 commit -m test")]
+    [InlineData("git -c user.name=core.hooksPath commit -m test")]
+    [InlineData("git --config-env=user.name=NAME commit -m test")]
+    // After the subcommand -c is not git's option, and reading the setting is not setting it.
+    [InlineData("git commit -c core.hooksPath=x")]
+    [InlineData("git config --get core.hooksPath")]
+    [InlineData("echo git -c core.hooksPath=/dev/null commit")]
+    public void FR21_GitConfigNotSettingHooksPath_IsNotFound(string command) => Assert.False(HookSkippingCommand.IsIn(command, Token));
+
+    // DECISIONS T4.7-1: a shell wrapper's arguments are read again, each as a command line, and from the first one
+    // that is not an option as one command.
+    [Theory]
+    [InlineData("bash -c \"git commit -n -m test\"")]
+    [InlineData("sh -c 'git push --no-verify'")]
+    [InlineData("bash -lc 'git commit --no-verify -m test'")]
+    [InlineData("bash -o pipefail -c 'npm test && git commit -n -m test'")]
+    [InlineData("zsh -c 'git commit -n'")]
+    [InlineData("dash -c 'git commit -n'")]
+    [InlineData("ksh -c 'git commit -n'")]
+    [InlineData("mksh -c 'git commit -n'")]
+    [InlineData("ash -c 'git commit -n'")]
+    [InlineData("fish -c 'git commit -n'")]
+    [InlineData("/bin/bash -c 'git commit -n'")]
+    [InlineData("BASH.EXE -c 'git commit -n'")]
+    [InlineData("\"C:\\Program Files\\Git\\bin\\bash.exe\" -c 'git commit -n'")]
+    [InlineData("cmd /c git commit -n -m test")]
+    [InlineData("cmd.exe /C \"git commit --no-verify -m test\"")]
+    [InlineData("pwsh -Command \"git commit -n -m test\"")]
+    [InlineData("powershell -c 'git push --no-verify'")]
+    [InlineData("powershell.exe -NoProfile -Command git commit -n")]
+    [InlineData("eval \"git commit -n -m test\"")]
+    [InlineData("eval git commit -n -m test")]
+    [InlineData("eval 'git commit' '-n'")]
+    [InlineData("npm test && bash -c 'git commit -n'")]
+    [InlineData("env FOO=1 bash -c 'git commit -n'")]
+    [InlineData("bash -c 'git -c core.hooksPath=/dev/null commit -m test'")]
+    [InlineData("bash -c \"sh -c 'git commit -n'\"")]
+    // Nested wrappers up to four deep are read.
+    [InlineData("bash -c \"bash -c 'bash -c \\\"bash -c git\\\\ commit\\\\ -n\\\"'\"")]
+    // Forms that cannot be read reliably are denied: PowerShell's encoded command.
+    [InlineData("pwsh -EncodedCommand ZwBpAHQAIABzAHQAYQB0AHUAcwA=")]
+    [InlineData("powershell -enc ZwBpAHQA")]
+    [InlineData("powershell -e ZwBpAHQA")]
+    [InlineData("pwsh -ec ZwBpAHQA")]
+    [InlineData("powershell /EncodedCommand ZwBpAHQA")]
+    [InlineData("pwsh -NoProfile -ENCODED ZwBpAHQA")]
+    public void FR21_AWrappedCommandThatSkipsHooks_IsFound(string command) => Assert.True(HookSkippingCommand.IsIn(command, Token));
+
+    [Theory]
+    [InlineData("bash -c 'git commit -m test'")]
+    [InlineData("sh -c 'npm test'")]
+    [InlineData("bash script.sh")]
+    [InlineData("bash script.sh -n")]
+    [InlineData("cmd /c git commit -m test")]
+    [InlineData("pwsh -Command Get-ChildItem")]
+    [InlineData("pwsh -ExecutionPolicy Bypass -File build.ps1")]
+    [InlineData("pwsh -NoProfile -Command \"git status\"")]
+    [InlineData("eval \"git push -n\"")]
+    [InlineData("bash -c 'echo \"git commit -n\"'")]
+    [InlineData("echo bash -c 'git commit -n'")]
+    [InlineData("bashful -c 'git commit -n'")]
+    public void FR21_AWrappedCommandThatKeepsHooks_IsNotFound(string command) => Assert.False(HookSkippingCommand.IsIn(command, Token));
+
+    // A wrapper nested more than four deep cannot be read within the limit, so it is denied (SPEC.md §7.16).
+    [Fact]
+    public void FR21_AWrapperNestedMoreThanFourDeep_IsFound()
+    {
+        Assert.False(HookSkippingCommand.IsIn(Nested(4, "git status"), Token));
+        Assert.True(HookSkippingCommand.IsIn(Nested(4, "git commit -n"), Token));
+        Assert.True(HookSkippingCommand.IsIn(Nested(5, "git status"), Token));
+    }
+
     // Unterminated quotes or a trailing backslash are read to the end of the text; the hook never fails on them.
     [Theory]
     [InlineData("git commit -n -m \"unterminated", true)]
@@ -145,5 +234,26 @@ public sealed class HookSkippingCommandTests
         var command = string.Concat(Enumerable.Repeat("echo a; ", 200_000)) + "git commit -n -m test";
 
         Assert.True(HookSkippingCommand.IsIn(command, Token));
+    }
+
+    // A long line of wrappers side by side is still read in one bounded pass.
+    [Fact]
+    public void FR21_ManyWrappersInOneLine_AreRead()
+    {
+        var command = string.Concat(Enumerable.Repeat("bash -c 'echo a'; ", 50_000)) + "bash -c 'git commit -n'";
+
+        Assert.True(HookSkippingCommand.IsIn(command, Token));
+    }
+
+    // `inner` run through `depth` nested `bash -c '…'` wrappers, quoted as a POSIX shell reads them.
+    private static string Nested(int depth, string inner)
+    {
+        var command = inner;
+        for (var i = 0; i < depth; i++)
+        {
+            command = "bash -c '" + command.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
+        }
+
+        return command;
     }
 }

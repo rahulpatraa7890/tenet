@@ -250,7 +250,7 @@ public sealed class InitTests : IAsyncLifetime
                  {
                      ("SessionStart", (string?)null, "tenet hook claude-code session-start"),
                      ("PostModelSwitch", null, "tenet hook claude-code model-switch"),
-                     ("PreToolUse", "Bash", "tenet hook claude-code pre-tool-use"),
+                     ("PreToolUse", "Bash|Edit|Write", "tenet hook claude-code pre-tool-use"),
                      ("PostToolUse", "Edit|Write", "tenet hook claude-code post-tool-use"),
                      ("Stop", null, "tenet hook claude-code stop"),
                  })

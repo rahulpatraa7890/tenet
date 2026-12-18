@@ -204,11 +204,18 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   `git commit -n` (also among other short options, as in `-an`) or `git push --no-verify`, anywhere in the command
   line, with `tenet: do not skip hooks. Fix the reported violations, or ask the developer.` A command that mentions
   `TENET_BYPASS` (in any letter case, also through quotes or escapes) is denied the same way, so the model cannot set
-  your escape hatch itself; this also denies a command that only reads or searches for that name. It answers nothing for any
-  other command, so Claude Code's own permission handling still decides. It reads only `.tenet/config.yml`: no database,
-  log or git process. Turn it off with `hooks.bypass_guard: false`. `tenet init` now writes the Claude Code
-  `PreToolUse` entry (matcher `Bash`, `"timeout": 2`) and records `claude_pre_tool_use_list` in `.tenet/installed.yml`;
-  `tenet doctor` and `tenet uninstall` handle it like the other entries.
+  your escape hatch itself; this also denies a command that only reads or searches for that name. A command that runs
+  (or mentions) `tenet wrong`, `tenet rule mode`, `tenet review` or `tenet fix` is denied too: only you mark false
+  alarms, change modes, review candidates and apply fixes; a commit message naming one of them is denied as well. Hook
+  skipping without `--no-verify` is denied: `git -c core.hooksPath=…` or `--config-env` with that key, the
+  `GIT_CONFIG_*` variables naming `core.hooksPath`, and `HUSKY=0`. Shell wrappers (`bash -c`, `sh -c`, `zsh`, `fish`,
+  `cmd /c`, `pwsh -Command`, `eval` and similar) are read again, up to 4 deep; a deeper wrapper and PowerShell's
+  `-EncodedCommand` are denied. It answers nothing for any other command, so Claude Code's own permission handling still
+  decides. It reads only `.tenet/config.yml`: no database, log or git process. Turn it off with
+  `hooks.bypass_guard: false`. `tenet init` now writes the Claude Code `PreToolUse` entry (matcher `Bash|Edit|Write`,
+  `"timeout": 2`; an `Edit` or `Write` call gets no answer until the pre-edit warnings come) and records
+  `claude_pre_tool_use_list` in `.tenet/installed.yml`; `tenet doctor` and `tenet uninstall` handle it like the other
+  entries.
 - `tenet review` shows each rule candidate waiting for review, oldest first: its summary, rationale, check, message,
   origin, backtest numbers, the corrections or examples it came from (at most 20 lines each) and any conflict with an
   approved rule, every line escaped for the terminal. Answer `a` approve, `e` edit, `r` reject, `s` skip or `q` quit;

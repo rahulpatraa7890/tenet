@@ -21,6 +21,15 @@ public sealed class BypassGuardTests
     // DECISIONS W4-d: the agent may not set TENET_BYPASS itself.
     [InlineData("TENET_BYPASS=1 git commit -m test")]
     [InlineData("export TENET_BYPASS=x")]
+    // DECISIONS W4-f T4.6-1, T4.7-1: the developer-only verbs, and hook skipping without --no-verify.
+    [InlineData("tenet wrong 3 --reason mismatch")]
+    [InlineData("tenet rule mode no-console off")]
+    [InlineData("tenet review")]
+    [InlineData("tenet fix")]
+    [InlineData("bash -c \"git commit -n -m test\"")]
+    [InlineData("git -c core.hooksPath=/dev/null commit -m test")]
+    [InlineData("GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0= git commit -m test")]
+    [InlineData("HUSKY=0 git commit -m test")]
     public async Task FR21_ACommandThatSkipsHooks_IsDenied_WithTheSpecMessage(string command)
     {
         var response = await new BypassGuard(enabled: true).RunAsync(Request(command), Token);
@@ -34,6 +43,8 @@ public sealed class BypassGuardTests
     [InlineData("git commit -m test")]
     [InlineData("git push -n")]
     [InlineData("npm test")]
+    [InlineData("tenet check --staged")]
+    [InlineData("bash -c 'git commit -m test'")]
     public async Task FR21_ACommandThatKeepsHooks_IsLeftAlone(string command)
     {
         var response = await new BypassGuard(enabled: true).RunAsync(Request(command), Token);

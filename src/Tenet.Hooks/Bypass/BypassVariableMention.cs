@@ -1,5 +1,3 @@
-using System.Text;
-
 namespace Tenet.Hooks.Bypass;
 
 /// <summary>
@@ -17,34 +15,6 @@ internal static class BypassVariableMention
     public static bool IsIn(string commandLine)
     {
         ArgumentNullException.ThrowIfNull(commandLine);
-        return Unescaped(commandLine).Contains(Name, StringComparison.OrdinalIgnoreCase);
-    }
-
-    // The text without what a shell removes or joins over: an escaped line end (a backslash or backtick before a line
-    // end) is dropped whole, then every quote, backslash and backtick.
-    private static string Unescaped(string text)
-    {
-        var result = new StringBuilder(text.Length);
-        for (var i = 0; i < text.Length; i++)
-        {
-            var c = text[i];
-            if (c is '\\' or '`')
-            {
-                if (i + 1 < text.Length && text[i + 1] == '\n')
-                {
-                    i++;
-                }
-                else if (i + 2 < text.Length && text[i + 1] == '\r' && text[i + 2] == '\n')
-                {
-                    i += 2;
-                }
-            }
-            else if (c is not ('\'' or '"'))
-            {
-                result.Append(c);
-            }
-        }
-
-        return result.ToString();
+        return ShellText.Unescaped(commandLine).Contains(Name, StringComparison.OrdinalIgnoreCase);
     }
 }

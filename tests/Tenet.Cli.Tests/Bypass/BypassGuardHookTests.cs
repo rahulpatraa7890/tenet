@@ -33,6 +33,14 @@ public sealed class BypassGuardHookTests : IDisposable
     // DECISIONS W4-d: the agent may not set TENET_BYPASS itself.
     [InlineData("TENET_BYPASS=\"tests are flaky\" git commit -m test")]
     [InlineData("$env:TENET_BYPASS=\"x\"; git commit -m test")]
+    // DECISIONS W4-f T4.6-1, T4.7-1.
+    [InlineData("tenet wrong 3 --reason mismatch")]
+    [InlineData("tenet rule mode no-console off")]
+    [InlineData("tenet review")]
+    [InlineData("tenet fix")]
+    [InlineData("bash -c 'git commit -n -m test'")]
+    [InlineData("git -c core.hooksPath=/dev/null commit -m test")]
+    [InlineData("HUSKY=0 git commit -m test")]
     public void FR21_ACommandThatSkipsHooks_IsDenied(string command)
     {
         var (exitCode, stdout, stderr) = PreToolUse(Bash(command));
@@ -53,13 +61,24 @@ public sealed class BypassGuardHookTests : IDisposable
         Assert.Equal((0, "", ""), PreToolUse(Bash(command)));
     }
 
-    [Fact]
-    public void FR21_AnotherTool_IsAllowed_WithNoOutput()
+    // init writes the matcher Bash|Edit|Write (DECISIONS W4-f T4.16-2): until T4.16 an edit gets no output at all, even
+    // when its text holds a command the guard would deny.
+    [Theory]
+    [InlineData("Write")]
+    [InlineData("Edit")]
+    public void FR21_AnEditTool_IsAllowed_WithNoOutput(string tool)
     {
         var payload = repository.FixturePayload("PreToolUse.json", json =>
         {
-            json["tool_name"] = "Write";
-            json["tool_input"] = new System.Text.Json.Nodes.JsonObject { ["file_path"] = "a.ts", ["command"] = "git commit -n" };
+            json["tool_name"] = tool;
+            json["tool_input"] = new System.Text.Json.Nodes.JsonObject
+            {
+                ["file_path"] = "a.ts",
+                ["command"] = "git commit -n",
+                ["old_string"] = "a",
+                ["new_string"] = "TENET_BYPASS=1 tenet fix",
+                ["content"] = "HUSKY=0 git commit -n",
+            };
         });
 
         Assert.Equal((0, "", ""), PreToolUse(payload));

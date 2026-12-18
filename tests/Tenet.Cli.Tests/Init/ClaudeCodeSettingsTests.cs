@@ -146,7 +146,7 @@ public sealed class ClaudeCodeSettingsTests : IAsyncLifetime
     [InlineData("{\"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"tenet hook claude-code stop\", \"timeout\": \"2\"}]}]}}", "Stop")]
     [InlineData("{\"hooks\": {\"PostToolUse\": [{\"matcher\": \"Write\", \"hooks\": [{\"type\": \"command\", \"command\": \"tenet hook claude-code post-tool-use\", \"timeout\": 2}]}]}}", "PostToolUse")]
     [InlineData("{\"hooks\": {\"Stop\": [{\"matcher\": \"\", \"hooks\": [{\"type\": \"command\", \"command\": \"tenet hook claude-code stop\", \"timeout\": 2}]}]}}", "Stop")]
-    [InlineData("{\"hooks\": {\"PreToolUse\": [{\"matcher\": \"Bash|Edit|Write\", \"hooks\": [{\"type\": \"command\", \"command\": \"tenet hook claude-code pre-tool-use\", \"timeout\": 2}]}]}}", "PreToolUse")]
+    [InlineData("{\"hooks\": {\"PreToolUse\": [{\"matcher\": \"Bash\", \"hooks\": [{\"type\": \"command\", \"command\": \"tenet hook claude-code pre-tool-use\", \"timeout\": 2}]}]}}", "PreToolUse")]
     public async Task FR16_TenetEntryThatDiffersFromWhatTenetWrites_IsReportedNotEditedOrDuplicated(string existing, string hookEvent)
     {
         repository.Write(SettingsPath, existing);
