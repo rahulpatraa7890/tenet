@@ -6,10 +6,10 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
-## Decided by the owner on 2026-12-18 (T5.2 `tenet profiles` output questions, branch `task/T5.2`): T5.2-5 … T5.2-12
+## Decided by the owner on 2026-12-18 (T5.2 `tenet profiles` output questions, branch `task/T5.2`): T5.2-5 … T5.2-13
 
 Building `tenet profiles` on W4-f T5.2-2 … T5.2-4 needed the answers below, where SPEC §7.9 was silent. The agent asked
-eight questions (Q1 … Q8), each with a recommendation; the owner accepted all eight recommendations on 2026-12-18.
+eight questions (Q1 … Q8), each with a recommendation; the owner accepted all eight recommendations on 2026-12-18. T5.2-13 answers finding F1 of the independent review of `task/T5.2`.
 
 | # | Decision | Reason | Recorded in |
 |---|---|---|---|
@@ -21,6 +21,7 @@ eight questions (Q1 … Q8), each with a recommendation; the owner accepted all 
 | T5.2-10 | (owner, 2026-12-18) `--format json` with no data prints `{"version":1,"window_days":n,"models":[]}`, exit 0 | A script always gets valid JSON v1 | SPEC §7.9 (Details) |
 | T5.2-11 | (owner, 2026-12-18) The database as in `tenet rule mode` / `wrong`: never created, migrations applied on open, the §5.7 checks; a setup refusal (tracked, linked, nested, newer) is exit 2, busy or another database failure exit 1; a missing native SQLite library stays exit 3 | Matches the closest read verbs; busy is not an internal failure | SPEC §7.9 (Details) |
 | T5.2-12 | (owner, 2026-12-18) T5.2 does not accept `--scorecard`, so the parser refuses it (exit 2); T5.6 adds it | No placeholder (R-SCOPE, no dead code); as W4-f T4.14-2 | SPEC §7.9 (Details); PLAN T5.6 |
+| T5.2-13 | (owner, 2026-12-18) A false-alarm mark (`wrong`, `not_wanted`, `suppressed`, `bypassed`) on any warn or block row of a (rule, file, `content_hash`) group in the window excludes that break from **every** model's profile, whatever the marked row's model (`unknown` included): the same grouping rule health uses. Resolves the wording of W4-f T4.10-2 ("the same grouping for profiles") against T5.2-2 ("distinct (model, rule, file, `content_hash`)"): breaks are still counted per model, the false-alarm test is per (rule, file, `content_hash`) | A `tenet wrong` on a pre-commit or `check` row attributed `unknown` left the hook row of the same break counted against its model; one mark should clear the break everywhere, as it does for health | SPEC §7.9 (Details) |
 
 ## Decided by the owner on 2026-12-15 (T4.5 agent's choices and review, branch `task/T4.5`): T4.5-a
 

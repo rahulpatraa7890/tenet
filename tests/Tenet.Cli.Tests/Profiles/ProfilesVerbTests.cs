@@ -91,6 +91,33 @@ public sealed class ProfilesVerbTests : IDisposable
         Assert.DoesNotContain('\u001b', stdout);
     }
 
+    // T5.2-4: the store checks a rule id's format when it writes, but the profile reads whatever the database holds, so a
+    // rule id put there by another writer is escaped too.
+    [Fact]
+    public async Task FR13_Text_EscapesTheRuleId()
+    {
+        await MigrateAsync();
+        await using (var connection = await repository.Connections.OpenAsync(Token))
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText =
+                """
+                INSERT INTO violations (rule_id, mode, model, source, file, line, content_hash, occurrence, ts, status)
+                VALUES ($rule_id, 'warn', 'opus', 'check', 'src/a.ts', 1, $hash, 0, $ts, 'open');
+                """;
+            command.Parameters.AddWithValue("$rule_id", "no-db\u001b[2J\u202e");
+            command.Parameters.AddWithValue("$hash", new string('a', 64));
+            command.Parameters.AddWithValue("$ts", Now.AddDays(-1).ToString("O", CultureInfo.InvariantCulture));
+            Assert.Equal(1, await command.ExecuteNonQueryAsync(Token));
+        }
+
+        var (_, stdout, _) = await ProfilesAsync(null, ProfilesFormat.Text);
+
+        Assert.Contains("\n  no-db\\x1B[2J\\u{202E}  breaks 1  fixes 0  last ", stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain('\u001b', stdout);
+        Assert.DoesNotContain('\u202e', stdout);
+    }
+
     // T5.2-4, T5.2-6: JSON version 1, last_seen as the full ISO 8601 UTC time in the "O" format the database stores (§5.7).
     [Fact]
     public async Task FR13_Json_IsVersion1()

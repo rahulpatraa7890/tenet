@@ -5,8 +5,8 @@ namespace Tenet.Core.Tests.Storage;
 
 // SPEC.md §7.9 and DECISIONS W4-f T5.2-1, T5.2-2: model profiles are a query over violations inside IModelProfileStore,
 // not a SQL view. Breaks are distinct (model, rule, file, content_hash) groups of warn and block violations with a known
-// model in the window, grouped as rule health is (§7.12): a group with any row marked wrong, not_wanted, suppressed or
-// bypassed is no break. Fixes are the groups whose newest row is fixed; last seen is the newest ts.
+// model in the window; when any row of the (rule, file, content_hash) group of rule health (§7.12), of any model, is
+// marked wrong, not_wanted, suppressed or bypassed, it is no break for any model (T5.2-13). Fixes are the groups whose newest row is fixed; last seen is the newest ts.
 public sealed class SqliteModelProfileStoreTests : IAsyncLifetime
 {
     private const int WindowDays = 30;
@@ -95,6 +95,23 @@ public sealed class SqliteModelProfileStoreTests : IAsyncLifetime
     {
         await AddAsync("opus", "no-db", RuleMode.Warn, marked, Now.AddDays(-3), TestKeys.ContentHash, ViolationSource.Hook);
         await AddAsync("opus", "no-db", RuleMode.Warn, ViolationStatus.Open, Now.AddDays(-1), TestKeys.ContentHash, ViolationSource.Check);
+        await AddAsync("opus", "no-db", RuleMode.Warn, ViolationStatus.Open, Now.AddDays(-5));
+
+        var profiles = await store.ListAsync(Now, WindowDays, Token);
+
+        Assert.Equal([new ModelRuleProfile("opus", "no-db", 1, 0, Now.AddDays(-5))], profiles.Value);
+    }
+
+    // Owner decision 2026-12-18 (DECISIONS T5.2-13): a false-alarm mark on any row of the (rule, file, content_hash)
+    // group excludes the break from every model's profile, as in rule health (T4.10-2), also when the marked row is
+    // attributed to the unknown model or to another model.
+    [Theory]
+    [InlineData(ModelName.Unknown)]
+    [InlineData("sonnet")]
+    public async Task FR13_Profiles_DoNotCountAGroup_WhenAnotherModelsRowOfItIsMarked(string markedModel)
+    {
+        await AddAsync(markedModel, "no-db", RuleMode.Warn, ViolationStatus.Wrong, Now.AddDays(-3), TestKeys.ContentHash, ViolationSource.Check);
+        await AddAsync("opus", "no-db", RuleMode.Warn, ViolationStatus.Open, Now.AddDays(-2), TestKeys.ContentHash, ViolationSource.Hook, session: TestKeys.Session1);
         await AddAsync("opus", "no-db", RuleMode.Warn, ViolationStatus.Open, Now.AddDays(-5));
 
         var profiles = await store.ListAsync(Now, WindowDays, Token);

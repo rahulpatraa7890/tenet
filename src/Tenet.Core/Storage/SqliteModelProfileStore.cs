@@ -10,26 +10,30 @@ namespace Tenet.Core.Storage;
 public sealed class SqliteModelProfileStore : IModelProfileStore
 {
     // Internal so a test can check its query plan. A break is one (model, rule_id, file, content_hash) group of warn and
-    // block rows with a known model in the window; a group with any marked row is a false alarm, as in rule health
-    // (DECISIONS W4-f T4.10-2, T5.2-2). Row 1 of each group is its newest row: a fix is a group whose row 1 is fixed, and
-    // the newest row 1 of a (model, rule) is its last seen time. The groups are partitioned in the order of the index
-    // violations_health_groups (migration 011), which holds the rule, file and content hash; model is read from the
-    // table row (index note in ModelProfileQueryPlanTests).
+    // block rows with a known model in the window (DECISIONS W4-f T5.2-2). A false-alarm mark on any warn or block row of
+    // the (rule_id, file, content_hash) group in the window, whatever its model (unknown included), excludes the break
+    // from every model's profile, as in rule health (T4.10-2; owner, 2026-12-18, T5.2-13). Row 1 of each group is its
+    // newest row: a fix is a group whose row 1 is fixed, and the newest row 1 of a (model, rule) is its last seen time.
+    // The groups are partitioned in the order of the index violations_health_groups (migration 011), which holds the
+    // rule, file and content hash; model is read from the table row. The mark is looked up in the same covering index,
+    // once per group row 1 (index note in ModelProfileQueryPlanTests).
     internal const string ProfileQuery =
         """
         WITH grouped AS (
-            SELECT v.model, v.rule_id, v.status, v.ts,
-                   MAX(v.status IN ('wrong', 'not_wanted', 'suppressed', 'bypassed')) OVER (
-                       newest ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS marked,
-                   ROW_NUMBER() OVER newest AS rank
+            SELECT v.model, v.rule_id, v.file, v.content_hash, v.status, v.ts,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY v.rule_id, v.file, v.content_hash, v.model ORDER BY v.ts DESC, v.id DESC) AS rank
             FROM violations AS v
             WHERE v.mode IN ('warn', 'block') AND v.ts >= $since AND v.model <> $unknown
-            WINDOW newest AS (PARTITION BY v.rule_id, v.file, v.content_hash, v.model ORDER BY v.ts DESC, v.id DESC)
         )
-        SELECT model, rule_id, COUNT(*), SUM(status = 'fixed'), MAX(ts)
-        FROM grouped
-        WHERE rank = 1 AND marked = 0
-        GROUP BY model, rule_id;
+        SELECT g.model, g.rule_id, COUNT(*), SUM(g.status = 'fixed'), MAX(g.ts)
+        FROM grouped AS g
+        WHERE g.rank = 1 AND NOT EXISTS (
+            SELECT 1
+            FROM violations AS m
+            WHERE m.rule_id = g.rule_id AND m.file = g.file AND m.content_hash = g.content_hash AND m.ts >= $since
+              AND m.mode IN ('warn', 'block') AND m.status IN ('wrong', 'not_wanted', 'suppressed', 'bypassed'))
+        GROUP BY g.model, g.rule_id;
         """;
 
     private static readonly Comparison<ModelRuleProfile> Ordinal = (left, right) =>

@@ -307,7 +307,8 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   `rules.health_window_days` days. Text starts with `tenet: model profiles over the last <n> days.`, then one block per
   model: the model's name, then rows `  <rule-id>  breaks <b>  fixes <f>  last <yyyy-MM-dd>` in rule id order, with a
   blank line between blocks. A break is a distinct (model, rule, file, content) group of warn or block violations; a
-  group marked as a false alarm is not counted, nor are violations whose model is `unknown`. Rules whose file was
+  break is not counted for any model once any violation of the same rule, file and content is marked as a false alarm,
+  whatever model that violation was attributed to; violations whose model is `unknown` are not counted as breaks. Rules whose file was
   deleted or no longer loads are still shown. `--model` names one model exactly; `--model unknown` and an empty name
   are refused (exit 2). With no data it prints `tenet: no profile data.` (or `tenet: no profile data for model <name>.`)
   and exits 0; no database yet is no data, and none is created. `--format json` prints JSON version 1:

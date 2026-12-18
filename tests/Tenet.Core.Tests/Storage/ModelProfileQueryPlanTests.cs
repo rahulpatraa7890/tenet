@@ -7,7 +7,8 @@ namespace Tenet.Core.Tests.Storage;
 // groups them by (rule_id, file, content_hash, model). It walks the index violations_health_groups of migration 011,
 // whose leading columns are the rule, file and content hash and which holds ts, mode and status, so the groups come
 // in index order and no temporary b-tree sorts the whole table (only each group's few rows are ordered by model and
-// time); the model column is read from the table row. Measured once on 100,000 rows (debug build, one developer
+// time); the model column is read from the table row. Whether any row of a (rule_id, file, content_hash) group is marked,
+// whatever its model (DECISIONS T5.2-13), is a search of the same covering index per group. Measured once on 100,000 rows (debug build, one developer
 // machine): about 2.3 s, against 0.6 s for the covering health query. A covering index with model would need a new
 // migration and is not part of T5.2 (reported to the owner). The plan is asserted, not a wall-clock limit, because CI
 // machines are noisy.
@@ -26,6 +27,8 @@ public sealed class ModelProfileQueryPlanTests
         var plan = await PlanAsync(database);
 
         Assert.Contains(plan, step => step.StartsWith("SCAN v USING INDEX violations_health_groups", StringComparison.Ordinal));
+        Assert.Contains(plan, step => step.StartsWith("SEARCH m USING COVERING INDEX violations_health_groups", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan, step => step.StartsWith("SCAN m", StringComparison.Ordinal));
         Assert.DoesNotContain(plan, step => step.Contains("violations_key", StringComparison.Ordinal));
         Assert.DoesNotContain(plan, step => step.StartsWith("SCAN v", StringComparison.Ordinal) && !step.Contains("INDEX", StringComparison.Ordinal));
         Assert.DoesNotContain(plan, step => step.StartsWith("USE TEMP B-TREE FOR ORDER BY", StringComparison.Ordinal));
