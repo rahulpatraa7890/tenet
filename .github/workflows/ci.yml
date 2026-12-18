@@ -76,7 +76,7 @@ jobs:
   # TMP and TEMP). It fails when a p95 is over its target, prints the numbers in the log, and is never retried.
   benchmark:
     name: benchmark (${{ matrix.os }})
-    if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/merge/queue' || github.ref == 'refs/heads/task/T4.12') }}
+    if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/merge/queue') }}
     strategy:
       fail-fast: false
       matrix:
@@ -97,21 +97,6 @@ jobs:
       - run: dotnet build -c Release
       - run: dotnet publish src/Tenet.Cli -c Release -r ${{ matrix.rid }} -warnaserror -o artifacts/publish/${{ matrix.rid }}
       - run: dotnet test tests/Tenet.Cli.Tests -c Release --no-build --filter "Category=Benchmark" --logger "console;verbosity=detailed"
-        env:
-          TENET_HOOK_TEST_EXE: ${{ github.workspace }}/artifacts/publish/${{ matrix.rid }}/tenet${{ runner.os == 'Windows' && '.exe' || '' }}
-          TMP: ${{ runner.temp }}
-          TEMP: ${{ runner.temp }}
-      # TEMPORARY, measurement for the owner only (DECISIONS G1-g: hook hardening is measured in T4.12): the same tests
-      # with the Windows default temp folder on the C: system disk. Removed before review.
-      - if: ${{ runner.os == 'Windows' }}
-        continue-on-error: true
-        run: dotnet test tests/Tenet.Cli.Tests -c Release --no-build --filter "Category=Benchmark" --logger "console;verbosity=detailed"
-        env:
-          TENET_HOOK_TEST_EXE: ${{ github.workspace }}/artifacts/publish/${{ matrix.rid }}/tenet.exe
-      # TEMPORARY, measurement for the owner only (DECISIONS T5.1-c): check time with 100,000 and 1,000,000 ai_edits rows,
-      # without and with an index on ai_edits.file. Removed before review.
-      - continue-on-error: true
-        run: dotnet test tests/Tenet.Cli.Tests -c Release --no-build --filter "Category=Measure" --logger "console;verbosity=detailed"
         env:
           TENET_HOOK_TEST_EXE: ${{ github.workspace }}/artifacts/publish/${{ matrix.rid }}/tenet${{ runner.os == 'Windows' && '.exe' || '' }}
           TMP: ${{ runner.temp }}
