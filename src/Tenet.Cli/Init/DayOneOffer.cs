@@ -5,11 +5,12 @@ using Tenet.Core.Text;
 namespace Tenet.Cli.Init;
 
 /// <summary>
-/// How <c>tenet init</c> ends (SPEC.md §7.18 step 4; DECISIONS W4-f T3.14-1 … T3.14-3): it offers the import of this
+/// How <c>tenet init</c> ends (SPEC.md §7.18 step 4; DECISIONS W4-f T3.14-1 … T3.14-5): it offers the import of this
 /// repository's existing Claude Code history and, when the user config names an LLM provider other than <c>none</c>,
 /// prints the <c>tenet learn</c> command for the developer to run. On a terminal it asks (default No) and imports
 /// in-process on <c>y</c>; otherwise it prints the <c>tenet sync --history</c> command. The import never changes init's
-/// exit code, and Ctrl-C stops only the import. Nothing here opens a network connection or calls an LLM (R-SEC-14).
+/// exit code, and Ctrl-C stops only the import; Ctrl-C at the question is No (T3.14-5). Nothing here opens a network
+/// connection or calls an LLM (R-SEC-14).
 /// </summary>
 /// <param name="input">The developer's answer (stdin).</param>
 /// <param name="output">The question, the import's messages and the notes (stdout).</param>
@@ -51,13 +52,20 @@ internal sealed class DayOneOffer(
         }
     }
 
-    // Only y (either case) is yes; anything else, an empty line or the end of input is the default, No.
+    // Only y (either case) is yes; anything else, an empty line, the end of input or Ctrl-C (T3.14-5) is the default, No.
     private async Task<bool> AnsweredYesAsync(CancellationToken cancellationToken)
     {
         await output.WriteAsync(Question).ConfigureAwait(false);
         await output.FlushAsync(cancellationToken).ConfigureAwait(false);
-        var answer = await input.ReadLineAsync(cancellationToken).ConfigureAwait(false);
-        return answer?.Trim() is "y" or "Y";
+        try
+        {
+            var answer = await input.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+            return answer?.Trim() is "y" or "Y";
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
     }
 
     private async Task ImportAsync(CancellationToken cancellationToken)

@@ -481,8 +481,13 @@ internal static class CompositionRoot
             var exitCode = await new InitHandler(CreateInitService(repositoryRoot, environment.ConfigFolders), environment.Output, environment.Error)
                 .RunAsync(noHooks, cancellationToken).ConfigureAwait(false);
 
-            // SPEC.md §7.18 step 4: init ends with the day-one offer, which never changes its exit code.
-            await CreateDayOneOffer(environment, repositoryRoot).RunAsync(cancellationToken).ConfigureAwait(false);
+            // SPEC.md §7.18 step 4: a successful init ends with the day-one offer, which never changes its exit code; a
+            // failed init makes no offer (DECISIONS T3.14-4).
+            if (exitCode == VerbExitCode.Success)
+            {
+                await CreateDayOneOffer(environment, repositoryRoot).RunAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             return exitCode;
         });
 

@@ -292,7 +292,8 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   printing sync's messages; otherwise it prints the `tenet sync --history` command. A failed or interrupted (Ctrl-C)
   import prints `tenet: history import failed: <reason>; run tenet sync --history later` on stderr and does not change
   init's exit code. When the user config names an LLM provider other than `none`, it then prints the `tenet learn`
-  command; init itself never calls an LLM or opens a network connection. The offer is made on every run.
+  command; init itself never calls an LLM or opens a network connection. The offer is made on every run, but not when
+  init itself failed (exit 1 or 2). Ctrl-C while the question waits counts as No.
 
 ### Changed
 

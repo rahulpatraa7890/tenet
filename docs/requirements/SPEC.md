@@ -828,10 +828,11 @@ Details (owner decision 2026-12-12, DECISIONS P3-11):
 3. Silent corrections (§7.2) are then found for those commits wherever AI edits recorded before the commit exist; chat corrections (§7.3) come from the history transcripts when `tenet learn` runs.
 4. `tenet init` ends by offering `tenet sync --history` (no network) and, when an LLM provider is set, printing the `tenet learn` command for the developer to run; `init` itself never opens a network connection (R-SEC-14). The independence rule (§7.4) and approval (§7.7) are unchanged, so a day-one rule still needs three independent corrections.
 
-   Details (owner decisions 2026-12-15, DECISIONS W4-f T3.14-1 … T3.14-3):
-   - **Offer.** When standard input and standard output are both terminals, `init` asks `Import this repository's existing Claude Code history now (no network)? [y/N]`; on `y` it runs the history import in-process. The default is No. Otherwise it prints the `tenet sync --history` command. No new option.
+   Details (owner decisions 2026-12-15 and 2026-12-18, DECISIONS W4-f T3.14-1 … T3.14-5):
+   - **Offer.** When standard input and standard output are both terminals, `init` asks `Import this repository's existing Claude Code history now (no network)? [y/N]`; on `y` it runs the history import in-process. The default is No. Ctrl-C while the question waits counts as No: nothing is imported and `init` goes on to its remaining notes (T3.14-5). Otherwise it prints the `tenet sync --history` command. No new option.
    - **Failure.** `init`'s exit code is not changed by the import; the import's result is printed with `sync`'s messages, and a failure prints `tenet: history import failed: <reason>; run tenet sync --history later`. Ctrl-C stops only the import.
    - **Again.** The offer is made on every run of `init` (a second import stores nothing new, FR-23). The `tenet learn` line is printed only when the user config names a provider other than `none`.
+   - **Failed init.** When `init` itself fails (exit 1 or 2), no offer is made and no `tenet learn` line is printed; `init` returns its own exit code (T3.14-4).
 5. History import is best effort: transcripts the AI tool already deleted are simply missing (§7.1). AI edits read from history are stored with `source = history`; the scorecard does not count them (§7.21).
 
 ### 7.19 Auto-fix (FR-24)

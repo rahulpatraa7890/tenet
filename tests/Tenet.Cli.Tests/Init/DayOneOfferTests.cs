@@ -170,6 +170,57 @@ public sealed class DayOneOfferTests : IDisposable
         Assert.Equal(Question + LearnLine, stdout.ToString());
     }
 
+    // T3.14-4: when init itself fails (1: something could not be written; 2: invalid repo config) there is no offer and
+    // no learn line, nothing is imported, and init's exit code is kept.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void FR23_Init_WhenInitFails_MakesNoOffer_AndKeepsItsExitCode(int expectedExitCode)
+    {
+        UserConfig(OllamaConfig);
+        repository.WriteHistoryTranscript(HistorySession);
+        if (expectedExitCode == 1)
+        {
+            Directory.CreateDirectory(Path.Combine(repository.Root, "CLAUDE.md"));
+        }
+        else
+        {
+            Directory.CreateDirectory(Path.Combine(repository.Root, ".tenet"));
+            File.WriteAllText(Path.Combine(repository.Root, ".tenet", "config.yml"), "version: 99\n");
+        }
+
+        var (exitCode, stdout, _) = Init(terminal: true, answer: "y\n");
+
+        Assert.Equal(expectedExitCode, exitCode);
+        Assert.DoesNotContain(Question, stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain(SyncHistoryLine, stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain(LearnLine, stdout, StringComparison.Ordinal);
+        Assert.False(File.Exists(repository.DatabasePath));
+    }
+
+    // T3.14-5: Ctrl-C while the question waits is No: nothing is imported and the remaining notes are printed.
+    [Fact]
+    public async Task FR23_Init_CtrlCAtTheQuestion_IsNo_AndPrintsTheRemainingNotes()
+    {
+        UserConfig(OllamaConfig);
+        using var cancel = new CancellationTokenSource();
+        using var input = new CtrlCReader(cancel);
+        using var stdout = new StringWriter { NewLine = "\n" };
+        using var stderr = new StringWriter { NewLine = "\n" };
+        var imported = false;
+        var offer = new DayOneOffer(input, stdout, stderr, isTerminal: true, new YamlUserConfig(UserConfigFile), _ =>
+        {
+            imported = true;
+            return Task.FromResult(Result<IReadOnlyList<string>>.Success([]));
+        });
+
+        await offer.RunAsync(cancel.Token);
+
+        Assert.False(imported);
+        Assert.Equal("", stderr.ToString());
+        Assert.Equal(Question + LearnLine, stdout.ToString());
+    }
+
     private string UserConfigFile => Path.Combine(configFolder, "tenet", "config.yml");
 
     private void UserConfig(string yaml)
@@ -190,5 +241,16 @@ public sealed class DayOneOfferTests : IDisposable
         };
         var exitCode = CompositionRoot.Run(["init"], environment);
         return (exitCode, stdout.ToString(), stderr.ToString());
+    }
+
+    // A terminal where the developer presses Ctrl-C while Tenet waits for the answer.
+    private sealed class CtrlCReader(CancellationTokenSource cancel) : TextReader
+    {
+        public override async ValueTask<string?> ReadLineAsync(CancellationToken cancellationToken)
+        {
+            await cancel.CancelAsync();
+            cancellationToken.ThrowIfCancellationRequested();
+            return null;
+        }
     }
 }
