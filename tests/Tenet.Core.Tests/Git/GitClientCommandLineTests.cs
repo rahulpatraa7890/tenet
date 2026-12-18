@@ -25,7 +25,7 @@ public sealed class GitClientCommandLineTests
     public static TheoryData<string> Operations => ["log", "show", "diff", "staged diff"];
 
     // Every operation, including those that produce no diff.
-    public static TheoryData<string> AllOperations => ["log", "show", "diff", "staged diff", "hooks location", "has head", "index entries"];
+    public static TheoryData<string> AllOperations => ["log", "show", "diff", "staged diff", "hooks location", "has head", "index entries", "user name"];
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -40,7 +40,7 @@ public sealed class GitClientCommandLineTests
         Assert.NotEmpty(runner.Requests);
         Assert.All(runner.Requests, request =>
         {
-            Assert.Equal("git", request.FileName);
+            Assert.Equal(GitLocators.FixedPath, request.FileName);
             Assert.Equal(
                 ["-C", Root, "--no-lazy-fetch", "--work-tree=" + Root, "-c", "core.fsmonitor=false",
                  "-c", "core.pager=cat", "-c", "core.attributesFile=/dev/null"],
@@ -73,7 +73,7 @@ public sealed class GitClientCommandLineTests
 
         await RunAsync(runner, operation);
 
-        var calls = runner.Requests.Where(r => Subcommand(r) != "config").ToList();
+        var calls = runner.Requests.Where(r => After(r, "config") is not ["-z", "--list"]).ToList();
         Assert.NotEmpty(calls);
         Assert.All(calls, request =>
         {
@@ -295,8 +295,9 @@ public sealed class GitClientCommandLineTests
     public void Constructor_RejectsMissingArguments()
     {
         var runner = Scripted(string.Empty);
-        Assert.Throws<ArgumentNullException>(() => new GitClient(null!, Root));
-        Assert.Throws<ArgumentException>(() => new GitClient(runner, " "));
+        Assert.Throws<ArgumentNullException>(() => new GitClient(null!, GitLocators.Fixed(), Root));
+        Assert.Throws<ArgumentNullException>(() => new GitClient(runner, null!, Root));
+        Assert.Throws<ArgumentException>(() => new GitClient(runner, GitLocators.Fixed(), " "));
     }
 
     [Fact]
@@ -319,6 +320,72 @@ public sealed class GitClientCommandLineTests
 
         var revParse = Assert.Single(runner.Requests, request => Subcommand(request) == "rev-parse");
         Assert.Equal(["--verify", "--quiet", "--end-of-options", "HEAD^{commit}"], After(revParse, "rev-parse"));
+    }
+
+    // DECISIONS W4-d T4.5 (1): the revision tenet check asks about comes after --end-of-options, so it is never an option.
+    [Fact]
+    public async Task CommitExists_IsRevParseVerifyQuiet_WithTheRevisionAfterEndOfOptions()
+    {
+        var runner = Scripted(TwoFilters);
+
+        await Client(runner).CommitExistsAsync("HEAD^1", Token);
+
+        var revParse = Assert.Single(runner.Requests, request => Subcommand(request) == "rev-parse");
+        Assert.Equal(["--verify", "--quiet", "--end-of-options", "HEAD^1^{commit}"], After(revParse, "rev-parse"));
+    }
+
+    // DECISIONS P3-9 (c): approved_by is read with one hardened `git config --get user.name`, after the filter listing.
+    [Fact]
+    public async Task FR09_UserName_IsOneGitConfigGetUserName_AfterTheFilterListing()
+    {
+        var runner = new RecordingProcessRunner(request => After(request, "config") is ["-z", "--list"] ? Answer(TwoFilters) : Answer("Ann Example\n"));
+
+        var name = await Client(runner).UserNameAsync(Token);
+
+        Assert.Equal("Ann Example", name.Value);
+        Assert.Equal(2, runner.Requests.Count);
+        Assert.Equal(["--get", "user.name"], After(runner.Requests[1], "config"));
+        Assert.Contains("filter.evil.clean=", runner.Requests[1].Arguments);
+    }
+
+    // git config --get exits 1 when the key is not set: that is no name, not a failure; any other code is a failure.
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(128, false)]
+    public async Task FR09_UserName_ExitOneIsUnset_AnyOtherNonZeroExitIsGitFailed(int exitCode, bool unset)
+    {
+        var runner = new RecordingProcessRunner(request => After(request, "config") is ["-z", "--list"]
+            ? Answer(TwoFilters)
+            : Result<ProcessOutput>.Success(new ProcessOutput(exitCode, "", "error: something")));
+
+        var name = await Client(runner).UserNameAsync(Token);
+
+        if (unset)
+        {
+            Assert.True(name.IsSuccess);
+            Assert.Null(name.Value);
+        }
+        else
+        {
+            Assert.Equal(ErrorCode.GitFailed, name.Error.Code);
+        }
+    }
+
+    // Only the one line break git ends its answer with is removed; the caller checks what is left (SPEC.md §5.3).
+    [Theory]
+    [InlineData("Ann\n", "Ann")]
+    [InlineData("Ann\r\n", "Ann")]
+    [InlineData("Ann", "Ann")]
+    [InlineData(" Ann B. \n", " Ann B. ")]
+    [InlineData("Ann\nBob\n", "Ann\nBob")]
+    public async Task FR09_UserName_RemovesOnlyTheFinalLineBreak(string output, string expected)
+    {
+        var runner = new RecordingProcessRunner(request => After(request, "config") is ["-z", "--list"] ? Answer(TwoFilters) : Answer(output));
+
+        var name = await Client(runner).UserNameAsync(Token);
+
+        Assert.Equal(expected, name.Value);
     }
 
     // The path is matched literally in any case (no glob, no magic pathspec), only against the index; -z output.
@@ -387,9 +454,29 @@ public sealed class GitClientCommandLineTests
             entries.Value);
     }
 
-    private static GitClient Client(RecordingProcessRunner runner) => new(runner, Root);
+    // DECISIONS G4-b: git is started only by the full path found in PATH; when there is none, nothing runs, and the call
+    // fails as the start of a missing git does, so hooks fail open and CI fails closed as before (SPEC.md §4).
+    [Fact]
+    public async Task FR19_GitNotFoundInPath_StartsNothing_AndIsAProcessStartFailure()
+    {
+        var runner = Scripted(TwoFilters);
+        var client = new GitClient(runner, new NoPath(), Root);
 
-    private static GitIndex Index(RecordingProcessRunner runner) => new(runner, Root);
+        var results = new[]
+        {
+            (await client.VersionAsync(Token)).Error,
+            (await client.DiffAsync(1 << 24, Token)).Error,
+            (await client.HooksLocationAsync(Token)).Error,
+            (await new GitIndex(runner, new NoPath(), Root).EntriesAsync([".tenet"], Token)).Error,
+        };
+
+        Assert.Empty(runner.Requests);
+        Assert.All(results, error => Assert.Equal(ErrorCode.ProcessStartFailed, error.Code));
+    }
+
+    private static GitClient Client(RecordingProcessRunner runner) => new(runner, GitLocators.Fixed(), Root);
+
+    private static GitIndex Index(RecordingProcessRunner runner) => new(runner, GitLocators.Fixed(), Root);
 
     // The config call gets the given config answer; every other call gets a one-commit log answer.
     private static RecordingProcessRunner Scripted(string configOutput) =>
@@ -414,7 +501,14 @@ public sealed class GitClientCommandLineTests
         "staged diff" => Client(runner).StagedDiffAsync(1 << 24, Token),
         "hooks location" => Client(runner).HooksLocationAsync(Token),
         "has head" => Client(runner).HasHeadCommitAsync(Token),
+        "user name" => Client(runner).UserNameAsync(Token),
         "index entries" => Index(runner).EntriesAsync([".tenet/tenet.db"], Token),
         _ => throw new ArgumentOutOfRangeException(nameof(operation)),
     };
+
+    private sealed class NoPath : IExecutableLocator
+    {
+        public Result<string> Locate(string name) =>
+            Result<string>.Failure(new Error(ErrorCode.ProcessStartFailed, $"'{name}' was not found in any folder listed in PATH."));
+    }
 }

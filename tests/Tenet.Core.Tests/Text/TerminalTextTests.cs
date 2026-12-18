@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
+using Tenet.Core.Text;
 
-namespace Tenet.Cli.Tests;
+namespace Tenet.Core.Tests.Text;
 
 // Text from a repository can reach the terminal inside a message (a path, a git error). Control characters in it could
 // move the cursor, recolour the screen or start a forged line, so the CLI prints them as visible escapes (T1.16 review).

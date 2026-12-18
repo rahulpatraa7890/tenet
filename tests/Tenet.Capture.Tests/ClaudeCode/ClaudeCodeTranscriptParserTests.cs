@@ -61,6 +61,7 @@ public sealed class ClaudeCodeTranscriptParserTests
         "format-drift.jsonl",
         "half-written-last-line.jsonl",
         "crlf-line-endings.jsonl",
+        "todo-write.jsonl",
     ];
 
     /// <summary>

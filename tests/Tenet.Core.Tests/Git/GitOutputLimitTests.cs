@@ -35,6 +35,10 @@ public sealed class GitOutputLimitTests
         { "log -z", 16 * MiB },
         { "log -p", 64 * MiB },
         { "patch-id", 1 * MiB },
+        { "rev-parse --is-shallow-repository", 64 * KiB },
+        { "ls-files --others", 1 * MiB },
+        { "diff --unified=0", 16 * MiB },
+        { "show --end-of-options", 1 * MiB },
     };
 
     [Theory]
@@ -47,14 +51,25 @@ public sealed class GitOutputLimitTests
         await Client(runner).HooksLocationAsync(Token);
         await Client(runner).HasHeadCommitAsync(Token);
         await Client(runner).LogAsync("HEAD", 2, Token);
-        await new GitIndex(runner, Root).EntriesAsync([".tenet"], Token);
+        await new GitIndex(runner, GitLocators.Fixed(), Root).EntriesAsync([".tenet"], Token);
+        await new GitIndex(runner, GitLocators.Fixed(), Root).UntrackedAsync(Token);
+        await Client(runner).CommitExistsAsync("HEAD^1", Token);
+        await Client(runner).IsShallowAsync(Token);
+        await Client(runner).UnstagedDiffAsync(Token);
+        await Client(runner).CommitDiffAsync("HEAD^1", "HEAD", Token);
+        await Client(runner).ShowStagedFileAsync("a.ts", Token);
 
         var matching = runner.Requests.Where(request => Matches(request, call)).ToList();
         Assert.NotEmpty(matching);
         Assert.All(matching, request => Assert.Equal(limit, request.MaxOutputBytes));
     }
 
-    // show and diff have no caller yet: the caller names the limit (SPEC.md §7.13).
+    // The check's diffs are limited to 16 MiB (DECISIONS W4-d T4.3 (5), T4.3-10); callers of DiffAsync and
+    // StagedDiffAsync pass this value.
+    [Fact]
+    public void RSec16_TheCheckDiffLimit_Is16MiB() => Assert.Equal(16 * MiB, IGitChanges.MaxDiffBytes);
+
+    // show of a file at a revision, and the working-tree and staged diffs: the caller names the limit (SPEC.md §7.13).
     [Fact]
     public async Task RSec16_ShowAndDiff_UseTheCallersLimit()
     {
@@ -129,7 +144,7 @@ public sealed class GitOutputLimitTests
         Assert.Single(runner.Requests);
     }
 
-    private static GitClient Client(RecordingProcessRunner runner) => new(runner, Root);
+    private static GitClient Client(RecordingProcessRunner runner) => new(runner, GitLocators.Fixed(), Root);
 
     private static string Commit(string sha, string message) =>
         "\0" + sha + "\0" + "2026-11-25T10:00:00+00:00\0" + "Ann\0" + message + "\n\0" + "\nf.txt\0";

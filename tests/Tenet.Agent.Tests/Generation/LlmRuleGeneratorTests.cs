@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
@@ -17,7 +16,7 @@ namespace Tenet.Agent.Tests.Generation;
 // runs the validation ladder, retries with the reason at a higher effort, and closes the cluster as not_expressible
 // after the last failed attempt. A scripted fake LLM (R-TEST-4), a fake check engine and parser (the real ones are
 // tested in Tenet.Checks.Tests), and a real temp-file database.
-public sealed class LlmRuleGeneratorTests : IAsyncLifetime
+public sealed partial class LlmRuleGeneratorTests : IAsyncLifetime
 {
     private const string S1 = "0b9d6c2e-6f1a-4c3e-9a51-2f7d8e4b1a01";
     private const string S2 = "0b9d6c2e-6f1a-4c3e-9a51-2f7d8e4b1a02";
@@ -33,6 +32,8 @@ public sealed class LlmRuleGeneratorTests : IAsyncLifetime
     private ScriptedChatClient llm = null!;
     private LlmCallBudget budget = null!;
     private FakeCheckEngine engine = null!;
+    private FakeFixApplier fixes = null!;
+    private FakeConflictChecker conflicts = null!;
     private RecordingLogger logger = null!;
     private long cluster;
     private int line;
@@ -45,6 +46,8 @@ public sealed class LlmRuleGeneratorTests : IAsyncLifetime
         llm = new ScriptedChatClient();
         budget = new LlmCallBudget(50);
         engine = new FakeCheckEngine();
+        fixes = new FakeFixApplier();
+        conflicts = new FakeConflictChecker();
         logger = new RecordingLogger();
 
         var sessions = new SqliteSessionStore(database.Connections);
@@ -627,7 +630,16 @@ public sealed class LlmRuleGeneratorTests : IAsyncLifetime
             PromptLoader.ForTenet(), database.Results, database.Usage, database.Redactor, database.Clock);
         var parser = new FakeCandidateRuleParser();
         return new LlmRuleGenerator(
-            corrections, clusters, runner, new RuleValidationLadder(parser, engine), parser, redactor ?? database.Redactor, logger, maxAttempts, MaxLines);
+            corrections,
+            clusters,
+            runner,
+            new RuleValidationLadder(parser, engine),
+            new FixValidator(parser, fixes, engine, conflicts, database.Redactor),
+            parser,
+            redactor ?? database.Redactor,
+            logger,
+            maxAttempts,
+            MaxLines);
     }
 
     private async Task<Cluster> ClusterAsync() => (await clusters.GetAsync(cluster, Token)).Value!;
@@ -679,80 +691,6 @@ public sealed class LlmRuleGeneratorTests : IAsyncLifetime
     {
         public Redacted<string> Redact(string text) =>
             inner.Redact(text.Replace("{\"pattern\":\"zz\"}", "{\"pattern\":\"[REDACTED:extra]\"}", StringComparison.Ordinal));
-    }
-
-    // A stand-in for CandidateRuleParser (tested in Tenet.Checks.Tests): the id must be a rule id, the text fields and
-    // globs not empty, and the rule object `pattern: <text>`.
-    private sealed class FakeCandidateRuleParser : ICandidateRuleParser
-    {
-        private const string Prefix = "pattern: ";
-
-        public Result<RuleCheck> Parse(CandidateRuleText candidate)
-        {
-            if (!RuleId.IsValid(candidate.RuleId) || candidate.Summary.Length == 0 || candidate.Message.Length == 0 || candidate.Files.Count == 0)
-            {
-                return Result<RuleCheck>.Failure(new Error(ErrorCode.RuleInvalid, "the generated rule: a field breaks SPEC.md §5.3."));
-            }
-
-            if (!candidate.RuleYaml.StartsWith(Prefix, StringComparison.Ordinal))
-            {
-                return Result<RuleCheck>.Failure(new Error(ErrorCode.RuleInvalid, "the generated rule: the rule object must be a mapping."));
-            }
-
-            var buffer = new ArrayBufferWriter<byte>();
-            using (var writer = new Utf8JsonWriter(buffer))
-            {
-                writer.WriteStartObject();
-                writer.WriteString("pattern", candidate.RuleYaml[Prefix.Length..]);
-                writer.WriteEndObject();
-            }
-
-            using var document = JsonDocument.Parse(buffer.WrittenMemory);
-            return Result<RuleCheck>.Success(new RuleCheck(candidate.RuleId, candidate.Language, candidate.Files, document.RootElement.Clone()));
-        }
-    }
-
-    // Hits a snippet when it contains the rule's pattern text; refuses the pattern "rejected" as ast-grep would.
-    private sealed class FakeCheckEngine : ICheckEngine
-    {
-        public const string Message = "ENGINE-OWN-TEXT: Cannot parse rule.";
-
-        public string Name => "ast-grep";
-
-        public Error? RunFailure { get; set; }
-
-        public List<string> Snippets { get; } = [];
-
-        public List<int> RuleCounts { get; } = [];
-
-        public int Validated { get; private set; }
-
-        public Task<Result> ValidateAsync(RuleCheck rule, CancellationToken cancellationToken)
-        {
-            Validated++;
-            return Task.FromResult(Pattern(rule) == "rejected"
-                ? Result.Failure(new Error(ErrorCode.RuleInvalid, Message))
-                : Result.Success());
-        }
-
-        public Task<Result<IReadOnlyList<Hit>>> RunAsync(
-            IReadOnlyList<RuleCheck> rules, string repoRoot, IReadOnlyList<string> repoRelativeFiles, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("Generation runs rules on snippets only.");
-
-        public Task<Result<IReadOnlyList<Hit>>> RunOnSnippetAsync(IReadOnlyList<RuleCheck> rules, string snippet, CancellationToken cancellationToken)
-        {
-            if (RunFailure is { } failure)
-            {
-                return Task.FromResult(Result<IReadOnlyList<Hit>>.Failure(failure));
-            }
-
-            Snippets.Add(snippet);
-            RuleCounts.Add(rules.Count);
-            IReadOnlyList<Hit> hits = snippet.Contains(Pattern(rules[0]), StringComparison.Ordinal) ? [new Hit(rules[0].RuleId, "", 1)] : [];
-            return Task.FromResult(Result<IReadOnlyList<Hit>>.Success(hits));
-        }
-
-        private static string Pattern(RuleCheck rule) => rule.Rule.GetProperty("pattern").GetString()!;
     }
 
     private sealed class RecordingLogger : ILogger<LlmRuleGenerator>

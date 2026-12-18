@@ -133,7 +133,7 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   database gains the `rules` index (migration 006), rebuilt from the rule files that load.
 - The database's `events` table gains `chat_scanned_at` (migration 005), set once a user message has been judged
   for chat corrections, so `tenet learn` (from T2.8) never sends a message to the LLM twice.
-- `tenet learn` finds corrections and clusters them (generating rules comes later). With `llm.provider: none`, or
+- `tenet learn` finds corrections and clusters them. With `llm.provider: none`, or
   with no user config at all, it prints `tenet: learning is off (llm.provider: none in your user config).` and exits
   0. Otherwise it takes the `learn` lease (one run at a time per repository; a second run prints `tenet: learn is
   already running in this repository.` and exits 0), then finds silent corrections in recorded commits, chat corrections in recorded sessions
@@ -150,11 +150,21 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   summary, cost line, failures and "already running" are written to `.tenet/logs/`; "learning is off" is not. It
   is started only when the running program is `tenet` itself (not `dotnet`), and without git's per-hook variables
   (`GIT_INDEX_FILE`, `GIT_DIR` and the like).
+- `tenet learn` accepts `--rule "<statement>"` with `--bad <file>` and `--good <file>` (each at most once). `--bad` or
+  `--good` without `--rule`, and `--rule` with `--detach`, are usage errors (exit 2). Until the confirmation dialogue
+  arrives, `tenet learn --rule` prints `tenet: learn --rule needs its confirmation dialogue, which comes with PLAN
+  T3.11b; nothing was sent.` and exits 2 before opening anything or calling the LLM.
 - The Claude Code Stop hook and the git post-commit hook start `tenet learn` in the background when `learning.auto` is
   on (the default) and the hook's own work succeeded. The background run never holds the hook's output open, so the
   AI tool and git do not wait for it; a start that fails, or a hook already out of time, is logged and the hook goes
   on as before.
 - The database gains the `leases` table (migration 007), which keeps one `tenet learn` running at a time.
+- The database gains the `handoffs` table (migration 009): the latest handoff state of each session (task, done
+  items, next step, half-done files, rejected approaches), every text redacted. Nothing writes it yet.
+- The database gains the `violations` and `rule_local_demotions` tables (migration 010). A violation is stored once per
+  rule, file, session, source (`hook`, `pre-commit`, `check` or `ci`), content hash and occurrence (which of several
+  identical lines it is), so a line moved by an edit keeps its row, with its line updated; its file, model and reason
+  are redacted. Nothing records violations yet; the check run arrives in a later task.
 - The AGENTS.md block lists the approved rules in `warn` or `block` mode, ordinal by id, as `- [<id>] <summary>`,
   using the mode in each rule file (a rule in `off` or `shadow` mode is not listed). Summaries are redacted with the
   built-in secret kinds and `redaction.extra_patterns`. `tenet init` lists them from now on; a rule file that does not
@@ -176,6 +186,11 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   folder; `tenet` runs them from there, each run limited to 30 s.
 - `tenet doctor` gains the `rule-tests` check: it fails when a rule test fails, a rule has no test file, a test file
   has no rule or does not load, or ast-grep cannot run; with no rules it does not start ast-grep.
+- Rule tests (`tenet rule test`, `tenet doctor`'s `rule-tests` check) also check a rule's `check.fix` (SPEC.md §7.19):
+  the fix is applied in memory to every `invalid` case the rule hits, and the fixed code must no longer be hit
+  (`fail <id>: invalid case 2 is still hit after its fix`); fixed code over 1 MiB fails the test too (`invalid case 2
+  is too large to check after its fix`). A fix ast-grep does not accept fails the test. No file is
+  written.
 - `tenet backtest <rule-id>` re-runs the backtest of the approved rule `.tenet/rules/<rule-id>.yml` and prints its
   past catches and current hits; it writes nothing and makes no LLM call. It reads the last `learning.backtest_commits`
   commits on the first-parent history from HEAD that change a file the rule checks. A past catch is a hit on a line a
@@ -185,6 +200,109 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   git or ast-grep failure or a timeout (60 s per git call and per ast-grep run), 2 for no argument, an unknown rule
   id, a rule file that does not load, no `.tenet/`, an invalid config, or a candidate id (an argument of only digits;
   `tenet: backtest: candidate ids are not supported yet.`).
+- `tenet review` shows each rule candidate waiting for review, oldest first: its summary, rationale, check, message,
+  origin, backtest numbers, the corrections or examples it came from (at most 20 lines each) and any conflict with an
+  approved rule, every line escaped for the terminal. Answer `a` approve, `e` edit, `r` reject, `s` skip or `q` quit;
+  any other answer asks again, and the end of input quits. Only `a` approves a rule. Approval needs git's `user.name`
+  (it becomes `approved_by`) and is refused, with the reason printed, when a rule file or a rule test file of that id
+  already exists, in any letter case (a rule file is never overwritten, also when one appears while approving), when the
+  backtest evidence is unreadable, when no invalid example of at most 64 KiB is left, when
+  the rule conflicts with an approved rule, or when the rule's tests fail. An approved rule gets
+  `.tenet/rules/tests/<id>.test.yml` (the first 100 examples of each kind) and `.tenet/rules/<id>.yml` in
+  `rules.initial_mode`, then the rules index and the AGENTS.md block are updated (with no block, a note says to run
+  `tenet init`). Edit opens a temporary file `.tenet/logs/edit-<random>.yml` holding `summary`, `rationale`, `files`,
+  `rule` and `message` in the program named by `EDITOR` (one executable path, run without a shell); the edit is saved
+  only when it passes validation and the conflict check, and the edited rule is then backtested again (as
+  `tenet backtest` does), so the evidence shown and the rule file's backtest numbers belong to the edited rule.
+  Reject closes the candidate. Exit 0 when the session ends (also when approvals were refused), 1 when a database or
+  git failure stopped it (when the database fails after the rule files were written, the message names both files
+  and says what to do), 2 for no `.tenet/` or an invalid
+  config, 3 when ast-grep is missing, timed out or failed. It makes no LLM call and opens no network connection.
+- Rule health (SPEC.md §7.12): over the last `rules.health_window_days`, a rule's reported breaks are counted once
+  per file and checked line (a break seen by a hook, pre-commit and `tenet check` counts once), and a break is a false
+  alarm when any of its violations was marked wrong (mismatch), not-wanted, suppressed or bypassed. When the rate is
+  above `rules.max_false_alarm_rate` with at least `rules.health_min_sample` reported, Tenet lowers the rule one step on
+  this machine only (block to warn, warn to shadow, never lower; the rule file is not changed); after a demotion only
+  newer violations count for the next step. Tenet never raises a mode. `tenet review` now evaluates rule health first
+  and lists every rule with a local demotion or poor health before the candidates, also when no candidate is waiting:
+  its mode, its demotion and its numbers with the four kinds apart, and how to change the rule by hand
+  (`.tenet/rules/<id>.yml`, then `tenet rule test <id>`). Answer `w` to write the demoted mode into the rule file (as
+  `tenet rule mode` does: the demotion is cleared and the rules index and AGENTS.md block are updated; a rule file
+  already at or below that mode is left as it is), `c` to clear the local demotion, `s` to skip or `q` to quit the
+  review; any other answer asks again, and the end of input quits. With nothing to list, the review prints what it
+  printed before.
+- `tenet doctor` has a new check, `rule-health`, last in the list: `warn` naming each rule with a local demotion or poor
+  health, with `tenet review` as the fix. It reads the database only when the `database` check passed, through a
+  read-only connection, and applies no demotion.
+- `tenet wrong` evaluates the health of the marked violation's rule at the end; when that demotes the rule it prints
+  `tenet: rule <id> demoted locally to <mode> (false alarms <f>/<r>); see tenet review` after the "marked" line. A
+  failure to evaluate is a note on stderr, and the exit stays 0.
+- The `tenet-ignore` comment that checks will honour once they run (SPEC.md §7.8 step 3): on the line directly above
+  the hit, after leading whitespace, one of `//`, `#`, `--`, `/*`, `<!--` or `;`, then `tenet-ignore: <rule-id> <reason>`
+  (a trailing `*/` or `-->` is not part of the reason). The rule id is matched exactly and covers that one rule; a
+  comment without a reason suppresses nothing and gives the notice
+  `suppression for <rule-id> has no reason; not honoured`. Reasons are redacted before they are kept. A file over
+  1 MiB, missing or unreadable suppresses nothing, with a warning. With only changed lines checked, a hit counts only
+  on a line the diff adds or changes; an untracked new file counts as wholly changed and a renamed file as wholly
+  added.
+- The failure message for broken rules (SPEC.md §4.3) is rendered in two variants: one for the model in an agent
+  hook, and one for a developer at pre-commit and in `tenet check`, where each block ends with
+  `  False alarm? tenet wrong <violation-id> --reason mismatch|not-wanted`. It starts with `tenet: 1 rule broken` or
+  `tenet: <N> rules broken` and shows one block per violation, `[<rule-id>] <file>:<line>` then the rule's message
+  indented by two spaces, ordered by file, line and rule id. It shows at most 10 whole blocks and stays under 8,000
+  characters; the rest are counted in `… and <N> more (run tenet check)`. File names are escaped for the terminal,
+  file and message are redacted, and trailing line feeds of a message (as in `message: |`) are dropped. No verb or
+  hook shows it yet; `tenet check` and the hooks use it from T4.5 and T4.6.
+  id, a rule file that does not load, no `.tenet/` or an invalid config.
+- `tenet backtest <candidate-id>` (an argument of only digits) re-runs the backtest of a proposed rule candidate, prints
+  it like a rule's, stores the new evidence in the candidate (unlabelled: labels from `tenet learn` are not kept; no LLM
+  call) and ends with `tenet: backtest <candidate-id>: evidence stored.`. An approved candidate exits 2 and names its
+  rule id to use instead; a rejected one, an unknown candidate id, a stored check that no longer passes the rule field
+  checks, a database newer than Tenet, or a database that is tracked by git, a link or inside a submodule exits 2; a
+  busy database exits 1.
+- `docs/PRIVACY.md`: one page on what leaves your machine (nothing, except the redacted LLM inputs of `tenet learn`,
+  listed per call), that there is no telemetry, what Tenet reads, where it stores data, what is shared through git,
+  and how to remove it.
+- `tenet learn` now also generates rules. After clustering, it takes every proposed cluster that has no rule candidate
+  yet (also clusters proposed by earlier runs), oldest first, and for each one writes a rule (LLM calls C3 and C4,
+  checked with the bundled ast-grep against the cluster's corrections), backtests it, labels up to 5 current hits (C5)
+  and stores it as a proposed rule candidate with its backtest evidence. Nothing is approved or written to
+  `.tenet/rules/`. A cluster whose rule cannot be written is closed as not expressible; a cluster with no example to
+  check a rule against is skipped and stays proposed (logged). A rule id already used by a rule file or a proposed
+  candidate gets `-2`, `-3`, … added. After its summary line the run prints `tenet: learn: <g> candidate(s) proposed,
+  <n> cluster(s) closed as not expressible.` (also logged). Running out of `llm.call_budget` stops it cleanly (exit 0,
+  candidates already stored are kept); any other failure while generating, backtesting, labelling or storing stops it
+  with exit 1, keeping the candidates already stored. Its git calls and ast-grep runs each have a 60 s limit.
+- `tenet wrong <violation-id> --reason mismatch|not-wanted` marks one violation as a false alarm: `mismatch` when the
+  pattern matched wrongly, `not-wanted` when the rule is right but not wanted there. It prints
+  `tenet: violation <id> marked <reason>.` (exit 0). An unknown id, or no Tenet database yet, is exit 1; so is a
+  violation that is not open or fixed, or one of a rule in shadow mode, with the reason. An id that is not a number or
+  another reason word is exit 2. It does not create the database.
+- `tenet rule mode <rule-id> <off|shadow|warn|block>` sets a rule's mode in `.tenet/rules/<rule-id>.yml` (only `mode`
+  changes; `approved_by` and `approved_at` stay), clears the rule's local demotion (with a note), rebuilds the rules
+  index and updates the AGENTS.md block (with a note to run `tenet init` when AGENTS.md has no block). It runs no rule
+  test and no ast-grep. It prints `tenet: <id> mode set to <mode>.`, or `tenet: <id> is already <mode>.` and writes
+  nothing, with a note when a local demotion still lowers the rule (`a local demotion to <mode> still applies; clear it
+  in tenet review`). A database or AGENTS.md step that fails after the rule file was written is a note, so `off` always works.
+  Exit 1 for an unknown rule id or a rule file that cannot be written; exit 2 for an id that is not a rule id, a mode
+  word that is not one of the four, a rule file or rules folder that does not load, or an invalid repo config.
+- `tenet check [--changed | --staged | --all] [--files <path>…] [--format text|json|github] [--ci]` runs the approved
+  rules. `--changed` (the default) checks the lines changed against `HEAD` and every untracked, non-ignored file;
+  `--staged` checks what the next commit would hold: a staged file with unstaged changes, or whose working-tree copy is
+  missing or not a plain file, is checked from the index, and is skipped with the notice `could not check <file>: its
+  staged content is over 1 MiB` when its staged content is over 1 MiB;
+  `--all` checks every line of every tracked and untracked file and reports unused `tenet-ignore` comments. `--files`
+  narrows the check to the given files (relative to the current folder; a path outside the repository, with `..` or
+  through a link is exit 2). `--ci` checks the last commit (`HEAD^1..HEAD`; a root commit is wholly checked, a shallow
+  clone exits 3 asking for `fetch-depth: 2`; untracked files are not checked; `--ci --staged` is exit 2), ignores local
+  demotions and marks, refuses a committed or linked
+  `.tenet/tenet.db` (exit 3) and also runs the rule tests. `text` prints the failure message on stdout and notices on
+  stderr, nothing when nothing is broken; `json` prints a version 1 report (`violations`, `unused_suppressions`,
+  `notices`, `rule_tests`); `github` prints GitHub Actions annotations with repository text escaped. Exit codes, the
+  highest that applies: 3 when the check could not run (git, ast-grep or database failure), 2 for a usage or config
+  error (also a rule file that does not load; the other rules are still checked), 1 for a block-mode violation or a
+  failing rule test, else 0. After a check without `--ci`, rule health is evaluated for the rules that ran, and a local
+  demotion is announced on stderr (`tenet: rule <id> demoted locally to <mode> …`); it never changes the exit code.
 
 ### Changed
 
@@ -194,6 +312,10 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   an AGENTS.md with a carriage return not followed by a line feed, behind which a block could be missed.
 - The begin marker is recognised only as `<!-- tenet:begin` followed by a space or `-->`; a line such as
   `<!-- tenet:beginners -->` is now left alone as your own text.
+- A rule id may not be made only of digits (such as `2024`), because `tenet backtest` reads such an argument as a
+  candidate id; `2024-2` and `v2` are still ids. A rule file `2024.yml` is now reported and not loaded, such a rule is
+  not saved, `tenet rule test 2024` exits 2, and a pack name or `learned_from` `source_rule` of only digits is refused
+  (the messages say "not only digits").
 
 ### Fixed
 
@@ -222,6 +344,10 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
 
 ### Security
 
+- A `git.exe` (Windows) or executable `git` (Linux, macOS) committed at the root of a repository could run in place of
+  git when a hook or verb started git, because the system looked in the current folder, the repository, before PATH.
+  Tenet now looks for git only in the folders PATH lists (empty and relative entries are skipped; on Windows only
+  `git.exe` counts) and starts it by its full path. When git is not found there, it is reported as not found, as before.
 - LLM requests (from T2.5, used by `tenet learn` from T2.8) offer the model no tools, send only redacted text inside
   escaped `<data>` sections (tag look-alikes such as fullwidth `＜`, zero-width characters and Cyrillic or Greek
   letters are escaped too), take API keys only from environment variables, follow no redirect, read at most 1 MiB of

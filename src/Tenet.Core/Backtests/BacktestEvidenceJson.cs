@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Tenet.Core.Redaction;
+using Tenet.Core.Results;
 
 namespace Tenet.Core.Backtests;
 
@@ -35,6 +36,48 @@ public static class BacktestEvidenceJson
         return json;
     }
 
+    /// <summary>
+    /// The evidence in <paramref name="json"/>, as stored in <c>backtest_json</c>; ConfigInvalid when it is not version-1
+    /// evidence (SPEC.md §7.7; DECISIONS P3-9 (a)).
+    /// </summary>
+    public static Result<BacktestEvidence> Parse(string json)
+    {
+        ArgumentNullException.ThrowIfNull(json);
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("version", out var version)
+                || version.ValueKind != JsonValueKind.Number
+                || !version.TryGetInt32(out var number)
+                || number != 1)
+            {
+                return NotEvidence();
+            }
+
+            return root.Deserialize(BacktestEvidenceReadContext.Default.BacktestEvidence) is { } evidence && IsWhole(evidence)
+                ? Result<BacktestEvidence>.Success(evidence)
+                : NotEvidence();
+        }
+        catch (JsonException)
+        {
+            return NotEvidence();
+        }
+    }
+
+    // Every list and string is there, and the counts are those a rule file can hold (SPEC.md §5.3).
+    private static bool IsWhole(BacktestEvidence evidence) =>
+        evidence.PastCatchCount is >= 0 and <= BacktestEvidence.MaxCount
+        && evidence.CurrentHitCount is >= 0 and <= BacktestEvidence.MaxCount
+        && evidence.PastCatches is not null
+        && evidence.CurrentHits is not null
+        && evidence.PastCatches.All(caught => caught is { Commit: not null, FixedBy: not null, File: not null })
+        && evidence.CurrentHits.All(hit => hit is { File: not null } && (hit.Label is null || hit.Label.Reason is not null));
+
+    private static Result<BacktestEvidence> NotEvidence() => Result<BacktestEvidence>.Failure(new Error(
+        ErrorCode.ConfigInvalid, "The candidate's backtest evidence is not version-1 backtest evidence (SPEC.md §7.6)."));
+
     private static Redacted<string> Redact(BacktestEvidence evidence, IRedactor redactor) =>
         RedactedJson.RedactEachString(redactor, JsonSerializer.Serialize(evidence, BacktestEvidenceJsonContext.Default.BacktestEvidence));
 }
@@ -43,3 +86,14 @@ public static class BacktestEvidenceJson
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower)]
 [JsonSerializable(typeof(BacktestEvidence))]
 internal sealed partial class BacktestEvidenceJsonContext : JsonSerializerContext;
+
+/// <summary>
+/// The contract used to read stored evidence back (SPEC.md §7.7): every constructor parameter is required and a null
+/// where none is allowed is refused, so text that is not whole evidence is not read as zeros.
+/// </summary>
+[JsonSourceGenerationOptions(
+    PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower,
+    RespectRequiredConstructorParameters = true,
+    RespectNullableAnnotations = true)]
+[JsonSerializable(typeof(BacktestEvidence))]
+internal sealed partial class BacktestEvidenceReadContext : JsonSerializerContext;

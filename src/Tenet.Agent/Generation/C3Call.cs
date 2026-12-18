@@ -37,6 +37,27 @@ public static class C3Call
     }
 
     /// <summary>
+    /// The words variant (DECISIONS P3-11 e): C3's language and globs are not checked; the confirmed
+    /// <paramref name="language"/> and <paramref name="files"/> take their place.
+    /// </summary>
+    public static LlmCall<C3Output> ForWords(string language, IReadOnlyList<Redacted<string>> files, ICandidateRuleParser parser, IRedactor redactor)
+    {
+        ArgumentNullException.ThrowIfNull(language);
+        ArgumentNullException.ThrowIfNull(files);
+        ArgumentNullException.ThrowIfNull(parser);
+        ArgumentNullException.ThrowIfNull(redactor);
+        return new LlmCall<C3Output>(
+            CallId,
+            LlmTier.Strong,
+            MaxOutputTokens,
+            ReasoningEffort.Medium,
+            C3OutputJsonContext.Default.C3Output,
+            output => output is { Id: not null, Summary: not null, Rationale: not null, Message: not null }
+                && parser.Parse(StoredFields.OfWords(output, language, files, redactor).Candidate(FieldsOnlyRule)).IsSuccess,
+            EmptyReplyFails: true);
+    }
+
+    /// <summary>
     /// True when every field is present, the language is <paramref name="clusterLanguage"/>, and the fields as stored
     /// (redacted) pass the field rules of SPEC.md §5.3.
     /// </summary>

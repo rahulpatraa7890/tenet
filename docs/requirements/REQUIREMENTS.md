@@ -49,6 +49,7 @@ This table is the single source of truth for scope. ARCHITECTURE.md and TECH_STA
 | Auto-fix: a fix per rule, shown to the model; `tenet fix` on the developer's command | Yes (owner, 2026-11-25) | — |
 | Shared rule packs (`tenet rule export` / `import`) | Yes (owner, 2026-11-25) | — |
 | Model scorecard (`tenet profiles --scorecard`), pre-edit rule warnings | Yes (owner, 2026-11-25) | — |
+| Attribution from Git AI notes (`refs/notes/ai`) | — | Yes |
 
 ## 4. Functional requirements (first version)
 
@@ -77,7 +78,7 @@ Requirement *n* below is cited as **FR-n** in SPEC.md, PLAN.md and test names. E
 13. **Count violations per model** and show profiles (`tenet profiles`). Attribution:
     - Hook violations: the session's current model. Claude Code does not send the model with each edit, so Tenet takes it from the model-switch hook, else the session-start hook, else the transcript, else `unknown`.
     - Pre-commit and CI violations: attributed to a model only when the violating lines match a recorded AI edit; otherwise recorded as `unknown` and left out of profiles.
-14. **Write the handoff** after every tool call, using plain code only (no LLM call):
+14. **Write the handoff** after every edit and every turn (owner decision 2026-12-15, DECISIONS W4-f T5.4-1), using plain code only (no LLM call):
 
     | Field | Where it comes from |
     |---|---|
@@ -85,15 +86,15 @@ Requirement *n* below is cited as **FR-n** in SPEC.md, PLAN.md and test names. E
     | Done steps, next step | The agent's own todo / plan list from its tool calls |
     | Half-done files | Files the AI edited that are not yet committed |
     | Rejected approaches | Chat corrections already found for this session (requirement 5) |
-    | Model warnings | The model's profile |
+    | Model warnings | Every model's profile: one top section with a line per model that has breaks (DECISIONS W4-f T5.5-1) |
 
-    `HANDOFF.md` is git-ignored by default and holds one section per active session, newest first, so parallel sessions do not overwrite each other. The AGENTS.md managed block changes **only when a rule is approved, edited or changes mode**, so the working tree stays clean.
+    `HANDOFF.md` is git-ignored by default and holds one section per session updated in the last 7 days, newest first, so parallel sessions do not overwrite each other. The AGENTS.md managed block changes **only when a rule is approved, edited or changes mode**, so the working tree stays clean.
 15. **Redact secrets** before storing anything.
 16. **`tenet init`** creates `.tenet/`, the AGENTS.md block, the Claude Code and Cursor hooks, and the git hooks. It respects an existing hook setup (`core.hooksPath`, husky, lefthook, the pre-commit framework) by adding to it, never replacing it. Every hook entry it writes sets its own 2-second timeout.
 17. **Rule modes and rule health.**
     - Every rule has a mode: `off`, `shadow` (recorded, shown to nobody), `warn` (shown to the model and the developer, never blocks) or `block` (also blocks the commit and fails CI).
     - A newly approved rule starts in `warn` (configurable). Only a developer promotes a rule (`tenet rule mode`); Tenet never does.
-    - Tenet tracks each rule's false-alarm rate over a recent window. A rule above the limit, with enough samples, is demoted one step on that developer's machine and listed in `tenet review`, where the developer can share the demotion, fix the rule or clear it.
+    - Tenet tracks each rule's false-alarm rate over a recent window. A rule above the limit, with enough samples, is demoted one step on that developer's machine and listed in `tenet review`, where the developer can share the demotion or clear it; the rule file itself is edited by hand (DECISIONS W4-f T4.10-4).
 18. **Rule tests.** On approval Tenet writes a test file for the rule from its examples: the corrections it was learned from, the confirmed examples of a rule from words, or an imported rule's tests (code it must match, code it must not). `tenet rule test` and CI run them. A rule cannot be saved while its tests fail.
 19. **Untrusted repositories.** Everything in a repository is treated as data:
     - Repo config cannot set the LLM provider, endpoint, models, key source or any command.
@@ -118,7 +119,7 @@ Requirement *n* below is cited as **FR-n** in SPEC.md, PLAN.md and test names. E
 | False alarms | **Per rule:** fewer than 1 in 10 reported violations are false alarms, over a 30-day window with at least 10 reported violations. A false alarm is a violation marked wrong, suppressed or bypassed (behaviour, not only explicit clicks) |
 | Security | A hostile repository cannot make Tenet run code, leak the API key, or redirect LLM traffic (FR-19). Release binaries, including the bundled ast-grep, are signed and published with checksums |
 | Network | Only `tenet learn` opens a network connection, and only to the LLM endpoint in the user config. No telemetry |
-| Privacy | Local by default. What is sent to the LLM, and nothing else: (a) the user message and the AI edit it refers to, to detect a chat correction; (b) correction diffs, to cluster and write a rule; (c) the rule plus the matched code snippet, to judge a borderline backtest hit; (d) a rule a developer states in words, with the examples the developer gives, to write examples and the check (FR-22). All of it is redacted first. Never whole transcripts or whole files. With Ollama nothing leaves the machine |
+| Privacy | Local by default. What is sent to the LLM, and nothing else (SPEC.md §9 lists the exact inputs of each call): (a) the user message and the AI edit it refers to, to detect a chat correction; (b) to cluster a correction and write a rule: the correction diffs, a chat correction's statement from (a), the one-line statements of the open and proposed clusters, the cluster's language and statement, and, to write the check, the rule description returned by the previous call and, on a retry, Tenet's own reason why the last attempt failed; (c) the rule summary plus the matched code snippet, to judge a borderline backtest hit; (d) a rule a developer states in words, with the examples the developer gives, to write examples and the check (FR-22). Each request also carries Tenet's fixed instructions for that call. All of it is redacted first. Never whole transcripts or whole files. With Ollama on its default local endpoint (`http://localhost:11434/v1`) nothing leaves the machine; a custom `base_url` sends the inputs to that host (owner decision P6-6) |
 | Platforms | Windows, macOS, Linux glibc and Linux musl (Alpine); Native AOT builds for x64 and arm64 |
 | Startup time | Hook command starts in < 100 ms (Native AOT); measured in CI on all three operating systems |
 | Reliability | If Tenet crashes, the AI tools keep working. See the table below |

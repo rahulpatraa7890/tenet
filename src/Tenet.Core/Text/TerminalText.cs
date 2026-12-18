@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text;
 
-namespace Tenet.Cli;
+namespace Tenet.Core.Text;
 
 /// <summary>
 /// Makes text safe to print on a terminal. A message can carry text from the repository (a path, a git error), and a
@@ -10,7 +10,7 @@ namespace Tenet.Cli;
 /// separators could break a line. So every C0 and C1 control character and DEL is printed as <c>\xHH</c>, and every
 /// format character (Unicode category Cf) and U+2028 / U+2029 as <c>\u{XXXX}</c> (T1.16 security review).
 /// </summary>
-internal static class TerminalText
+public static class TerminalText
 {
     /// <summary><paramref name="text"/> with each such character written as a visible escape; the same string when it has none.</summary>
     public static string Escape(string text)

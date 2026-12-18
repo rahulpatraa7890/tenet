@@ -4,8 +4,9 @@ using System.Text.RegularExpressions;
 namespace Tenet.Core.Checks;
 
 /// <summary>
-/// A rule id (SPEC.md §5.3; DECISIONS P3-1 f): a slug of at most 64 characters that is not a Windows device name,
-/// because it becomes the file name <c>&lt;id&gt;.yml</c> and <c>nul.yml</c> can open a device on Windows.
+/// A rule id (SPEC.md §5.3; DECISIONS P3-1 f, G3-b): a slug of at most 64 characters that is not a Windows device name,
+/// because it becomes the file name <c>&lt;id&gt;.yml</c> and <c>nul.yml</c> can open a device on Windows, and that is not
+/// made only of digits, because <c>tenet backtest</c> reads an argument of only digits as a candidate id.
 /// </summary>
 public static partial class RuleId
 {
@@ -21,8 +22,11 @@ public static partial class RuleId
 
     /// <summary>True when <paramref name="id"/> is a valid rule id (also used for pack names and source rules).</summary>
     public static bool IsValid(string id) =>
-        id.Length <= MaxLength && SlugPattern().IsMatch(id) && !DeviceNames.Contains(id);
+        id.Length <= MaxLength && SlugPattern().IsMatch(id) && !DigitsPattern().IsMatch(id) && !DeviceNames.Contains(id);
 
     [GeneratedRegex(@"\A[a-z0-9]+(-[a-z0-9]+)*\z", RegexOptions.CultureInvariant)]
     private static partial Regex SlugPattern();
+
+    [GeneratedRegex(@"\A[0-9]+\z", RegexOptions.CultureInvariant)]
+    private static partial Regex DigitsPattern();
 }

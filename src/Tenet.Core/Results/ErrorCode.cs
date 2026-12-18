@@ -83,4 +83,19 @@ public enum ErrorCode
 
     /// <summary>A proposed cluster has no invalid example a rule can be checked against, so no rule is generated for it (DECISIONS P3-5 h).</summary>
     NoInvalidExample,
+
+    /// <summary>The <c>EDITOR</c> environment variable is not set or is blank, so nothing can be edited (SPEC.md §7.7; DECISIONS P3-9 b).</summary>
+    EditorUnavailable,
+
+    /// <summary>The editor did not start or exited with a code other than 0; nothing was changed (SPEC.md §7.7; DECISIONS P3-9).</summary>
+    EditorFailed,
+
+    /// <summary>A file that is created only if it does not exist already exists; nothing was written (SPEC.md §7.7; DECISIONS P3-9 w).</summary>
+    FileExists,
+
+    /// <summary>An example or statement of a rule from words is blank, over its limits, or the examples lack an invalid or a valid one (SPEC.md §7.17; DECISIONS P3-11).</summary>
+    ExampleInvalid,
+
+    /// <summary>A path given on the command line is outside the repository root or has a <c>..</c> segment (DECISIONS W4-d T4.5 (7); R-SEC-9).</summary>
+    PathOutsideRepository,
 }

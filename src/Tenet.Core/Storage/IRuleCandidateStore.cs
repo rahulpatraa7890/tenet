@@ -1,4 +1,5 @@
 using Tenet.Core.Domain;
+using Tenet.Core.Redaction;
 using Tenet.Core.Results;
 
 namespace Tenet.Core.Storage;
@@ -28,4 +29,19 @@ public interface IRuleCandidateStore
     /// TransitionNotAllowed when either lifecycle refuses the move (nothing changes), and with DatabaseBusy.
     /// </summary>
     Task<Result<bool>> TransitionAsync(long id, RuleCandidateStatus to, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Replaces the edited fields of candidate <paramref name="id"/> (summary, rationale, globs, rule object, message) and its
+    /// backtest evidence after a developer's edit in <c>tenet review</c> (SPEC.md §7.7; DECISIONS P3-9 (b), (v)), in one
+    /// transaction. False when no such candidate is stored. Fails with TransitionNotAllowed when the candidate is no longer proposed (nothing changes), and
+    /// with DatabaseBusy.
+    /// </summary>
+    Task<Result<bool>> UpdateRuleAsync(long id, CandidateRuleUpdate update, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Replaces the backtest evidence of the proposed candidate <paramref name="id"/> with <paramref name="backtestJson"/>,
+    /// in one transaction that reads the status inside it (SPEC.md §7.6; DECISIONS P3-6b c). False when no such candidate
+    /// is stored. Fails with TransitionNotAllowed when the candidate is not proposed (nothing changes), and with DatabaseBusy.
+    /// </summary>
+    Task<Result<bool>> UpdateBacktestAsync(long id, Redacted<string> backtestJson, CancellationToken cancellationToken);
 }

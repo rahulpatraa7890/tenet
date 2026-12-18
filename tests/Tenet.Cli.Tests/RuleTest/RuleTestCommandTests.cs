@@ -132,6 +132,16 @@ public sealed class RuleTestCommandTests : IAsyncLifetime
         Assert.Contains("slug", error, StringComparison.Ordinal);
     }
 
+    // DECISIONS G3-b: an id of only digits is not a rule id, and the message says why.
+    [Fact]
+    public void AnIdOfOnlyDigits_IsAUsageError_ExitTwo_SayingWhy()
+    {
+        var (exitCode, _, error) = Run(["rule", "test", "2024"]);
+
+        Assert.Equal(2, exitCode);
+        Assert.Contains("not only digits", error, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void TwoIds_AreAUsageError_ExitTwo() => Assert.Equal(2, Run(["rule", "test", "a-rule", "b-rule"]).ExitCode);
 

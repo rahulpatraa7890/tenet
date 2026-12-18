@@ -77,12 +77,25 @@ public sealed class RuleTestFileStoreTests : IDisposable
         Assert.Equal(["db.query(1);"], tests!.Invalid);
     }
 
+    // DECISIONS G3-b: an id of only digits is not a rule id, so its test file is not read.
+    [Fact]
+    public async Task FR19_TheTestsOfAnIdOfOnlyDigits_AreNotLoaded_SayingWhy()
+    {
+        WriteTests("2024", TestText("2024"));
+
+        var loaded = await Store.LoadTestsAsync("2024", Token);
+
+        Assert.False(loaded.IsSuccess);
+        Assert.Contains("not only digits", loaded.Error.Message, StringComparison.Ordinal);
+    }
+
     // P3-3 (a): a name that is not `<slug>.test.yml` is reported without its name, and without a rule id.
     [Theory]
     [InlineData("SECRETVALUE.test.yml")]
     [InlineData("a-rule.yml")]
     [InlineData("a-rule.test.YML")]
     [InlineData("nul-x..test.yml")]
+    [InlineData("2024.test.yml")]
     public async Task FR19_AFileNameThatIsNotASlugTestFile_IsReported_WithoutItsName(string name)
     {
         Directory.CreateDirectory(TestsFolder);
@@ -231,10 +244,12 @@ public sealed class RuleTestFileStoreTests : IDisposable
         var noInvalid = await Store.SaveTestsAsync("a-rule", [Redactor.Redact("ok();")], [], Token);
         var bell = await Store.SaveTestsAsync("a-rule", [], [Redactor.Redact("a\u0007b")], Token);
         var badId = await Store.SaveTestsAsync("../escape", [], [Redactor.Redact("x")], Token);
+        var digitsId = await Store.SaveTestsAsync("2024", [], [Redactor.Redact("x")], Token);
 
         Assert.Equal(ErrorCode.ConfigInvalid, noInvalid.Error.Code);
         Assert.Equal(ErrorCode.ConfigInvalid, bell.Error.Code);
         Assert.Equal(ErrorCode.ConfigInvalid, badId.Error.Code);
+        Assert.Equal(ErrorCode.ConfigInvalid, digitsId.Error.Code);
         Assert.Empty(Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories));
     }
 

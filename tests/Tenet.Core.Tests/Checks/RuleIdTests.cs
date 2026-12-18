@@ -4,14 +4,17 @@ using Tenet.Core.Domain;
 namespace Tenet.Core.Tests.Checks;
 
 // SPEC.md §5.3 (DECISIONS P3-1 f): a rule id is a slug of at most 64 characters and never a Windows device name, because
-// it becomes the file name `<id>.yml`.
+// it becomes the file name `<id>.yml`, and never only digits (DECISIONS G3-b), because `tenet backtest` reads an argument
+// of only digits as a candidate id.
 public sealed class RuleIdTests
 {
     [Theory]
     [InlineData("db-via-repository")]
     [InlineData("a")]
     [InlineData("no-console-log-2")]
-    [InlineData("0")]
+    [InlineData("2024-2")]
+    [InlineData("v2")]
+    [InlineData("0a")]
     [InlineData("console")]
     [InlineData("com10")]
     public void FR19_ASlug_IsAValidRuleId(string id) => Assert.True(RuleId.IsValid(id));
@@ -37,6 +40,9 @@ public sealed class RuleIdTests
     [InlineData("com9")]
     [InlineData("lpt1")]
     [InlineData("lpt9")]
+    [InlineData("0")]
+    [InlineData("123")]
+    [InlineData("2024")]
     public void FR19_AnythingElse_IsNotARuleId(string id) => Assert.False(RuleId.IsValid(id));
 
     [Fact]

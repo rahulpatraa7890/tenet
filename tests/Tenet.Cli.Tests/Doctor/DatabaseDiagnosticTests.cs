@@ -73,7 +73,7 @@ public sealed class DatabaseDiagnosticTests : IAsyncLifetime
 
     private Task<DiagnosticResult> RunAsync(IProcessRunner runner, IShortNames shortNames, ISqliteConnectionFactory? connections = null)
     {
-        var guard = new CommittedFileGuard(new GitIndex(runner, repository.Root), shortNames, repository.Root);
+        var guard = new CommittedFileGuard(new GitIndex(runner, GitLocators.OnPath(), repository.Root), shortNames, repository.Root);
         var databasePath = repository.PathOf(Path.Combine(".tenet", "tenet.db"));
         var inspector = new DatabaseInspector(databasePath, connections ?? new SqliteConnectionFactory(databasePath));
         var check = new DatabaseDiagnostic(repository.Root, guard, inspector, 1);

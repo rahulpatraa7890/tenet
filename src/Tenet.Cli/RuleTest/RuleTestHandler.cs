@@ -3,6 +3,7 @@ using Tenet.Checks.AstGrep;
 using Tenet.Checks.RuleTests;
 using Tenet.Core.Checks;
 using Tenet.Core.Results;
+using Tenet.Core.Text;
 
 namespace Tenet.Cli.RuleTest;
 
@@ -37,7 +38,7 @@ internal sealed class RuleTestHandler
         if (ruleId is not null && !RuleId.IsValid(ruleId))
         {
             await error.WriteLineAsync(
-                $"tenet rule test: '{TerminalText.Escape(ruleId)}' is not a rule id: an id is a slug of lowercase letters, digits and single dashes, at most {RuleId.MaxLength} characters.")
+                $"tenet rule test: '{TerminalText.Escape(ruleId)}' is not a rule id: an id is a slug of lowercase letters, digits and single dashes, at most {RuleId.MaxLength} characters, not only digits.")
                 .ConfigureAwait(false);
             return VerbExitCode.UsageOrConfigError;
         }

@@ -13,11 +13,13 @@ namespace Tenet.Checks.RuleFiles;
 /// entries loads no rule; each file is read through <see cref="IGuardedFiles"/> with the 64 KiB limit and parsed as data
 /// only. Saving writes a whole file through <see cref="IGuardedFiles"/> (§5.7) and only a rule that loads again as
 /// exactly the rule given (DECISIONS P3-1 n, p). The rule test files <c>.tenet/rules/tests/&lt;id&gt;.test.yml</c> are kept
-/// by <see cref="RuleTestFiles"/> with the limits of SPEC.md §5.4 (DECISIONS P3-3 a, f).
+/// by <see cref="RuleTestFiles"/> with the limits of SPEC.md §5.4 (DECISIONS P3-3 a, f). For approval it also tells whether a
+/// rule id is used by a file in any letter case, and creates a new rule file without ever replacing one (DECISIONS P3-9 w, x).
 /// </summary>
-public sealed class YamlRuleFileStore : IRuleFileStore
+public sealed class YamlRuleFileStore : IRuleFileStore, IRuleFileCreation
 {
     private const string Extension = ".yml";
+    private const string TestExtension = ".test.yml";
     private const string FolderLabel = ".tenet/rules";
 
     private readonly string repositoryRoot;
@@ -38,6 +40,8 @@ public sealed class YamlRuleFileStore : IRuleFileStore
 
     private string RulesFolder => Path.Combine(TenetFolder, "rules");
 
+    private string TestsFolder => Path.Combine(RulesFolder, "tests");
+
     /// <inheritdoc />
     public Task<Result<RuleFileSet>> LoadAllAsync(CancellationToken cancellationToken) => Task.FromResult(LoadAll(cancellationToken));
 
@@ -45,7 +49,21 @@ public sealed class YamlRuleFileStore : IRuleFileStore
     public Task<Result> SaveAsync(RuleFile rule, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(rule);
-        return Task.FromResult(Save(rule));
+        return Task.FromResult(Save(rule, createNew: false));
+    }
+
+    /// <inheritdoc />
+    public Task<Result> CreateAsync(RuleFile rule, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        return Task.FromResult(Save(rule, createNew: true));
+    }
+
+    /// <inheritdoc />
+    public Task<Result<RuleIdUse>> IdInUseAsync(string ruleId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ruleId);
+        return Task.FromResult(IdInUse(ruleId));
     }
 
     /// <inheritdoc />
@@ -146,7 +164,7 @@ public sealed class YamlRuleFileStore : IRuleFileStore
             // The name is repository text that could hold anything, so it is not shown (R-ERR-5).
             return Result<RuleFile>.Failure(new Error(
                 ErrorCode.ConfigInvalid,
-                $"a file in {FolderLabel} is not named '<id>.yml' with a slug id (lowercase letters, digits and single dashes, at most {RuleId.MaxLength} characters), so it is not loaded."));
+                $"a file in {FolderLabel} is not named '<id>.yml' with a slug id (lowercase letters, digits and single dashes, at most {RuleId.MaxLength} characters, not only digits), so it is not loaded."));
         }
 
         var label = new RuleFileLabel(id);
@@ -169,12 +187,61 @@ public sealed class YamlRuleFileStore : IRuleFileStore
         return text.Value is { } content ? RuleFileParser.Parse(content, id) : null;
     }
 
-    private Result Save(RuleFile rule)
+    // DECISIONS P3-9 (x), (y): any entry named `<id>.yml` in the rules folder or `<id>.test.yml` in the tests folder, in any
+    // letter case (on a case-insensitive file system writing `<id>.yml` would replace `<ID>.YML`), loaded or not.
+    private Result<RuleIdUse> IdInUse(string ruleId)
+    {
+        try
+        {
+            if (IsLink(new DirectoryInfo(TenetFolder)) || IsLink(new DirectoryInfo(RulesFolder)) || IsLink(new DirectoryInfo(TestsFolder)))
+            {
+                return Result<RuleIdUse>.Failure(new Error(
+                    ErrorCode.PathIsLink, $".tenet, {FolderLabel} or {FolderLabel}/tests is a symbolic link, junction or other reparse point (FR-19)."));
+            }
+
+            if (Named(RulesFolder, ruleId + Extension) is not { } ruleFile)
+            {
+                return TooCrowded();
+            }
+
+            if (ruleFile)
+            {
+                return Result<RuleIdUse>.Success(RuleIdUse.RuleFile);
+            }
+
+            return Named(TestsFolder, ruleId + TestExtension) is { } testFile
+                ? Result<RuleIdUse>.Success(testFile ? RuleIdUse.TestFile : RuleIdUse.None)
+                : TooCrowded();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return Result<RuleIdUse>.Failure(new Error(ErrorCode.FileWriteFailed, $"{FolderLabel} or {FolderLabel}/tests cannot be read."));
+        }
+    }
+
+    // Whether `folder` holds an entry named `name` ignoring letter case; null when it holds too many entries to tell.
+    private static bool? Named(string folder, string name)
+    {
+        if (!Directory.Exists(folder))
+        {
+            return false;
+        }
+
+        var entries = RuleFolder.ListUpTo(folder, RuleFileLimits.MaxFolderEntries);
+        return entries.Count > RuleFileLimits.MaxFolderEntries
+            ? null
+            : entries.Any(entry => string.Equals(entry.Name, name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static Result<RuleIdUse> TooCrowded() => Result<RuleIdUse>.Failure(new Error(
+        ErrorCode.ConfigInvalid, $"{FolderLabel} or {FolderLabel}/tests holds more than {RuleFileLimits.MaxFolderEntries} entries."));
+
+    private Result Save(RuleFile rule, bool createNew)
     {
         if (!RuleId.IsValid(rule.Id))
         {
             return Result.Failure(new Error(
-                ErrorCode.ConfigInvalid, $"a rule id must be a slug of at most {RuleId.MaxLength} characters; the rule was not saved."));
+                ErrorCode.ConfigInvalid, $"a rule id must be a slug of at most {RuleId.MaxLength} characters, not only digits; the rule was not saved."));
         }
 
         var label = new RuleFileLabel(rule.Id);
@@ -201,9 +268,17 @@ public sealed class YamlRuleFileStore : IRuleFileStore
             return Result.Failure(label.Invalid("the rule would load back differently from the rule given; it was not saved."));
         }
 
-        var written = files.WriteText(repositoryRoot, Path.Combine(RulesFolder, rule.Id + Extension), text, executable: false);
+        var path = Path.Combine(RulesFolder, rule.Id + Extension);
+        var written = createNew ? files.CreateText(repositoryRoot, path, text) : files.WriteText(repositoryRoot, path, text, executable: false);
+        if (written.IsSuccess)
+        {
+            return written;
+        }
 
-        return written.IsSuccess ? written : Result.Failure(label.WriteFailure(written.Error));
+        // DECISIONS P3-9 (w): a rule file is never overwritten, also when it appeared after the caller's check.
+        return Result.Failure(written.Error.Code == ErrorCode.FileExists
+            ? new Error(ErrorCode.RuleIdInUse, $"{label.Path} already exists and is never overwritten; nothing was written.")
+            : label.WriteFailure(written.Error));
     }
 
     private static bool IsLink(FileSystemInfo entry) => RuleFolder.IsLink(entry);

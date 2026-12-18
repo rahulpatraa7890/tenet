@@ -69,7 +69,19 @@ internal static class AstGrepHitAdapter
                 return null;
             }
 
-            return new Hit(ruleId.GetString()!, path, zeroBasedLine + 1);
+            // A rule run with its fix gives the concrete replacement (SPEC.md §7.8 step 2; DECISIONS W4-f T4.15-1).
+            string? replacement = null;
+            if (root.TryGetProperty("replacement", out var replaced))
+            {
+                if (replaced.ValueKind != JsonValueKind.String)
+                {
+                    return null;
+                }
+
+                replacement = replaced.GetString();
+            }
+
+            return new Hit(ruleId.GetString()!, path, zeroBasedLine + 1, replacement);
         }
         catch (JsonException)
         {

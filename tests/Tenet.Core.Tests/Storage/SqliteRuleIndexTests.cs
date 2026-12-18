@@ -73,17 +73,19 @@ public sealed class SqliteRuleIndexTests : IAsyncLifetime
         Assert.DoesNotContain("hunter2secret", stored, StringComparison.Ordinal);
     }
 
-    // SPEC.md §6: the plain keys are checked by format, never echoed.
-    [Fact]
-    public async Task ReplaceAll_WithAnIdThatIsNotASlug_IsRefused_AndKeepsTheIndex()
+    // SPEC.md §6: the plain keys are checked by format, never echoed; an id of only digits is not a rule id (G3-b).
+    [Theory]
+    [InlineData("../x")]
+    [InlineData("2024")]
+    public async Task ReplaceAll_WithAnIdThatIsNotASlug_IsRefused_AndKeepsTheIndex(string id)
     {
         await index.ReplaceAllAsync([NewRuleIndexEntry.From(RuleFileSample("a", [new WordsOrigin("you")]), database.Redactor)], Token);
-        var bad = NewRuleIndexEntry.From(RuleFileSample("a", [new WordsOrigin("you")]), database.Redactor) with { Id = "../x" };
+        var bad = NewRuleIndexEntry.From(RuleFileSample("a", [new WordsOrigin("you")]), database.Redactor) with { Id = id };
 
         var result = await index.ReplaceAllAsync([bad], Token);
 
         Assert.Equal(ErrorCode.KeyFormatInvalid, result.Error.Code);
-        Assert.DoesNotContain("../x", result.Error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(id, result.Error.Message, StringComparison.Ordinal);
         Assert.Equal("a", Assert.Single((await index.ListAsync(Token)).Value).Id);
     }
 

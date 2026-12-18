@@ -48,7 +48,7 @@ public static partial class KeyFormat
     /// Null is allowed.
     /// </summary>
     public static Error? CheckSlug(string? value, string name) =>
-        value is null ? null : Check(RuleId.IsValid(value), name, "a slug of at most 64 lowercase letters, digits and dashes");
+        value is null ? null : Check(RuleId.IsValid(value), name, "a slug of at most 64 lowercase letters, digits and dashes, not only digits");
 
     /// <summary>A rule's language (SPEC.md §5.3): one of the canonical names of the pinned ast-grep's built-in languages.</summary>
     public static Error? CheckLanguage(string value) =>

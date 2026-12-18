@@ -55,6 +55,12 @@ jobs:
       # with nothing else in parallel (owner decision 2026-12-10, G1-b in docs/DECISIONS.md). They run the native AOT
       # build, published here for this runner, which starts fast like a real install (owner decision 2026-12-11, G1-e).
       # TENET_HOOK_TEST_EXE names it; set to a missing file, the tests fail rather than skip.
+      # TMP and TEMP put the tests' throw-away repositories, and so the database each hook writes, in runner.temp. On
+      # windows-latest the default temp folder is on the C: system disk, where a flush to disk (each SQLite commit and
+      # checkpoint makes some) stalled for 50 ms to 1.2 s for up to a minute at a time, while runner.temp's disk (D:)
+      # stayed under 26 ms; the hook calls caught in a stall ran out of the 2 s budget. Windows reads TMP and TEMP;
+      # Linux and macOS read TMPDIR and keep their default.
+      # Measured on branch fix/hook-timeout-windows, 2026-12-15.
       - run: dotnet test -c Release --no-build --filter "Category!=HookProcess"
       - if: ${{ startsWith(matrix.os, 'ubuntu') }}
         run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
@@ -62,6 +68,8 @@ jobs:
       - run: dotnet test -c Release --no-build --filter "Category=HookProcess"
         env:
           TENET_HOOK_TEST_EXE: ${{ github.workspace }}/artifacts/publish/${{ matrix.rid }}/tenet${{ runner.os == 'Windows' && '.exe' || '' }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
 
   # Native AOT does not cross-compile between operating systems, so each RID builds on a matching runner.
   # glibc builds use the oldest supported Ubuntu image; musl builds run in an Alpine SDK container whose SDK version

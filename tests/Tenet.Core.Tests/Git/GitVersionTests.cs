@@ -26,7 +26,7 @@ public sealed class GitVersionTests
         await Client(runner).VersionAsync(Token);
 
         var request = Assert.Single(runner.Requests);
-        Assert.Equal("git", request.FileName);
+        Assert.Equal(GitLocators.FixedPath, request.FileName);
         Assert.Equal(
             ["-C", Root, "--no-lazy-fetch", "--work-tree=" + Root, "-c", "core.fsmonitor=false",
              "-c", "core.pager=cat", "-c", "core.attributesFile=/dev/null", "--version"],
@@ -94,7 +94,7 @@ public sealed class GitVersionTests
         Assert.True(result.Value >= GitVersion.Minimum, result.Value.ToString());
     }
 
-    private static GitClient Client(RecordingProcessRunner runner) => new(runner, Root);
+    private static GitClient Client(RecordingProcessRunner runner) => new(runner, GitLocators.Fixed(), Root);
 
     private static RecordingProcessRunner Answering(int exitCode, string standardOutput, string standardError) =>
         new(Result<ProcessOutput>.Success(new ProcessOutput(exitCode, standardOutput, standardError)));

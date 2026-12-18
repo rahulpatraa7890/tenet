@@ -82,7 +82,8 @@ public sealed class LlmBacktestJudge : IBacktestJudge
     // The hit's line with up to five lines before and after it; null when the file cannot be read.
     private string? Snippet(CurrentHit hit)
     {
-        var text = files.ReadText(repoRoot, hit.File, MaxFileBytes);
+        // The hit's file is repo-relative; IGuardedFiles takes the full path under the repository root.
+        var text = files.ReadText(repoRoot, Path.Combine(repoRoot, hit.File), MaxFileBytes);
         if (!text.IsSuccess || text.Value is null)
         {
             return null;

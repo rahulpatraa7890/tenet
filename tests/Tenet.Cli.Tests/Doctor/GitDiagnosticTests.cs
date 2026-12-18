@@ -66,5 +66,7 @@ public sealed class GitDiagnosticTests
         public Task<Result<GitHooksLocation>> HooksLocationAsync(CancellationToken cancellationToken) => throw new InvalidOperationException();
 
         public Task<Result<bool>> HasHeadCommitAsync(CancellationToken cancellationToken) => throw new InvalidOperationException();
+
+        public Task<Result<string?>> UserNameAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("Not used here.");
     }
 }

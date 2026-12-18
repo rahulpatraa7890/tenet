@@ -53,4 +53,10 @@ public interface IGitClient
     /// (SPEC.md §7.1, owner decision 2026-11-26).
     /// </summary>
     Task<Result<bool>> HasHeadCommitAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The value of <c>git config --get user.name</c> with its line break removed, or null when it is not set (SPEC.md
+    /// §7.7, DECISIONS P3-9 (c)). The value is returned as git gives it; the caller checks it (one line, §5.3).
+    /// </summary>
+    Task<Result<string?>> UserNameAsync(CancellationToken cancellationToken);
 }
