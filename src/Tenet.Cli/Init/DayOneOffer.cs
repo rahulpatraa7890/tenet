@@ -1,16 +1,18 @@
+using Microsoft.Data.Sqlite;
 using Tenet.Core.Config;
 using Tenet.Core.Results;
+using Tenet.Core.Storage;
 using Tenet.Core.Text;
 
 namespace Tenet.Cli.Init;
 
 /// <summary>
-/// How <c>tenet init</c> ends (SPEC.md §7.18 step 4; DECISIONS W4-f T3.14-1 … T3.14-5): it offers the import of this
+/// How <c>tenet init</c> ends (SPEC.md §7.18 step 4; DECISIONS W4-f T3.14-1 … T3.14-6): it offers the import of this
 /// repository's existing Claude Code history and, when the user config names an LLM provider other than <c>none</c>,
 /// prints the <c>tenet learn</c> command for the developer to run. On a terminal it asks (default No) and imports
 /// in-process on <c>y</c>; otherwise it prints the <c>tenet sync --history</c> command. The import never changes init's
-/// exit code, and Ctrl-C stops only the import; Ctrl-C at the question is No (T3.14-5). Nothing here opens a network
-/// connection or calls an LLM (R-SEC-14).
+/// exit code, even when it throws (T3.14-6), and Ctrl-C stops only the import; Ctrl-C at the question is No (T3.14-5).
+/// Nothing here opens a network connection or calls an LLM (R-SEC-14).
 /// </summary>
 /// <param name="input">The developer's answer (stdin).</param>
 /// <param name="output">The question, the import's messages and the notes (stdout).</param>
@@ -79,6 +81,13 @@ internal sealed class DayOneOffer(
         {
             // T3.14-2: Ctrl-C stops only the import; init still ends with its own exit code.
             await FailedAsync("it was cancelled").ConfigureAwait(false);
+            return;
+        }
+        catch (Exception exception) when (exception is SqliteException or SqliteLibraryUnavailableException or IOException)
+        {
+            // T3.14-6: a database or file the import cannot use (for example one that is not SQLite) is a failed import,
+            // not an internal error. Only the exception's kind is shown: its text could hold paths (R-ERR-5).
+            await FailedAsync(exception.GetType().Name).ConfigureAwait(false);
             return;
         }
 

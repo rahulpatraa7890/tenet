@@ -103,6 +103,22 @@ public sealed class DayOneOfferTests : IDisposable
         Assert.EndsWith("; run tenet sync --history later\n", stderr, StringComparison.Ordinal);
     }
 
+    // T3.14-6: a database that is not SQLite makes the import throw; that is a failed import, not an internal error, so
+    // init keeps its exit code and the learn line is still printed.
+    [Fact]
+    public void FR23_Init_WhenTheDatabaseIsNotSqlite_ReportsAFailedImport_AndKeepsInitsExitCode()
+    {
+        UserConfig(OllamaConfig);
+        Directory.CreateDirectory(Path.Combine(repository.Root, ".tenet"));
+        File.WriteAllText(repository.DatabasePath, new string('x', 200));
+
+        var (exitCode, stdout, stderr) = Init(terminal: true, answer: "y\n");
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal("tenet: history import failed: SqliteException; run tenet sync --history later\n", stderr);
+        Assert.EndsWith(Question + LearnLine, stdout, StringComparison.Ordinal);
+    }
+
     // T3.14-3: the offer is made on every run; a second import stores nothing new.
     [Fact]
     public async Task FR23_InitAgain_OffersAgain_AndASecondImportStoresNothingNew()
