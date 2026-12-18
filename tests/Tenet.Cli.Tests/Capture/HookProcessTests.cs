@@ -115,8 +115,8 @@ public sealed class HookProcessTests : IDisposable
 
     private static void Append(MemoryStream stream, string text) => stream.Write(Encoding.UTF8.GetBytes(text));
 
-    // The first start of a fresh executable loads and scans it; one call outside any repository (it does nothing)
-    // pays that cost, so the measured calls run within the hook budget of SPEC.md §3.3.
+    // The first start of a freshly published executable reads it from disk; one call outside any repository (it does
+    // nothing) pays that cost, so the measured calls run within the hook budget of SPEC.md §3.3.
     private static async Task WarmUpAsync() => await RunTenetAsync(["hook", "git", "post-commit"], [], Path.GetTempPath());
 
     /// <summary>Runs <c>tenet hook claude-code &lt;event&gt;</c> once in this repository, with <paramref name="payload"/> on stdin.</summary>

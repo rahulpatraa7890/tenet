@@ -27,6 +27,7 @@ public sealed class CheckRunnerTests
     private readonly FakeFiles files = new();
     private readonly MemoryViolationStore store = new();
     private readonly FakeHealthStore health = new();
+    private readonly FakeAttributor attributor = new();
     private readonly RecordingLogger logger = new();
     private readonly IRedactor redactor = Redactor.Create([]).Value;
     private readonly CheckRunner runner;
@@ -36,6 +37,7 @@ public sealed class CheckRunnerTests
         new HitFilterChain([new ChangedLinesFilter(), new SuppressionFilter(files, redactor)]),
         store,
         health,
+        attributor,
         files,
         redactor,
         new FixedClock(Now),
@@ -447,75 +449,74 @@ public sealed class CheckRunnerTests
         Assert.Contains(files.Reads, read => read.Path == Full("src/a.ts") && read.MaxBytes == SuppressionFilter.MaxFileBytes);
     }
 
-    // SPEC.md §7.9 (pre-commit and tenet check; DECISIONS W4-f T5.1-1, T4.6): with an attributor, each violation is stored
-    // with the model the attributor gives for its hit, asked with the redacted file and the line as its hash reads it.
+    // DECISIONS W4-d T4.5 (8): a partly staged file is checked from its staged content as a snippet, with the rules whose
+    // globs match it; its hits get its path, its key and suppressions come from the staged text, never the working tree.
     [Fact]
-    public async Task FR13_WithAnAttributor_EachViolationGetsTheModelOfItsHit()
+    public async Task FR10_AStagedFile_IsRunAsASnippetOfItsStagedContent()
     {
-        var aws = "AKIA" + new string('Q', 16);
-        Write("src/a.ts", $"db.query(\"{aws}\")   \nx\ndb.query()\n");
-        engine.Hits.AddRange([new Hit("no-db", "src/a.ts", 1), new Hit("no-db", "src/a.ts", 3)]);
-        var attributor = new LineModelAttributor(new Dictionary<string, string> { ["db.query()"] = "claude-haiku-5-5" });
-        var attributed = new CheckRunner(
-            engine,
-            new HitFilterChain([new ChangedLinesFilter(), new SuppressionFilter(files, redactor)]),
-            store,
-            health,
-            files,
-            redactor,
-            new FixedClock(Now),
-            logger,
-            attributor);
+        Write("src/a.ts", "working tree\n");
+        Write("src/b.ts", "db.query()\n");
+        const string Staged = "x\n// tenet-ignore: no-db staged reason\ndb.query()\ndb.query()   \n";
+        engine.SnippetHits[Staged] = [new Hit("no-db", "", 3), new Hit("no-db", "", 4)];
+        engine.Hits.Add(new Hit("no-db", "src/b.ts", 1));
+        var staged = new Dictionary<string, string>(StringComparer.Ordinal) { ["src/a.ts"] = Staged };
 
-        var result = await attributed.RunAsync(Request([Rule("no-db", RuleMode.Warn)], "src/a.ts") with { SessionId = null }, Token);
+        var result = await RunAsync(Request([Rule("no-db", RuleMode.Warn), Rule("no-css", RuleMode.Warn, ["styles/**"])], "src/a.ts", "src/b.ts")
+            with { StagedFiles = staged });
 
-        Assert.True(result.IsSuccess);
-        Assert.Equal(
-            [(1, "unknown"), (3, "claude-haiku-5-5")],
-            store.Rows.OrderBy(row => row.Line).Select(row => (row.Line, row.Model)));
-        Assert.Equal(
-            [("src/a.ts", "db.query(\"[REDACTED:aws-key]\")"), ("src/a.ts", "db.query()")],
-            attributor.Asked.Select(input => (input.File.Value, input.Line.Value)).OrderBy(entry => entry.Item2, StringComparer.Ordinal));
+        Assert.Equal(["src/b.ts"], Assert.Single(engine.Runs).Files);
+        var snippet = Assert.Single(engine.SnippetRuns);
+        Assert.Equal(["no-db"], snippet.Rules.Select(rule => rule.RuleId));
+        Assert.Equal(Staged, snippet.Snippet);
+        Assert.Equal([("src/a.ts", 4), ("src/b.ts", 1)], result.Reported.Select(violation => (violation.Item.File.Value, violation.Item.Line)));
+        var suppressed = Assert.Single(store.Rows, row => row.Status == ViolationStatus.Suppressed);
+        Assert.Equal(("src/a.ts", 3, "staged reason", Hash("db.query()\n")), (suppressed.File, suppressed.Line, suppressed.Reason, suppressed.ContentHash));
+        Assert.Equal(1, Assert.Single(store.Rows, row => row.File == "src/a.ts" && row.Line == 4).Occurrence);
     }
 
-    // An attributor failure is the run's failure: the enforcement point decides what it means (DECISIONS T5.1-b).
+    // On files ast-grep skips a rule of another language; a snippet is parsed in the rule's language, so a staged file is
+    // run only with the rules of its own language (by extension, as ast-grep picks it).
     [Fact]
-    public async Task FR13_AnAttributorFailure_IsTheRunsFailure_AndRecordsNothing()
+    public async Task FR10_AStagedFile_IsRunOnlyWithTheRulesOfItsLanguage()
+    {
+        var staged = new Dictionary<string, string>(StringComparer.Ordinal) { ["src/a.py"] = "db.query()\n" };
+
+        await RunAsync(Request([Rule("no-db", RuleMode.Warn, ["src/**"])], "src/a.py") with { StagedFiles = staged });
+
+        Assert.Empty(engine.SnippetRuns);
+    }
+
+    // SPEC.md §7.9: each stored hit gets the model the enforcement point's attributor gives it, asked with the redacted file
+    // and line as the content hash reads them and the session's model.
+    [Fact]
+    public async Task FR13_EachStoredHit_GetsTheAttributorsModel()
+    {
+        Write("src/a.ts", "db.query()   \n");
+        Write("src/b.ts", "db.query()\n");
+        engine.Hits.AddRange([new Hit("no-db", "src/a.ts", 1), new Hit("no-db", "src/b.ts", 1)]);
+        attributor.ByFile["src/a.ts"] = "claude-sonnet";
+
+        await RunAsync(Request([Rule("no-db", RuleMode.Warn)], "src/a.ts", "src/b.ts") with { SessionModel = null, SessionId = null });
+
+        Assert.Equal([("src/a.ts", "claude-sonnet"), ("src/b.ts", "unknown")], store.Rows.Select(row => (row.File, row.Model)));
+        Assert.Equal(
+            [("src/a.ts", "db.query()", (string?)null), ("src/b.ts", "db.query()", null)],
+            attributor.Asked.Select(input => (input.File.Value, input.Line.Value, input.SessionModel)));
+    }
+
+    // DECISIONS T5.1-b, W4-d T4.5 (6): an attributor that cannot read the database fails the run; nothing is stored.
+    [Fact]
+    public async Task FR13_AnAttributorFailure_FailsTheRun()
     {
         Write("src/a.ts", "db.query()\n");
         engine.Hits.Add(new Hit("no-db", "src/a.ts", 1));
-        var attributed = new CheckRunner(
-            engine,
-            new HitFilterChain([new ChangedLinesFilter(), new SuppressionFilter(files, redactor)]),
-            store,
-            health,
-            files,
-            redactor,
-            new FixedClock(Now),
-            logger,
-            new FailingAttributor());
+        attributor.Failure = new Error(ErrorCode.DatabaseBusy, "busy");
 
-        var result = await attributed.RunAsync(Request([Rule("no-db", RuleMode.Warn)], "src/a.ts"), Token);
+        var result = await runner.RunAsync(Request([Rule("no-db", RuleMode.Warn)], "src/a.ts"), Token);
 
+        Assert.False(result.IsSuccess);
         Assert.Equal(ErrorCode.DatabaseBusy, result.Error.Code);
         Assert.Empty(store.Rows);
-    }
-
-    private sealed class LineModelAttributor(Dictionary<string, string> models) : Tenet.Core.Profiles.IModelAttributor
-    {
-        public List<Tenet.Core.Profiles.ModelAttributionInput> Asked { get; } = [];
-
-        public Task<Result<string>> AttributeAsync(Tenet.Core.Profiles.ModelAttributionInput input, CancellationToken cancellationToken)
-        {
-            Asked.Add(input);
-            return Task.FromResult(Result<string>.Success(models.GetValueOrDefault(input.Line.Value, "unknown")));
-        }
-    }
-
-    private sealed class FailingAttributor : Tenet.Core.Profiles.IModelAttributor
-    {
-        public Task<Result<string>> AttributeAsync(Tenet.Core.Profiles.ModelAttributionInput input, CancellationToken cancellationToken) =>
-            Task.FromResult(Result<string>.Failure(new Error(ErrorCode.DatabaseBusy, "busy")));
     }
 
     private async Task<CheckRunResult> RunAsync(CheckRunRequest request)
@@ -526,7 +527,7 @@ public sealed class CheckRunnerTests
     }
 
     private CheckRunRequest Request(IReadOnlyList<RuleFile> rules, params string[] targets) => new(
-        Root, rules, targets, null, ViolationSource.Hook, Session, AiTool.ClaudeCode, redactor.Redact("claude-opus"), false);
+        Root, rules, targets, null, ViolationSource.Hook, Session, AiTool.ClaudeCode, "claude-opus", false);
 
     private static RuleFile Rule(string id, RuleMode mode, IReadOnlyList<string>? globs = null)
     {

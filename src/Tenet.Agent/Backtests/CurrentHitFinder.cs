@@ -16,7 +16,7 @@ internal sealed class CurrentHitFinder(IGitIndexListing index, ICheckEngine engi
     /// <summary>The current hits in file, then line order, one per line, and whether every tracked file was listed.</summary>
     public async Task<Result<CurrentHits>> FindAsync(RuleCheck rule, RuleFileMatcher matcher, CancellationToken cancellationToken)
     {
-        var entries = await new TrackedFileListing(index, repoRoot, limits).ListAsync(cancellationToken).ConfigureAwait(false);
+        var entries = await new TrackedFileListing(index, repoRoot, limits.IndexPageBytes, limits.MaxTrackedFiles).ListAsync(cancellationToken).ConfigureAwait(false);
         if (!entries.IsSuccess)
         {
             return Result<CurrentHits>.Failure(entries.Error);

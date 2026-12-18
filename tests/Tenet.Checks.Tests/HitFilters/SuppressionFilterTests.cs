@@ -39,6 +39,21 @@ public sealed class SuppressionFilterTests
         Assert.Empty(outcome.Notices);
     }
 
+    // DECISIONS W4-d T4.5 (8): for a partly staged file under --staged, suppressions are read from the staged content,
+    // not the working tree.
+    [Fact]
+    public void FR12_AStagedFile_IsReadFromItsStagedContent_NotTheWorkingTree()
+    {
+        files.Texts[FileA] = "x\ndb.query()\n";
+        var staged = new Dictionary<string, string>(StringComparer.Ordinal) { ["src/a.ts"] = "﻿// tenet-ignore: no-db staged reason\r\ndb.query()\r\n" };
+
+        var outcome = filter.Filter([new Hit("no-db", "src/a.ts", 2)], new HitFilterContext(Root, null, staged));
+
+        Assert.Empty(outcome.Kept);
+        Assert.Equal("staged reason", Assert.Single(outcome.Suppressed).Reason.Value);
+        Assert.Empty(files.Reads);
+    }
+
     [Theory]
     [InlineData("// tenet-ignore: no-db")]
     [InlineData("// tenet-ignore: no-db    ")]

@@ -13,7 +13,9 @@ namespace Tenet.Checks.Runs;
 /// <summary>
 /// The check run of SPEC.md §7.8 (Pipeline, R-PAT-6): effective modes, one engine run, the hit filters, the recording of
 /// violations, fixed detection and unused suppressions. It reports from the hits left after filtering, never from a stored
-/// status (DECISIONS W4-f T4.3-3): a hit whose stored row is fixed, suppressed or bypassed moves that row back to open. No
+/// status (DECISIONS W4-f T4.3-3): a hit whose stored row is fixed, suppressed or bypassed moves that row back to open. A
+/// file checked from the index (<see cref="CheckRunRequest.StagedFiles"/>) is run as a snippet of its staged content
+/// (DECISIONS W4-d T4.5 (8)). Each stored hit gets the model its enforcement point's attributor gives it (SPEC.md §7.9). No
 /// LLM is involved (R-ARCH-2).
 /// </summary>
 public sealed class CheckRunner : ICheckRunner
@@ -22,50 +24,29 @@ public sealed class CheckRunner : ICheckRunner
     private readonly IHitFilter filters;
     private readonly IViolationStore violations;
     private readonly IRuleHealthStore health;
+    private readonly IModelAttributor attributor;
     private readonly IRedactor redactor;
     private readonly IClock clock;
     private readonly HitKeys keys;
     private readonly UnusedSuppressionFinder unusedSuppressions;
-    private readonly IModelAttributor? attributor;
 
-    /// <summary>
-    /// Creates a runner that stores every violation with the request's model (an agent hook: the session's model, SPEC.md
-    /// §7.9); <paramref name="filters"/> is the hit filter chain, changed lines first.
-    /// </summary>
+    /// <summary>Creates a runner; <paramref name="filters"/> is the hit filter chain, changed lines first.</summary>
     public CheckRunner(
         ICheckEngine engine,
         IHitFilter filters,
         IViolationStore violations,
         IRuleHealthStore health,
+        IModelAttributor attributor,
         IGuardedFiles files,
         IRedactor redactor,
         IClock clock,
         ILogger logger)
-        : this(engine, filters, violations, health, files, redactor, clock, logger, null)
     {
-    }
-
-    /// <summary>
-    /// Creates a runner that stores each violation with the model <paramref name="attributor"/> gives for its hit (pre-commit
-    /// and <c>tenet check</c>: the recorded AI edit's model; SPEC.md §7.9). An attributor failure is the run's failure; the
-    /// caller's attributor decides whether a failure is possible (DECISIONS T5.1-b).
-    /// </summary>
-    public CheckRunner(
-        ICheckEngine engine,
-        IHitFilter filters,
-        IViolationStore violations,
-        IRuleHealthStore health,
-        IGuardedFiles files,
-        IRedactor redactor,
-        IClock clock,
-        ILogger logger,
-        IModelAttributor? attributor)
-    {
-        this.attributor = attributor;
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(filters);
         ArgumentNullException.ThrowIfNull(violations);
         ArgumentNullException.ThrowIfNull(health);
+        ArgumentNullException.ThrowIfNull(attributor);
         ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(redactor);
         ArgumentNullException.ThrowIfNull(clock);
@@ -74,6 +55,7 @@ public sealed class CheckRunner : ICheckRunner
         this.filters = filters;
         this.violations = violations;
         this.health = health;
+        this.attributor = attributor;
         this.redactor = redactor;
         this.clock = clock;
         keys = new HitKeys(files, redactor, logger);
@@ -102,27 +84,14 @@ public sealed class CheckRunner : ICheckRunner
         var checkedFiles = request.Files.Where(file => running.Any(entry => entry.Files.Contains(file))).Distinct(StringComparer.Ordinal).ToList();
 
         // Step 2: one engine run, each rule with its check.fix, so hits carry their replacement (DECISIONS T4.3-6).
-        IReadOnlyList<Hit> hits = [];
-        if (running.Count > 0)
+        var engineRun = await RunEngineAsync(request, running, checkedFiles, cancellationToken).ConfigureAwait(false);
+        if (!engineRun.IsSuccess)
         {
-            var run = await engine.RunAsync([.. running.Select(entry => entry.Rule.Check with { Fix = entry.Rule.Fix })], request.RepositoryRoot, checkedFiles, cancellationToken)
-                .ConfigureAwait(false);
-            if (!run.IsSuccess)
-            {
-                return Result<CheckRunResult>.Failure(run.Error);
-            }
-
-            hits = run.Value;
+            return Result<CheckRunResult>.Failure(engineRun.Error);
         }
 
-        // Every hit must belong to a rule this run gave the engine; anything else means its output cannot be trusted.
-        if (hits.Any(hit => !running.Exists(entry => entry.Rule.Id == hit.RuleId)))
-        {
-            return Result<CheckRunResult>.Failure(new Error(
-                ErrorCode.CheckEngineFailed, "The check engine reported a rule it was not asked to run, so the result cannot be trusted."));
-        }
-
-        var keyed = keys.Key(request.RepositoryRoot, hits);
+        var hits = engineRun.Value;
+        var keyed = keys.Key(request.RepositoryRoot, hits, request.StagedFiles);
 
         // Local wrong and not_wanted marks hide a hit, except in CI (DECISIONS W4-d T4.3 (3)).
         var marked = ci ? Result<HashSet<(string, string, string)>>.Success([]) : await MarksAsync(keyed, cancellationToken).ConfigureAwait(false);
@@ -134,7 +103,7 @@ public sealed class CheckRunner : ICheckRunner
         var unmarked = keyed.Where(key => !marked.Value.Contains((key.Hit.RuleId, key.Hit.File, key.ContentHash))).ToList();
         // Step 3: the hit filters. Two equal hits (two matches on one line) keep their own keys: the filters keep the
         // hits' order, so each one takes the next key of its value.
-        var filtered = filters.Filter([.. unmarked.Select(key => key.Hit)], new HitFilterContext(request.RepositoryRoot, request.ChangedLines));
+        var filtered = filters.Filter([.. unmarked.Select(key => key.Hit)], new HitFilterContext(request.RepositoryRoot, request.ChangedLines, request.StagedFiles));
         var keysOf = unmarked.GroupBy(key => key.Hit).ToDictionary(group => group.Key, group => new Queue<KeyedHit>(group));
 
         // Steps 4 and 6: record, once per key, and bring each stored row to what this run found. The kept hits come first,
@@ -192,6 +161,50 @@ public sealed class CheckRunner : ICheckRunner
         return Result<CheckRunResult>.Success(new CheckRunResult(reported, notices, unused, [.. running.Select(entry => entry.Rule.Id)]));
     }
 
+    // The engine's hits: one run on the working-tree files and, for each file checked from the index, one snippet run of its
+    // staged content with the rules whose globs match it (DECISIONS W4-d T4.5 (8)). Every hit must belong to a rule this run
+    // gave the engine; anything else means its output cannot be trusted.
+    private async Task<Result<IReadOnlyList<Hit>>> RunEngineAsync(
+        CheckRunRequest request,
+        IReadOnlyList<(RuleFile Rule, HashSet<string> Files)> running,
+        IReadOnlyList<string> checkedFiles,
+        CancellationToken cancellationToken)
+    {
+        var hits = new List<Hit>();
+        var workingTree = checkedFiles.Where(file => !request.StagedFiles.ContainsKey(file)).ToList();
+        if (workingTree.Count > 0)
+        {
+            var rules = running.Where(entry => entry.Files.Overlaps(workingTree)).Select(entry => entry.Rule.Check with { Fix = entry.Rule.Fix }).ToList();
+            var run = await engine.RunAsync(rules, request.RepositoryRoot, workingTree, cancellationToken).ConfigureAwait(false);
+            if (!run.IsSuccess)
+            {
+                return run;
+            }
+
+            hits.AddRange(run.Value);
+        }
+
+        foreach (var file in checkedFiles.Where(request.StagedFiles.ContainsKey))
+        {
+            var rules = running.Where(entry => entry.Files.Contains(file)).Select(entry => entry.Rule.Check with { Fix = entry.Rule.Fix }).ToList();
+            var run = await engine.RunOnSnippetAsync(rules, request.StagedFiles[file], cancellationToken).ConfigureAwait(false);
+            if (!run.IsSuccess)
+            {
+                return run;
+            }
+
+            hits.AddRange(run.Value.Select(hit => hit with { File = file }));
+        }
+
+        if (hits.Any(hit => !running.Any(entry => entry.Rule.Id == hit.RuleId)))
+        {
+            return Result<IReadOnlyList<Hit>>.Failure(new Error(
+                ErrorCode.CheckEngineFailed, "The check engine reported a rule it was not asked to run, so the result cannot be trusted."));
+        }
+
+        return Result<IReadOnlyList<Hit>>.Success(hits);
+    }
+
     // Each rule's mode, lowered by its local demotion outside CI; a demotion never raises a mode (R-SEC-7).
     private async Task<Result<Dictionary<string, RuleMode>>> EffectiveModesAsync(
         IReadOnlyList<RuleFile> rules, bool ci, CancellationToken cancellationToken)
@@ -235,6 +248,35 @@ public sealed class CheckRunner : ICheckRunner
         }
 
         return Result<HashSet<(string, string, string)>>.Success(marks);
+    }
+
+    // The model of each hit asked, in order, from the attributor (SPEC.md §7.9); a hit with the same file and line text as
+    // an earlier one gets its answer without asking again. A failure (a database the attributor cannot read) is the run's.
+    private async Task<Result<IReadOnlyList<Redacted<string>>>> ModelsAsync(
+        CheckRunRequest request, IReadOnlyList<(KeyedHit Key, Redacted<string>? Reason)> asked, CancellationToken cancellationToken)
+    {
+        var known = new Dictionary<(string, string), Redacted<string>>();
+        var models = new List<Redacted<string>>(asked.Count);
+        foreach (var (key, _) in asked)
+        {
+            var file = redactor.Redact(key.Hit.File);
+            if (!known.TryGetValue((file.Value, key.Line.Value), out var model))
+            {
+                var attributed = await attributor.AttributeAsync(new ModelAttributionInput(file, key.Line, request.SessionModel), cancellationToken)
+                    .ConfigureAwait(false);
+                if (!attributed.IsSuccess)
+                {
+                    return Result<IReadOnlyList<Redacted<string>>>.Failure(attributed.Error);
+                }
+
+                model = redactor.Redact(attributed.Value);
+                known.Add((file.Value, key.Line.Value), model);
+            }
+
+            models.Add(model);
+        }
+
+        return Result<IReadOnlyList<Redacted<string>>>.Success(models);
     }
 
     // Records the kept hits (open) and the suppressed ones (with their reason) in one transaction, then moves each stored
@@ -304,33 +346,6 @@ public sealed class CheckRunner : ICheckRunner
 
         var reopened = await violations.TransitionAsync(reopen, ViolationStatus.Open, null, cancellationToken).ConfigureAwait(false);
         return reopened.IsSuccess ? recorded : Result<IReadOnlyList<Violation>>.Failure(reopened.Error);
-    }
-
-    // The model of each asked hit (SPEC.md §7.9): the request's model, or with an attributor the model it gives for the hit,
-    // asked with the redacted file and the line as its content hash read it.
-    private async Task<Result<IReadOnlyList<Redacted<string>>>> ModelsAsync(
-        CheckRunRequest request, IReadOnlyList<(KeyedHit Key, Redacted<string>? Reason)> asked, CancellationToken cancellationToken)
-    {
-        if (attributor is null)
-        {
-            return Result<IReadOnlyList<Redacted<string>>>.Success([.. asked.Select(_ => request.Model)]);
-        }
-
-        var sessionModel = request.SessionId is null ? null : request.Model.Value;
-        var models = new List<Redacted<string>>(asked.Count);
-        foreach (var (key, _) in asked)
-        {
-            var model = await attributor.AttributeAsync(
-                new ModelAttributionInput(redactor.Redact(key.Hit.File), key.Line, sessionModel), cancellationToken).ConfigureAwait(false);
-            if (!model.IsSuccess)
-            {
-                return Result<IReadOnlyList<Redacted<string>>>.Failure(model.Error);
-            }
-
-            models.Add(redactor.Redact(model.Value));
-        }
-
-        return Result<IReadOnlyList<Redacted<string>>>.Success(models);
     }
 
     // An open row of this source and session, in a checked file, of a rule that ran on that file, is fixed when no hit

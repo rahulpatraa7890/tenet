@@ -48,7 +48,7 @@ public sealed class EditCheckTests
         var request = Assert.Single(runner.Requests);
         Assert.Equal(
             (Root, "src/a.ts", ViolationSource.Hook, SessionId, (AiTool?)AiTool.ClaudeCode, "claude-haiku-5-5", false),
-            (request.RepositoryRoot, Assert.Single(request.Files), request.Source, request.SessionId, request.Tool, request.Model.Value, request.FindUnusedSuppressions));
+            (request.RepositoryRoot, Assert.Single(request.Files), request.Source, request.SessionId, request.Tool, request.SessionModel, request.FindUnusedSuppressions));
         Assert.Equal(["no-db"], request.Rules.Select(rule => rule.Id));
         Assert.True(request.ChangedLines!.Contains("src/a.ts", 2));
         Assert.False(request.ChangedLines.Contains("src/a.ts", 1));
@@ -65,7 +65,7 @@ public sealed class EditCheckTests
     {
         await RunAsync(HookEdit.Lines(FileA, [2]));
 
-        Assert.Equal("unknown", Assert.Single(runner.Requests).Model.Value);
+        Assert.Null(Assert.Single(runner.Requests).SessionModel);
     }
 
     [Fact]

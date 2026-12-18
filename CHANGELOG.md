@@ -218,6 +218,25 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   git failure stopped it (when the database fails after the rule files were written, the message names both files
   and says what to do), 2 for no `.tenet/` or an invalid
   config, 3 when ast-grep is missing, timed out or failed. It makes no LLM call and opens no network connection.
+- Rule health (SPEC.md §7.12): over the last `rules.health_window_days`, a rule's reported breaks are counted once
+  per file and checked line (a break seen by a hook, pre-commit and `tenet check` counts once), and a break is a false
+  alarm when any of its violations was marked wrong (mismatch), not-wanted, suppressed or bypassed. When the rate is
+  above `rules.max_false_alarm_rate` with at least `rules.health_min_sample` reported, Tenet lowers the rule one step on
+  this machine only (block to warn, warn to shadow, never lower; the rule file is not changed); after a demotion only
+  newer violations count for the next step. Tenet never raises a mode. `tenet review` now evaluates rule health first
+  and lists every rule with a local demotion or poor health before the candidates, also when no candidate is waiting:
+  its mode, its demotion and its numbers with the four kinds apart, and how to change the rule by hand
+  (`.tenet/rules/<id>.yml`, then `tenet rule test <id>`). Answer `w` to write the demoted mode into the rule file (as
+  `tenet rule mode` does: the demotion is cleared and the rules index and AGENTS.md block are updated; a rule file
+  already at or below that mode is left as it is), `c` to clear the local demotion, `s` to skip or `q` to quit the
+  review; any other answer asks again, and the end of input quits. With nothing to list, the review prints what it
+  printed before.
+- `tenet doctor` has a new check, `rule-health`, last in the list: `warn` naming each rule with a local demotion or poor
+  health, with `tenet review` as the fix. It reads the database only when the `database` check passed, through a
+  read-only connection, and applies no demotion.
+- `tenet wrong` evaluates the health of the marked violation's rule at the end; when that demotes the rule it prints
+  `tenet: rule <id> demoted locally to <mode> (false alarms <f>/<r>); see tenet review` after the "marked" line. A
+  failure to evaluate is a note on stderr, and the exit stays 0.
 - The `tenet-ignore` comment that checks will honour once they run (SPEC.md §7.8 step 3): on the line directly above
   the hit, after leading whitespace, one of `//`, `#`, `--`, `/*`, `<!--` or `;`, then `tenet-ignore: <rule-id> <reason>`
   (a trailing `*/` or `-->` is not part of the reason). The rule id is matched exactly and covers that one rule; a
@@ -267,6 +286,23 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   in tenet review`). A database or AGENTS.md step that fails after the rule file was written is a note, so `off` always works.
   Exit 1 for an unknown rule id or a rule file that cannot be written; exit 2 for an id that is not a rule id, a mode
   word that is not one of the four, a rule file or rules folder that does not load, or an invalid repo config.
+- `tenet check [--changed | --staged | --all] [--files <path>…] [--format text|json|github] [--ci]` runs the approved
+  rules. `--changed` (the default) checks the lines changed against `HEAD` and every untracked, non-ignored file;
+  `--staged` checks what the next commit would hold: a staged file with unstaged changes, or whose working-tree copy is
+  missing or not a plain file, is checked from the index, and is skipped with the notice `could not check <file>: its
+  staged content is over 1 MiB` when its staged content is over 1 MiB;
+  `--all` checks every line of every tracked and untracked file and reports unused `tenet-ignore` comments. `--files`
+  narrows the check to the given files (relative to the current folder; a path outside the repository, with `..` or
+  through a link is exit 2). `--ci` checks the last commit (`HEAD^1..HEAD`; a root commit is wholly checked, a shallow
+  clone exits 3 asking for `fetch-depth: 2`; untracked files are not checked; `--ci --staged` is exit 2), ignores local
+  demotions and marks, refuses a committed or linked
+  `.tenet/tenet.db` (exit 3) and also runs the rule tests. `text` prints the failure message on stdout and notices on
+  stderr, nothing when nothing is broken; `json` prints a version 1 report (`violations`, `unused_suppressions`,
+  `notices`, `rule_tests`); `github` prints GitHub Actions annotations with repository text escaped. Exit codes, the
+  highest that applies: 3 when the check could not run (git, ast-grep or database failure), 2 for a usage or config
+  error (also a rule file that does not load; the other rules are still checked), 1 for a block-mode violation or a
+  failing rule test, else 0. After a check without `--ci`, rule health is evaluated for the rules that ran, and a local
+  demotion is announced on stderr (`tenet: rule <id> demoted locally to <mode> …`); it never changes the exit code.
 
 - `tenet hook claude-code post-tool-use` checks the edited file against the approved rules (warn and block) before it
   captures: only the lines the edit wrote (the `+` lines of Claude Code's patch; a created file wholly), with the

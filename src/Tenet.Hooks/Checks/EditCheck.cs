@@ -123,7 +123,7 @@ public sealed partial class EditCheck
                 ViolationSource.Hook,
                 agent.SessionId,
                 agent.Tool,
-                redactor.Redact(stored.Value?.Model ?? ModelName.Unknown),
+                stored.Value?.Model,
                 FindUnusedSuppressions: false),
             cancellationToken).ConfigureAwait(false);
         if (!run.IsSuccess)

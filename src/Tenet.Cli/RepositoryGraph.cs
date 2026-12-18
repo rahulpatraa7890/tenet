@@ -15,6 +15,7 @@ using Tenet.Checks.AstGrep;
 using Tenet.Checks.Conflicts;
 using Tenet.Checks.FailureMessages;
 using Tenet.Checks.HitFilters;
+using Tenet.Checks.Health;
 using Tenet.Checks.RuleFiles;
 using Tenet.Checks.RuleTests;
 using Tenet.Checks.Runs;
@@ -279,6 +280,28 @@ internal sealed class RepositoryGraph : IDisposable
         return new ReviewService(candidates, materials, conflicts, approval, editing, redactor);
     }
 
+    /// <summary>
+    /// The rule-health listing of <c>tenet review</c> (SPEC.md §7.12; DECISIONS W4-f T4.10): rule health over the
+    /// database with the repository's <c>rules</c> settings, the rule files, and the shared mode change of <c>tenet rule mode</c>
+    /// over this graph's database (DECISIONS T4.9-a6, T4.10-r2). No LLM.
+    /// </summary>
+    public RuleHealthReview ReviewHealth()
+    {
+        var (repoRoot, connections, redactor, _, _, _, clock) = parts;
+        var files = new GuardedFiles();
+        var ruleFiles = new YamlRuleFileStore(repoRoot, files);
+        var store = new SqliteRuleHealthStore(connections);
+        return new RuleHealthReview(
+            new RuleHealthService(store, Config.Rules, clock),
+            store,
+            ruleFiles,
+            new RuleModeChange(
+                ruleFiles,
+                new AgentsBlockWriter(repoRoot, ruleFiles, files, redactor),
+                _ => Task.FromResult(Result<RuleModeStores?>.Success(new RuleModeStores(store, new SqliteRuleIndex(connections)))),
+                redactor));
+    }
+
     // The backtester of `tenet backtest` (SPEC.md §7.6; DECISIONS P3-6 (m)): hardened git and ast-grep, each process with
     // its own time limit, learning.backtest_commits and the default read limits; it makes no LLM call.
     private Backtester EditBacktester(AstGrepPaths astGrep, TimeSpan timeout)
@@ -313,6 +336,7 @@ internal sealed class RepositoryGraph : IDisposable
             new HitFilterChain([new ChangedLinesFilter(), new EditWrittenSuppressionGuard(new SuppressionFilter(files, redactor), edit)]),
             new SqliteViolationStore(connections),
             new SqliteRuleHealthStore(connections),
+            new SessionModelAttributor(),
             files,
             redactor,
             clock,
@@ -346,11 +370,11 @@ internal sealed class RepositoryGraph : IDisposable
             CompositionRoot.CreateHitFilterChain(redactor),
             violations,
             new SqliteRuleHealthStore(connections),
+            new FallbackModelAttributor(new AiEditLineAttributor(new SqliteAiEditStore(connections)), logger),
             files,
             redactor,
             clock,
-            logger,
-            new FallbackModelAttributor(new AiEditLineAttributor(new SqliteAiEditStore(connections)), logger));
+            logger);
         return new PreCommitCheck(
             repoRoot,
             new YamlRuleFileStore(repoRoot, files),

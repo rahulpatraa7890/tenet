@@ -58,7 +58,7 @@ internal sealed class ReviewHandler
         }
 
         using var opened = graph.Value;
-        var run = await new ReviewPrompt(opened.Service, input, output).RunAsync(cancellationToken).ConfigureAwait(false);
+        var run = await RunPromptsAsync(opened, cancellationToken).ConfigureAwait(false);
         if (run.IsSuccess)
         {
             return VerbExitCode.Success;
@@ -68,6 +68,21 @@ internal sealed class ReviewHandler
             .ConfigureAwait(false);
     }
 
+    // The rule-health listing first, also when no candidate is waiting, then the candidates unless the developer quit
+    // (SPEC.md §7.12 step 2; DECISIONS W4-f T4.10-5).
+    private async Task<Result> RunPromptsAsync(ReviewGraph opened, CancellationToken cancellationToken)
+    {
+        var health = await new RuleHealthPrompt(opened.Health, input, output).RunAsync(cancellationToken).ConfigureAwait(false);
+        if (!health.IsSuccess)
+        {
+            return Result.Failure(health.Error);
+        }
+
+        return health.Value
+            ? Result.Success()
+            : await new ReviewPrompt(opened.Service, input, output).RunAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     private async Task<int> FailAsync(Error failure, int exitCode)
     {
         await error.WriteLineAsync($"tenet: review stopped: {TerminalText.Escape(failure.Message)}").ConfigureAwait(false);
@@ -75,10 +90,12 @@ internal sealed class ReviewHandler
     }
 }
 
-/// <summary>The review's service and the log it writes to; disposing it closes the log.</summary>
-internal sealed class ReviewGraph(ReviewService service, IDisposable log) : IDisposable
+/// <summary>The review's service, its rule-health listing and the log it writes to; disposing it closes the log.</summary>
+internal sealed class ReviewGraph(ReviewService service, RuleHealthReview health, IDisposable log) : IDisposable
 {
     public ReviewService Service { get; } = service;
+
+    public RuleHealthReview Health { get; } = health;
 
     public void Dispose() => log.Dispose();
 }

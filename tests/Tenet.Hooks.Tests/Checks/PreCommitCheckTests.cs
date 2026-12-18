@@ -43,12 +43,12 @@ public sealed class PreCommitCheckTests
         Assert.Same(HookResponse.Nothing, response);
         var request = Assert.Single(runner.Requests);
         Assert.Equal(
-            (Root, ViolationSource.PreCommit, (string?)null, (AiTool?)null, "unknown", false),
-            (request.RepositoryRoot, request.Source, request.SessionId, request.Tool, request.Model.Value, request.FindUnusedSuppressions));
+            (Root, ViolationSource.PreCommit, (string?)null, (AiTool?)null, (string?)null, false),
+            (request.RepositoryRoot, request.Source, request.SessionId, request.Tool, request.SessionModel, request.FindUnusedSuppressions));
         Assert.Equal(["src/a.ts"], request.Files);
         Assert.True(request.ChangedLines!.Contains("src/a.ts", 2));
         Assert.False(request.ChangedLines.Contains("src/a.ts", 3));
-        Assert.Equal([("staged", IGitClient.MaxDiffOutputBytes), ("working-tree", IGitClient.MaxDiffOutputBytes)], git.Calls);
+        Assert.Equal([("staged", IGitChanges.MaxDiffBytes), ("working-tree", IGitChanges.MaxDiffBytes)], git.Calls);
     }
 
     // SPEC.md §4.2, §4.3: a block violation stops the commit with the developer's message, which has the tenet wrong line.

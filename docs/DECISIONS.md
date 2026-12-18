@@ -39,6 +39,60 @@ Status: superseded by the owner's answers above (a, c, d, f, g accepted; b rejec
 Seams left for later tasks: the handoff (T5.4) and rule health (T4.10, last, 200 ms) are added as later steps of
 `PostToolUseWork`; health after pre-commit comes with T4.10.
 
+## Decided by the owner on 2026-12-15 (T4.5 agent's choices and review, branch `task/T4.5`): T4.5-a
+
+Building `tenet check` on W4-d T4.5 (1)-(9) and W4-f T4.5-1 … T4.5-3 needed the choices below, where the documents are
+silent. The owner accepted a1 … a7 on 2026-12-15 after the independent review of 4bf3188; a5 was decided once review findings F2 and F3 were fixed. a8 and a9 are the owner's rulings on review findings F1 and F3; a10 is the owner's ruling on re-review comment R1 (2026-12-17).
+
+| # | Choice | Reason | Recorded in |
+|---|---|---|---|
+| T4.5-a1 | (owner, 2026-12-15) The new git calls are two small interfaces split like `IGitHistory` (R-SOLID-I): `IGitChanges` on `GitClient` (unstaged diff, `HEAD^1..HEAD` or empty-tree commit diff, `rev-parse --verify` of a revision, `--is-shallow-repository`, `show :0:<path>`) and `IGitUntrackedFiles` on `GitIndex` (`ls-files -z --others --exclude-standard`; W4-d T4.5 (3) named `IGitIndex`). New limits: check diffs 16 MiB (W4-d T4.3 (5), T4.3-10), `show` of a staged file 4 MiB (1 MiB since T4.5-a9). `TrackedFileListing` moved from `Tenet.Agent` to `Tenet.Core/Git` so `--all` lists the tracked files in the same 1 MiB pages, with no file cap; an incomplete listing is exit 3 | The existing `IGitClient` and `IGitIndex` fakes do not change; `Tenet.Checks` may reference only Core | SPEC §6 |
+| T4.5-a2 | (owner, 2026-12-15) A database failure of `IModelAttributor` under `tenet check` is exit 3, like any database failure of W4-d T4.5 (6) (answers T5.1-b for T4.5). The attributor is injected into `CheckRunner`: `AiEditLineAttributor` for plain `tenet check`, `UnknownModelAttributor` under `--ci` | W4-d T4.5 (6): "database failure → 3" | SPEC §7.8 |
+| T4.5-a3 | (owner, 2026-12-15) An untracked file that git lists below a nested repository (an entry ending in `/`) is left out; every selected file must exist as a plain file with no link on its path below the root (a file read from the index needs none); `--files` matches whole repo-relative file paths, never a folder prefix, compared exactly (ordinal), so on Windows a path typed in another letter case than git lists it matches nothing (review note) | R-SEC-9: ast-grep must not read through a link | SPEC §7.8 (Details of `tenet check`) |
+| T4.5-a4 | (owner, 2026-12-15) A rule file that does not load: JSON notice `file` is `.tenet/rules/<id>.yml`, or `.tenet/rules` when its name is not a valid id or the folder failed, with the error message; in text, `tenet: rule file not loaded: <message>` on stderr. A rule test file problem that belongs to no loaded rule is `{"rule_id": null, "problems": [<problem>]}`; rule-test file problems of rules that did not load are not repeated in `rule_tests` (they already are notices). Text notices and unused suppressions go to stderr; a github `::notice` for line 0 has no `line` property | W4-f T4.5-3 gives the shapes, not these values | SPEC §7.8 (Details of `tenet check`) |
+| T4.5-a5 | (owner, 2026-12-15; decided with F2 and F3 fixed) A partly staged file is checked with `RunOnSnippetAsync` on its staged text, with the rules whose globs and language (by extension) match it, as a file run would pick them (§7.8 step 2); its hits get the file's path back. Its lines (content hash, suppressions) are read from the same staged text. A staged file whose working-tree copy is missing or not a plain file (`git add f; rm f`) is read from the index too (review F2). The index entry is read as `:0:<path>`, which pins stage 0 (W4-d T4.5 (8) wrote `:path`; review C4). The staged content is read with the 1 MiB snippet limit (§7.13; T4.5-a9) | W4-d T4.5 (8) | SPEC §7.8 |
+| T4.5-a6 | (owner, 2026-12-15; done in T4.5 after T4.10 merged) After a plain `tenet check` (never under `--ci`), rule health is evaluated through `IRuleHealthService` for the rules the run checked, from the modes their rule files set. Each demotion is announced with `RuleDemotionNotice` on stderr in every format (so stdout stays the text, JSON or github report); a failure is the note `tenet check: note: rule health was not evaluated: <message>` on stderr. Neither changes the exit code | SPEC §7.8 Details, §7.12; done as `tenet wrong` does it (T4.10-r3) | SPEC §7.12 |
+| T4.5-a7 | (owner, 2026-12-15) A new error code `PathOutsideRepository` for a `--files` path outside the root or with `..` (exit 2), beside `PathIsLink` for a link | A usage error needs its own code; `ConfigInvalid` is a config error | Code (`ErrorCode`) |
+| T4.5-a8 | (owner, 2026-12-15, review F1) Under `--ci`, `--changed` checks only the files and lines of `HEAD^1..HEAD`; untracked working-tree files are not added (they are only added without `--ci`, W4-d T4.5 (3)) | Build output or generated files that are not ignored must not fail CI with hits that are not in the commit; W4-d T4.5 (1) | SPEC §7.8 (Details of `tenet check`) |
+| T4.5-a9 | (owner, 2026-12-15, review F3, option (a)) The staged `show :0:<path>` of `--staged` is limited to 1 MiB, the snippet limit, as the backtest does (P3-6 (f)); W4-d T4.5 (8) had 4 MiB. A file `--staged` reads from the index (a partly staged file, or a staged file whose working-tree copy is missing or not a plain file, T4.5-a5) whose staged content is over 1 MiB is skipped with the notice `could not check <file>: its staged content is over 1 MiB` (line 0) and the run goes on: no exit 3. A staged file checked from the working tree (a plain file with no unstaged change) is checked as a file whatever its size (review R2) | A partly staged file is checked as a snippet, and ast-grep snippets are limited to 1 MiB; one large file must not fail the whole check (T4.6 pre-commit fails open) | SPEC §7.8 (Details of `tenet check`), §7.13 |
+| T4.5-a10 | (owner, 2026-12-17, review R1) `--ci` together with `--staged` is a usage error, exit 2, with `tenet: --ci checks the last commit; it cannot be used with --staged.`: `--ci` always checks the last commit, and a staged file skipped for its size must never pass CI (hard rule 11). `--ci --all` stays allowed | The index is not what CI checks; fail closed in CI | SPEC §7.8 (Details of `tenet check`) |
+
+## Decided by the owner on 2026-12-15 (HookProcess temp folder on runner.temp, branch `fix/hook-timeout-windows`): G1-g
+
+The Windows `Category=HookProcess` tests (G1-b, G1-e) still failed now and then after G1-f with "tenet: hook stopped:
+it did not finish within 1800 ms" (runs 49471965932, 49491612419, 49498083289). A temporary phase-timing diagnostic
+on the branch showed that neither process start (8–30 ms) nor reading the payload (about 3 ms) was the cost. The time
+went into SQLite writes: in a failing call the migrations took 1,397–1,576 ms or the capture work 1,281–1,755 ms,
+against about 5 ms and 40 ms a few seconds before. Defender real-time protection is off on the runner. The tests'
+repositories lie in the default temp folder, which on windows-latest is on the C: system disk. A probe in the same job,
+a 4 KiB write and a flush to disk every 100 ms, measured:
+
+| Disk | p50 | p99 | max |
+|---|---|---|---|
+| C: (default temp) | 3.2 ms | 211 ms | 1,211 ms |
+| D: (`runner.temp`) | 0.4 ms | 5.5 ms | 26 ms |
+
+On C: the slow flushes came in bursts of up to a minute (run 49514497015). In that job, 12 HookProcess runs with the
+temp folder on C: failed twice, both inside a burst; 12 runs with it on D: failed none. A hook call makes several
+flushes (each commit, and the checkpoint when a connection closes), so a call inside a burst runs out of the budget.
+G1-f cut the number of flushes on a fresh database and helped, but it cannot prevent a single stall of up to 1.2 s.
+Locally the AOT hook's first call in a fresh repository took 92–170 ms. The id G1-g follows G1-f.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| G1-g | (owner, 2026-12-15) CI's `Category=HookProcess` step sets `TMP` and `TEMP` to `runner.temp`, so on Windows the tests' throw-away repositories, and the database each hook writes, lie on the runner's D: disk rather than the C: system disk (Linux and macOS read `TMPDIR` and keep their default). The 2 s budget, the tests and the no-retry rule are unchanged. After the change, run 49518314816 passed on all three operating systems and its Windows build-and-test job passed five attempts out of five. Product hardening, one connection per hook call and `PRAGMA synchronous=NORMAL`, is deferred by the owner: it is measured in T4.12 instead | `.github/workflows/ci.yml` |
+
+## Decided by the owner on 2026-12-15 (T4.10 review follow-up, branch `task/T4.10`): T4.10-r
+
+The review of `task/T4.10` (aacd6c0) approved it with comments. The grouped health query of W4-f T4.10-2 could not use
+the covering index `violations_health` of migration 010 and read every violation through the unique key's index.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| T4.10-r1 | (owner, 2026-12-15) A new migration 011 adds an index that serves the health query (its `ts` window and its grouping by rule, file and content hash): `violations_health_groups` on `(rule_id, file, content_hash, ts, mode, status)`, covering, so the groups come in index order. It drops `violations_health`, which no query uses any more. Migration 010 is never edited; its stale comment on `violations_health` is noted in 011. A test on about 100,000 rows asserts the plan (a covering index scan in group order), not a wall-clock limit, because CI machines are noisy | ARCHITECTURE §5 (`rule_health`); migration 011 |
+| T4.10-r2 | (owner, 2026-12-15) The `w` key of the health listing changes the mode through T4.9's shared `RuleModeChange` with the Tenet actor, which may only lower a mode; the target is the lower of the demotion and the file's mode. T4.10 keeps no copy of that code | SPEC §7.12 (Details) |
+| T4.10-r3 | (owner, 2026-12-15) T4.10 wires the health evaluation at the end of `tenet wrong` (W4-f T4.9-1; T4.9-a4) and prints each `RuleDemotionNotice` line | SPEC §7.12 (Details) |
+
 ## T5.1 attribution line matching (2026-12-15, agent's reading, accepted by the independent review)
 
 Not an owner decision: the agent's reading of SPEC §7.9 Details (DECISIONS W4-f T5.1-1) where the text left room, accepted by the reviewer of `task/T5.1` (6f89b74).

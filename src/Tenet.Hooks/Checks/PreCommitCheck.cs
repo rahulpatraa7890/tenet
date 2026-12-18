@@ -98,7 +98,7 @@ public sealed partial class PreCommitCheck
             return Respond(HookResponse.Nothing, notes);
         }
 
-        var staged = await git.StagedDiffAsync(IGitClient.MaxDiffOutputBytes, cancellationToken).ConfigureAwait(false);
+        var staged = await git.StagedDiffAsync(IGitChanges.MaxDiffBytes, cancellationToken).ConfigureAwait(false);
         if (!staged.IsSuccess)
         {
             return Result<HookResponse>.Failure(staged.Error);
@@ -117,7 +117,7 @@ public sealed partial class PreCommitCheck
             return Respond(HookResponse.Nothing, notes);
         }
 
-        var workingTree = await git.DiffAsync(IGitClient.MaxDiffOutputBytes, cancellationToken).ConfigureAwait(false);
+        var workingTree = await git.DiffAsync(IGitChanges.MaxDiffBytes, cancellationToken).ConfigureAwait(false);
         if (!workingTree.IsSuccess)
         {
             return Result<HookResponse>.Failure(workingTree.Error);
@@ -136,7 +136,7 @@ public sealed partial class PreCommitCheck
             : null;
         var run = await runner.RunAsync(
             new CheckRunRequest(
-                repoRoot, active, checkedFiles, changed, ViolationSource.PreCommit, null, null, redactor.Redact(ModelName.Unknown), FindUnusedSuppressions: false),
+                repoRoot, active, checkedFiles, changed, ViolationSource.PreCommit, null, null, null, FindUnusedSuppressions: false),
             cancellationToken).ConfigureAwait(false);
         if (!run.IsSuccess)
         {
