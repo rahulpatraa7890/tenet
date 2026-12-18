@@ -23,12 +23,13 @@ public sealed class CheckRunner : ICheckRunner
     private readonly ICheckEngine engine;
     private readonly IHitFilter filters;
     private readonly IViolationStore violations;
-    private readonly IRuleHealthStore health;
     private readonly IModelAttributor attributor;
     private readonly IRedactor redactor;
     private readonly IClock clock;
     private readonly HitKeys keys;
     private readonly UnusedSuppressionFinder unusedSuppressions;
+    private readonly EffectiveRuleModes effectiveModes;
+    private readonly MarkedHits marks;
 
     /// <summary>Creates a runner; <paramref name="filters"/> is the hit filter chain, changed lines first.</summary>
     public CheckRunner(
@@ -54,7 +55,8 @@ public sealed class CheckRunner : ICheckRunner
         this.engine = engine;
         this.filters = filters;
         this.violations = violations;
-        this.health = health;
+        effectiveModes = new EffectiveRuleModes(health);
+        marks = new MarkedHits(violations, redactor);
         this.attributor = attributor;
         this.redactor = redactor;
         this.clock = clock;
@@ -69,7 +71,7 @@ public sealed class CheckRunner : ICheckRunner
         var ci = request.Source == ViolationSource.Ci;
 
         // Step 1: the rules that run, with their effective modes (CI uses the rule file's mode, §7.12 step 3).
-        var modes = await EffectiveModesAsync(request.Rules, ci, cancellationToken).ConfigureAwait(false);
+        var modes = await effectiveModes.ResolveAsync(request.Rules, ci, cancellationToken).ConfigureAwait(false);
         if (!modes.IsSuccess)
         {
             return Result<CheckRunResult>.Failure(modes.Error);
@@ -94,7 +96,7 @@ public sealed class CheckRunner : ICheckRunner
         var keyed = keys.Key(request.RepositoryRoot, hits, request.StagedFiles);
 
         // Local wrong and not_wanted marks hide a hit, except in CI (DECISIONS W4-d T4.3 (3)).
-        var marked = ci ? Result<HashSet<(string, string, string)>>.Success([]) : await MarksAsync(keyed, cancellationToken).ConfigureAwait(false);
+        var marked = ci ? Result<HashSet<(string, string, string)>>.Success([]) : await marks.FindAsync(keyed, cancellationToken).ConfigureAwait(false);
         if (!marked.IsSuccess)
         {
             return Result<CheckRunResult>.Failure(marked.Error);
@@ -125,7 +127,7 @@ public sealed class CheckRunner : ICheckRunner
             return Result<CheckRunResult>.Failure(fixedDone.Error);
         }
 
-        // Step 5: warn and block violations are reported, by file, line and rule id.
+        // Step 5: warn and block violations are reported, by file, line and rule id, each with its fix redacted (§4.3).
         var messages = running.ToDictionary(entry => entry.Rule.Id, entry => entry.Rule.Message, StringComparer.Ordinal);
         var reported = filtered.Kept
             .Select((hit, i) => (Hit: hit, Id: stored.Value[i].Id, Mode: modes.Value[hit.RuleId]))
@@ -139,9 +141,9 @@ public sealed class CheckRunner : ICheckRunner
                     entry.Hit.RuleId,
                     redactor.Redact(entry.Hit.File),
                     entry.Hit.Line,
-                    redactor.Redact(messages[entry.Hit.RuleId])),
-                entry.Mode,
-                entry.Hit.Replacement))
+                    redactor.Redact(messages[entry.Hit.RuleId]),
+                    entry.Hit.Replacement is { } replacement ? redactor.Redact(replacement) : null),
+                entry.Mode))
             .ToList();
 
         // Step 8: unused suppressions, under --all only.
@@ -203,51 +205,6 @@ public sealed class CheckRunner : ICheckRunner
         }
 
         return Result<IReadOnlyList<Hit>>.Success(hits);
-    }
-
-    // Each rule's mode, lowered by its local demotion outside CI; a demotion never raises a mode (R-SEC-7).
-    private async Task<Result<Dictionary<string, RuleMode>>> EffectiveModesAsync(
-        IReadOnlyList<RuleFile> rules, bool ci, CancellationToken cancellationToken)
-    {
-        var modes = rules.ToDictionary(rule => rule.Id, rule => rule.Mode, StringComparer.Ordinal);
-        if (ci || rules.All(rule => rule.Mode == RuleMode.Off))
-        {
-            return Result<Dictionary<string, RuleMode>>.Success(modes);
-        }
-
-        var demotions = await health.ListDemotionsAsync(cancellationToken).ConfigureAwait(false);
-        if (!demotions.IsSuccess)
-        {
-            return Result<Dictionary<string, RuleMode>>.Failure(demotions.Error);
-        }
-
-        foreach (var demotion in demotions.Value)
-        {
-            if (modes.TryGetValue(demotion.RuleId, out var mode) && demotion.DemotedTo < mode)
-            {
-                modes[demotion.RuleId] = demotion.DemotedTo;
-            }
-        }
-
-        return Result<Dictionary<string, RuleMode>>.Success(modes);
-    }
-
-    // The (rule, file, content hash) of every wrong or not_wanted mark in the files that have hits.
-    private async Task<Result<HashSet<(string, string, string)>>> MarksAsync(IReadOnlyList<KeyedHit> keyed, CancellationToken cancellationToken)
-    {
-        var marks = new HashSet<(string, string, string)>();
-        foreach (var file in keyed.Select(key => key.Hit.File).Distinct(StringComparer.Ordinal))
-        {
-            var listed = await violations.ListMarkedAsync(redactor.Redact(file), cancellationToken).ConfigureAwait(false);
-            if (!listed.IsSuccess)
-            {
-                return Result<HashSet<(string, string, string)>>.Failure(listed.Error);
-            }
-
-            marks.UnionWith(listed.Value.Select(mark => (mark.RuleId, file, mark.ContentHash)));
-        }
-
-        return Result<HashSet<(string, string, string)>>.Success(marks);
     }
 
     // The model of each hit asked, in order, from the attributor (SPEC.md §7.9); a hit with the same file and line text as

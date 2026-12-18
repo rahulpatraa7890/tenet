@@ -221,6 +221,99 @@ public sealed class FailureMessageRendererTests
         Assert.Equal("tenet: 1 rule broken\n[r] src/a.ts:1\n  Use the logger.\n", message);
     }
 
+    // SPEC.md §4.3 and §7.19 step 4 (DECISIONS W4-f T4.15-2): the hit's concrete replacement under the message, in both variants.
+    [Fact]
+    public void FR24_AFix_IsShownUnderTheMessage_InBothVariants()
+    {
+        var item = Item(5, "no-db", "src/a.ts", 3, "Use the repository.") with { Fix = Redactor.Redact("repo.query(1)") };
+
+        Assert.Equal(
+            "tenet: 1 rule broken\n[no-db] src/a.ts:3\n  Use the repository.\n  Fix: repo.query(1)\n",
+            renderer.Render([item], FailureAudience.Model));
+        Assert.Equal(
+            "tenet: 1 rule broken\n[no-db] src/a.ts:3\n  Use the repository.\n  Fix: repo.query(1)\n" +
+            "  False alarm? tenet wrong 5 --reason mismatch|not-wanted\n",
+            renderer.Render([item], FailureAudience.Developer));
+    }
+
+    // Each further line of the fix is indented by 7 spaces; tabs and line feeds are kept, and an empty line stays empty
+    // (no line ends in a space).
+    [Fact]
+    public void FR24_AFixOfSeveralLines_IndentsEachFurtherLineBySevenSpaces()
+    {
+        var item = Item(1, "r", "src/a.ts", 1, "m") with { Fix = Redactor.Redact("if (x) {\n\tgo();\n\n}") };
+
+        Assert.Equal(
+            "tenet: 1 rule broken\n[r] src/a.ts:1\n  m\n  Fix: if (x) {\n       \tgo();\n\n       }\n",
+            renderer.Render([item], FailureAudience.Model));
+    }
+
+    // The renderer enforces the limits itself, whatever its caller passes: at most 5 lines, then at most 300 UTF-16 code
+    // units, then an ellipsis when anything was cut.
+    [Fact]
+    public void FR24_AFixOfMoreThanFiveLines_KeepsTheFirstFive_WithAnEllipsis()
+    {
+        var item = Item(1, "r", "src/a.ts", 1, "m") with { Fix = Redactor.Redact("a\nb\nc\nd\ne\nf\ng") };
+
+        Assert.EndsWith("  Fix: a\n       b\n       c\n       d\n       e…\n", renderer.Render([item], FailureAudience.Model), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FR24_AFixOver300Characters_IsCutAt300_WithAnEllipsis()
+    {
+        var item = Item(1, "r", "src/a.ts", 1, "m") with { Fix = Redactor.Redact(new string('x', 301)) };
+
+        Assert.EndsWith("  Fix: " + new string('x', 300) + "…\n", renderer.Render([item], FailureAudience.Model), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FR24_AFixOfExactly300CharactersInFiveLines_IsNotCut()
+    {
+        var fix = string.Join('\n', Enumerable.Repeat(new string('y', 59), 5)) + "y";
+        var item = Item(1, "r", "src/a.ts", 1, "m") with { Fix = Redactor.Redact(fix) };
+
+        var message = renderer.Render([item], FailureAudience.Model);
+
+        Assert.Equal(300, fix.Length);
+        Assert.DoesNotContain("…", message, StringComparison.Ordinal);
+    }
+
+    // A surrogate pair is never split by the cut: one that would be is left out whole.
+    [Fact]
+    public void FR24_TheCut_NeverSplitsASurrogatePair()
+    {
+        var item = Item(1, "r", "src/a.ts", 1, "m") with { Fix = Redactor.Redact(new string('x', 299) + "\U0001F600") };
+
+        Assert.EndsWith("  Fix: " + new string('x', 299) + "…\n", renderer.Render([item], FailureAudience.Model), StringComparison.Ordinal);
+    }
+
+    // The replacement is repository code: control and format characters are escaped as doctor escapes them, before the
+    // cut, so a fix cannot forge a block or move the cursor; only line feeds and tabs are kept.
+    [Fact]
+    public void FR24_TheFix_IsEscapedLikeDoctor_KeepingOnlyLineFeedsAndTabs()
+    {
+        var item = Item(1, "r", "src/a.ts", 1, "m") with { Fix = Redactor.Redact("go();\r\n\u001B[2J\u202E\t[evil] x.ts:1") };
+
+        Assert.EndsWith(
+            "  Fix: go();\\x0D\n       \\x1B[2J\\u{202E}\t[evil] x.ts:1\n", renderer.Render([item], FailureAudience.Model), StringComparison.Ordinal);
+    }
+
+    // The fix line is part of its block, so it counts in the cap; a block that no longer fits is summarised whole
+    // (SPEC.md §4.3; R-SEC-12).
+    [Fact]
+    public void FR24_TheFixLine_CountsInTheCap()
+    {
+        var fix = Redactor.Redact(new string('z', 290));
+        var withFix = Enumerable.Range(1, 10).Select(i => Item(i, "r", "src/f.ts", i, new string('m', 490)) with { Fix = fix }).ToList();
+        var withoutFix = withFix.Select(item => item with { Fix = null }).ToList();
+
+        var message = renderer.Render(withFix, FailureAudience.Developer);
+
+        Assert.True(message.Length < 8000);
+        Assert.Contains("more (run tenet check)", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("more (run tenet check)", renderer.Render(withoutFix, FailureAudience.Developer), StringComparison.Ordinal);
+    }
+
     // R-TEST-5: both variants are kept as Verify snapshots.
     [Theory]
     [InlineData(FailureAudience.Model)]

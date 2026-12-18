@@ -303,6 +303,20 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   error (also a rule file that does not load; the other rules are still checked), 1 for a block-mode violation or a
   failing rule test, else 0. After a check without `--ci`, rule health is evaluated for the rules that ran, and a local
   demotion is announced on stderr (`tenet: rule <id> demoted locally to <mode> …`); it never changes the exit code.
+- The failure message shows a rule's fix: when the rule has a `check.fix`, each block holds the concrete replacement for
+  that hit under the message, as `  Fix: <code>` (further lines indented by 7 spaces), redacted, escaped for the terminal
+  (line feeds and tabs kept), at most 5 lines and 300 characters, ending in `…` when cut.
+- `tenet fix [--files <path>…] [--rule <id>] [--dry-run]` applies the fixes of rules whose effective mode is `warn` or
+  `block` to the working tree, on the developer's command only (no hook and no CI run ever applies a fix). Without
+  `--files` it fixes the hits on the lines `tenet check --changed` checks; with `--files`, the whole named files.
+  `tenet-ignore` suppressions and hits marked with `tenet wrong` are honoured; `--rule` narrows to one rule. Each file is
+  read once (at most 1 MiB, UTF-8; a byte order mark and CRLF line ends are kept), fixed in rule-id order in one pass,
+  read again before writing (a file that changed meanwhile is left alone: `changed while fixing`) and replaced in one
+  step; links and paths outside the repository are never written. It prints `fixed <file>: <n> change(s) (<rule ids>)`
+  per file, then `tenet: fix: <f> file(s) changed.`, or `tenet: fix: nothing to fix.`; `--dry-run` prints a unified
+  diff without context lines and writes nothing. Hits it finds are not stored. Exit 0 when done or nothing to fix, 1 when
+  a file could not be fixed (the others are still written), 2 for a usage or config error (also an unknown `--rule` id or
+  a rule file that does not load), 3 when it could not run.
 
 ### Changed
 

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Tenet.Core.Checks;
 using Tenet.Core.Results;
 
 namespace Tenet.Checks.AstGrep;
@@ -14,9 +15,9 @@ internal static class AstGrepReplacementAdapter
     private const string Untrusted = "ast-grep wrote an output line that is not a replacement inside the code, so the fix cannot be trusted.";
 
     /// <summary>The replacements of <paramref name="ruleId"/> in <paramref name="input"/>, in output order.</summary>
-    public static Result<IReadOnlyList<AstGrepReplacement>> Read(string output, string ruleId, ReadOnlySpan<byte> input)
+    public static Result<IReadOnlyList<FixReplacement>> Read(string output, string ruleId, ReadOnlySpan<byte> input)
     {
-        var replacements = new List<AstGrepReplacement>();
+        var replacements = new List<FixReplacement>();
         foreach (var line in output.Split('\n'))
         {
             if (string.IsNullOrWhiteSpace(line))
@@ -26,16 +27,16 @@ internal static class AstGrepReplacementAdapter
 
             if (ReadOne(line, ruleId) is not { } replacement || !Inside(replacement, input))
             {
-                return Result<IReadOnlyList<AstGrepReplacement>>.Failure(new Error(ErrorCode.CheckEngineFailed, Untrusted));
+                return Result<IReadOnlyList<FixReplacement>>.Failure(new Error(ErrorCode.CheckEngineFailed, Untrusted));
             }
 
             replacements.Add(replacement);
         }
 
-        return Result<IReadOnlyList<AstGrepReplacement>>.Success(replacements);
+        return Result<IReadOnlyList<FixReplacement>>.Success(replacements);
     }
 
-    private static AstGrepReplacement? ReadOne(string line, string ruleId)
+    private static FixReplacement? ReadOne(string line, string ruleId)
     {
         try
         {
@@ -51,7 +52,7 @@ internal static class AstGrepReplacementAdapter
                 return null;
             }
 
-            return new AstGrepReplacement(startByte, endByte, text.GetString()!);
+            return new FixReplacement(startByte, endByte, text.GetString()!);
         }
         catch (JsonException)
         {
@@ -65,12 +66,9 @@ internal static class AstGrepReplacementAdapter
     }
 
     // The range lies in the input and starts and ends on a character boundary (never on a UTF-8 continuation byte).
-    private static bool Inside(AstGrepReplacement replacement, ReadOnlySpan<byte> input) =>
+    private static bool Inside(FixReplacement replacement, ReadOnlySpan<byte> input) =>
         replacement.Start >= 0 && replacement.Start <= replacement.End && replacement.End <= input.Length
         && IsBoundary(input, replacement.Start) && IsBoundary(input, replacement.End);
 
     private static bool IsBoundary(ReadOnlySpan<byte> input, int index) => index == input.Length || (input[index] & 0xC0) != 0x80;
 }
-
-/// <summary>One concrete replacement: the bytes <c>[Start, End)</c> of the input become <see cref="Text"/>.</summary>
-internal sealed record AstGrepReplacement(int Start, int End, string Text);

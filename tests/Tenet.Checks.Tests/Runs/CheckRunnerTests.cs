@@ -79,7 +79,22 @@ public sealed class CheckRunnerTests
         Assert.Equal(["repo.query()", null], Assert.Single(engine.Runs).Rules.Select(rule => rule.Fix));
         Assert.Equal(
             [("no-db", "repo.query()"), ("no-console", (string?)null)],
-            result.Reported.Select(violation => (violation.Item.RuleId, violation.Replacement)).OrderByDescending(entry => entry.RuleId));
+            result.Reported.Select(violation => (violation.Item.RuleId, violation.Item.Fix?.Value)).OrderByDescending(entry => entry.RuleId));
+    }
+
+    // SPEC.md §4.3 (DECISIONS W4-f T4.15-2): the replacement is repository code, so it is redacted before it is reported.
+    [Fact]
+    public async Task FR24_TheReportedFix_IsRedacted()
+    {
+        const string Replacement = "repo.query(\"sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789\")";
+        Write("src/a.ts", "db.query()\n");
+        engine.Hits.Add(new Hit("no-db", "src/a.ts", 1, Replacement));
+
+        var result = await RunAsync(Request([Rule("no-db", RuleMode.Warn) with { Fix = "repo.query($$$)" }], "src/a.ts"));
+
+        var fix = Assert.Single(result.Reported).Item.Fix?.Value;
+        Assert.Equal(redactor.Redact(Replacement).Value, fix);
+        Assert.DoesNotContain("sk-ant-api03", fix, StringComparison.Ordinal);
     }
 
     [Fact]

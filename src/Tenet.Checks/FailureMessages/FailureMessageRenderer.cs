@@ -8,12 +8,15 @@ namespace Tenet.Checks.FailureMessages;
 /// <summary>
 /// Renders the failure message of SPEC.md §4.3 for the model or for a developer (DECISIONS T4.4-a): a header, then one
 /// whole block per violation in file, line and rule id order, at most 10 blocks, the whole text strictly under 8,000
-/// UTF-16 code units; the violations left out are counted in one summary line.
+/// UTF-16 code units; the violations left out are counted in one summary line. A violation with a fix shows it under the
+/// message as a <c>Fix:</c> line (SPEC.md §7.19 step 4), inside its block.
 /// </summary>
 public sealed class FailureMessageRenderer : IFailureMessageRenderer
 {
     private const int MaxBlocks = 10;
     private const int MaxLengthExclusive = 8000;
+    private const int MaxFixLines = 5;
+    private const int MaxFixLength = 300;
 
     /// <inheritdoc />
     public string Render(IReadOnlyList<FailureMessageItem> items, FailureAudience audience)
@@ -71,9 +74,45 @@ public sealed class FailureMessageRenderer : IFailureMessageRenderer
             block.Append(line.Length == 0 ? "\n" : $"  {line}\n");
         }
 
+        if (item.Fix is { } fix)
+        {
+            block.Append(FixLines(fix.Value));
+        }
+
         if (audience == FailureAudience.Developer)
         {
             block.Append(CultureInfo.InvariantCulture, $"  False alarm? tenet wrong {item.ViolationId} --reason mismatch|not-wanted\n");
+        }
+
+        return block.ToString();
+    }
+
+    // The Fix line of SPEC.md §4.3 (DECISIONS W4-f T4.15-2). The replacement, already redacted, is repository code: it is
+    // escaped as doctor escapes text, keeping only line feeds and tabs; then its first 5 lines are taken, then its first 300
+    // UTF-16 code units (a surrogate pair is never split), and an ellipsis marks a cut. The limits are applied here, not
+    // trusted to the caller (R-SEC-12). An empty line stays empty, so no line ends in a space.
+    private static string FixLines(string replacement)
+    {
+        var lines = replacement.Split('\n').Select(line => string.Join('\t', line.Split('\t').Select(TerminalText.Escape))).ToList();
+        var text = string.Join('\n', lines.Take(MaxFixLines));
+        var cut = lines.Count > MaxFixLines;
+        if (text.Length > MaxFixLength)
+        {
+            var length = char.IsHighSurrogate(text[MaxFixLength - 1]) ? MaxFixLength - 1 : MaxFixLength;
+            text = text[..length];
+            cut = true;
+        }
+
+        if (cut)
+        {
+            text += "…";
+        }
+
+        var shown = text.Split('\n');
+        var block = new StringBuilder(shown[0].Length == 0 ? "  Fix:\n" : $"  Fix: {shown[0]}\n");
+        foreach (var line in shown.Skip(1))
+        {
+            block.Append(line.Length == 0 ? "\n" : $"       {line}\n");
         }
 
         return block.ToString();

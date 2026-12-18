@@ -52,6 +52,30 @@ public sealed class AstGrepFixApplierTests
         Assert.Equal("é = repo.find(1);\nx(repo.find(2));\n", fixedText.Value);
     }
 
+    // SPEC.md §7.19 step 5 (DECISIONS W4-f T4.15-4): tenet fix asks for the replacements themselves, each with its byte
+    // range, in ast-grep's order, and splices only the selected ones; the same run and checks as the snippet fix.
+    [Fact]
+    public async Task FR24_FindReplacements_GivesEachReplacementWithItsByteRange()
+    {
+        const string snippet = "é = db.query(1);\nx(db.query(2));\n";
+        var runner = new ScriptedRunner(_ => Output(0, Replacement(20, 31, "repo.find(2)") + "\n" + Replacement(5, 16, "repo.find(1)") + "\n"));
+
+        var found = await new AstGrepFixApplier(runner, Paths).FindReplacementsAsync(Rule, "repo.find($A)", snippet, Token);
+
+        Assert.Equal([new FixReplacement(20, 31, "repo.find(2)"), new FixReplacement(5, 16, "repo.find(1)")], found.Value);
+        Assert.Equal("--stdin", Assert.Single(runner.Requests).Arguments[^1]);
+    }
+
+    [Fact]
+    public async Task FR24_FindReplacements_RefusesARangeOutsideTheSnippet()
+    {
+        var runner = new ScriptedRunner(_ => Output(0, Replacement(0, 99, "x") + "\n"));
+
+        var found = await new AstGrepFixApplier(runner, Paths).FindReplacementsAsync(Rule, "repo.find($A)", "db.query(1);\n", Token);
+
+        Assert.Equal(ErrorCode.CheckEngineFailed, found.Error.Code);
+    }
+
     [Fact]
     public async Task FR24_NoHit_GivesTheSnippetBackUnchanged()
     {

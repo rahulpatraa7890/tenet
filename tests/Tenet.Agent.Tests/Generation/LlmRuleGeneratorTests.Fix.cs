@@ -344,6 +344,10 @@ public sealed partial class LlmRuleGeneratorTests
                 ? Result<string>.Failure(failure)
                 : Result<string>.Success(snippet.Replace(rule.Rule.GetProperty("pattern").GetString()!, fix, StringComparison.Ordinal)));
         }
+
+        // Rule generation applies fixes to whole snippets only.
+        public Task<Result<IReadOnlyList<FixReplacement>>> FindReplacementsAsync(RuleCheck rule, string fix, string snippet, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     // An approved rule that hits any code containing "APPROVED".
