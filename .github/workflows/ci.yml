@@ -61,11 +61,57 @@ jobs:
       # stayed under 26 ms; the hook calls caught in a stall ran out of the 2 s budget. Windows reads TMP and TEMP;
       # Linux and macOS read TMPDIR and keep their default.
       # Measured on branch fix/hook-timeout-windows, 2026-12-15.
-      - run: dotnet test -c Release --no-build --filter "Category!=HookProcess"
+      - run: dotnet test -c Release --no-build --filter "Category!=HookProcess&Category!=Benchmark"
       - if: ${{ startsWith(matrix.os, 'ubuntu') }}
         run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
       - run: dotnet publish src/Tenet.Cli -c Release -r ${{ matrix.rid }} -warnaserror -o artifacts/publish/${{ matrix.rid }}
       - run: dotnet test -c Release --no-build --filter "Category=HookProcess"
+        env:
+          TENET_HOOK_TEST_EXE: ${{ github.workspace }}/artifacts/publish/${{ matrix.rid }}/tenet${{ runner.os == 'Windows' && '.exe' || '' }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+
+  # The benchmark of SPEC.md §7.23 (owner, 2026-12-15, DECISIONS W4-f T4.12-3): on merge/queue and main only, on all
+  # three operating systems, against the AOT build of the runner as in the HookProcess step (same TENET_HOOK_TEST_EXE,
+  # TMP and TEMP). It fails when a p95 is over its target, prints the numbers in the log, and is never retried.
+  benchmark:
+    name: benchmark (${{ matrix.os }})
+    if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/merge/queue' || github.ref == 'refs/heads/task/T4.12') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, rid: win-x64 }
+          - { os: macos-latest, rid: osx-arm64 }
+          - { os: ubuntu-22.04, rid: linux-x64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+      - if: ${{ startsWith(matrix.os, 'ubuntu') }}
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+      - run: dotnet build -c Release
+      - run: dotnet publish src/Tenet.Cli -c Release -r ${{ matrix.rid }} -warnaserror -o artifacts/publish/${{ matrix.rid }}
+      - run: dotnet test tests/Tenet.Cli.Tests -c Release --no-build --filter "Category=Benchmark" --logger "console;verbosity=detailed"
+        env:
+          TENET_HOOK_TEST_EXE: ${{ github.workspace }}/artifacts/publish/${{ matrix.rid }}/tenet${{ runner.os == 'Windows' && '.exe' || '' }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+      # TEMPORARY, measurement for the owner only (DECISIONS G1-g: hook hardening is measured in T4.12): the same tests
+      # with the Windows default temp folder on the C: system disk. Removed before review.
+      - if: ${{ runner.os == 'Windows' }}
+        continue-on-error: true
+        run: dotnet test tests/Tenet.Cli.Tests -c Release --no-build --filter "Category=Benchmark" --logger "console;verbosity=detailed"
+        env:
+          TENET_HOOK_TEST_EXE: ${{ github.workspace }}/artifacts/publish/${{ matrix.rid }}/tenet.exe
+      # TEMPORARY, measurement for the owner only (DECISIONS T5.1-c): check time with 100,000 and 1,000,000 ai_edits rows,
+      # without and with an index on ai_edits.file. Removed before review.
+      - continue-on-error: true
+        run: dotnet test tests/Tenet.Cli.Tests -c Release --no-build --filter "Category=Measure" --logger "console;verbosity=detailed"
         env:
           TENET_HOOK_TEST_EXE: ${{ github.workspace }}/artifacts/publish/${{ matrix.rid }}/tenet${{ runner.os == 'Windows' && '.exe' || '' }}
           TMP: ${{ runner.temp }}

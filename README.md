@@ -59,6 +59,8 @@ known high or critical vulnerability (any severity in a Release build). On Windo
 The `Category=HookProcess` tests run the real `tenet hook` against its 2 s budget, so they need the native AOT build:
 publish it with `-o artifacts/publish/<rid>` and set `TENET_HOOK_TEST_EXE` to the full path of the `tenet` (or
 `tenet.exe`) in that folder. Without it they are skipped; CI always runs them (docs/DECISIONS.md, G1-e).
+The `Category=Benchmark` tests (SPEC.md §7.23) time the same AOT build against the 2 s check and 100 ms hook-start
+targets on a generated fixture; they also need `TENET_HOOK_TEST_EXE`, and CI runs them only on `merge/queue` and `main`.
 
 ## Contributing
 
