@@ -230,11 +230,16 @@ internal static class HookCompositionRoot
         ErrorCode.Timeout,
         FormattableString.Invariant($"it did not finish within checks.timeout_ms ({timeoutMs} ms); nothing more was done."));
 
-    // SPEC.md §3.1: each event's work; pre-commit checks come with the check runner (Phase 4). Stop and post-commit then
-    // start `tenet learn` detached when learning.auto is on (DECISIONS P2-32 (e)); without a starter (tests) they do not.
+    // SPEC.md §3.1: each event's work; pre-commit checks come with the check runner (Phase 4). Post-tool-use and stop
+    // capture, then rewrite the handoff (§7.10; DECISIONS W4-f T5.4-1), whose failure is only logged; with T4.6 the
+    // post-tool-use handoff becomes its follow-up step with the 300 ms check of §3.3 (DECISIONS T5.4-a6). Stop and
+    // post-commit then start `tenet learn` detached when learning.auto is on (DECISIONS P2-32 (e)); without a starter
+    // (tests) they do not.
     private static HookEventRouter Router(RepositoryGraph graph, IDetachedTenetStarter? learnStarter)
     {
-        HookWork stop = graph.Session.RunAsync;
+        var handoff = graph.Handoff();
+        HookWork postToolUse = handoff.After(graph.Session.RunAsync);
+        HookWork stop = handoff.After(graph.Session.RunAsync);
         HookWork postCommit = graph.PostCommit.RunAsync;
         if (learnStarter is not null)
         {
@@ -247,7 +252,7 @@ internal static class HookCompositionRoot
         {
             [HookEvent.SessionStart] = graph.Session.RunAsync,
             [HookEvent.ModelSwitch] = graph.Session.RunAsync,
-            [HookEvent.PostToolUse] = graph.Session.RunAsync,
+            [HookEvent.PostToolUse] = postToolUse,
             [HookEvent.Stop] = stop,
             [HookEvent.PostCommit] = postCommit,
         });

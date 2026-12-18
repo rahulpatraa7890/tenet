@@ -1,0 +1,15 @@
+﻿# Handoff
+## Session 8506cba0-dc2b-4887-9581-6f49ac931a35 — claude-code / claude-opus-5-5 — updated 2026-12-15 09:07 UTC
+**Task:** Replace var with let in src/sum.ts.
+**Done:** Read src/sum.ts; Write the test
+**Next step:** Run the tests
+**Half-done files:** src/a.ts; src/b.ts
+**Rejected approaches:** No var.; No any.
+**Warnings for claude-opus-5-5:** —
+## Session 0f3c — claude-code / unknown — updated 2026-12-13 09:07 UTC
+**Task:** —
+**Done:** —
+**Next step:** —
+**Half-done files:** —
+**Rejected approaches:** —
+**Warnings for unknown:** —

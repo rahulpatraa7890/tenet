@@ -6,6 +6,22 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## T5.4 handoff writer (2026-12-15, agent's choices, proposed): T5.4-a
+
+**Proposed**, waiting for the owner's review (the HANDOFF.md writer is under R-REV-4). The agent's reading of SPEC §5.6
+and §7.10 (DECISIONS W4-f T5.4-1 … T5.4-5) where the text left room, on branch `task/T5.4`.
+
+| # | Choice | Reason | Recorded in |
+|---|---|---|---|
+| T5.4-a1 | CRLF is one line break (one ` ⏎ `); a lone CR or a lone LF is one each | One break in the source reads as one break | `HandoffText` |
+| T5.4-a2 | The 300-character cap applies to every value written: the task, the next step, each list item, and the session id and model in the header. It counts the escaped text, cuts without a marker and never splits a surrogate pair | The model reads the escaped text; counting before escaping would let a field of control characters grow sixfold | `HandoffText` |
+| T5.4-a3 | The first 20 done items (list order) and the first 50 files (ordinal order) are written; rejected approaches keep the builder's newest 10 with no further count cap | W4-f T5.4-3 names no order for the cut | `HandoffText` |
+| T5.4-a4 | 64 KiB is 65,536 bytes of UTF-8. When not even the newest section fits, the file is `# Handoff` and `No session in the last 7 days.` | Only reachable with hostile text; a cut section could end mid-field | `HandoffText` |
+| T5.4-a5 | Every stored text, the session's model included, is redacted again when the file is rendered; a blank value is no data (`—`), as in the state builder. A handoff row whose session row is missing is left out | R-SEC-1: the file is a store the next model reads | `HandoffWriter` |
+| T5.4-a6 | In `stop` the order is capture → handoff → detached `learn`; `learn` still starts only when the capture succeeded. In both hooks the handoff runs whatever the capture's result, and its failure is only logged (as T4.6-2). Until T4.6 merges, `post-tool-use` on this branch is capture → handoff without the 300 ms check; after T4.6, the handoff becomes T4.6's follow-up step `handoff` with 300 ms | SPEC §3.1, §3.3; T4.6 owns the post-tool-use pipeline and leaves this seam | `HookCompositionRoot` |
+| T5.4-a7 | `tenet handoff` opens the database as `tenet wrong` does (link and git-tracked checks, migrated, never created; no database is no session). Exit 2 for no `.tenet/` and every setup error of T4.9-a3 (invalid config, a linked or tracked database, a newer database), 1 for a busy database, 3 otherwise | SPEC §7.10 names config and busy only; T4.9-a3 is the precedent for the rest | SPEC §7.10 |
+| T5.4-a8 | Open: a folder at `.tenet/HANDOFF.md` makes the write fail (logged); a FIFO or device there is replaced by the whole-file move without being opened, as for every whole-file write (§5.7; residual risk Q7). The writer does not refuse such a file before the move | `IGuardedFiles` has no file-type check, and .NET has none without a native call | — |
+
 ## Decided by the owner on 2026-12-15 (T4.10 review follow-up, branch `task/T4.10`): T4.10-r
 
 The review of `task/T4.10` (aacd6c0) approved it with comments. The grouped health query of W4-f T4.10-2 could not use

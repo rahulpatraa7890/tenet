@@ -286,6 +286,20 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   in tenet review`). A database or AGENTS.md step that fails after the rule file was written is a note, so `off` always works.
   Exit 1 for an unknown rule id or a rule file that cannot be written; exit 2 for an id that is not a rule id, a mode
   word that is not one of the four, a rule file or rules folder that does not load, or an invalid repo config.
+- `.tenet/HANDOFF.md`, the progress note for the next model, is rewritten by the Claude Code `post-tool-use` hook after
+  every edit and by the `stop` hook after every turn. It has one section per session whose handoff was updated in the
+  last 7 days, newest first: `## Session <id> — <tool> / <model> — updated <yyyy-MM-dd HH:mm UTC>`, then the task (the
+  latest request), the done items and next step (from the agent's newest todo list), the half-done files (edited by the
+  AI and not committed since), the rejected approaches (chat corrections), and `**Warnings for <model>:** —`. A field
+  with no data is `—`. Every field is written on one line: line breaks become ` ⏎ `, and control and invisible format
+  characters are written as visible escapes; every text is redacted. At most 20 done items, 50 files and 300
+  characters per item are written, and the file is at most 64 KiB (the oldest sessions are left out first). The file is
+  replaced in one step and never written through a link; a failure is only logged and never changes the hook's result.
+  No LLM is called. `.tenet/HANDOFF.md` stays git-ignored unless `handoff.commit` is on.
+- `tenet handoff` prints the current handoff, rendered from the database in the same format, and writes nothing. With
+  no session in the last 7 days (or no database yet) it prints `# Handoff` and `No session in the last 7 days.` (exit
+  0). Exit 1 for a busy database; exit 2 outside a Tenet repository, for an invalid repo config, or a database Tenet
+  refuses (a link, tracked by git, or newer than Tenet); exit 3 for an internal failure.
 
 ### Changed
 

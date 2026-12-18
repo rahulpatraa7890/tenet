@@ -28,7 +28,10 @@ using Tenet.Core.Results;
 using Tenet.Core.Storage;
 using Tenet.Core.Time;
 using Tenet.Handoff.AgentsBlock;
+using Tenet.Handoff.State;
+using Tenet.Handoff.Writer;
 using Tenet.Hooks.Capture;
+using Tenet.Hooks.Handoff;
 using Tenet.Hooks.Learning;
 using Tenet.Profiles.Models;
 
@@ -224,6 +227,23 @@ internal sealed class RepositoryGraph : IDisposable
             lease,
             redactor,
             loggers.CreateLogger<CandidateProposer>());
+    }
+
+    /// <summary>
+    /// The handoff step of the post-tool-use and stop hooks (SPEC.md §3.1, §7.10; FR-14): the state builder and the
+    /// <c>handoffs</c> table over this graph's database, and the HANDOFF.md writer, which redacts with this repository's
+    /// patterns and writes through <see cref="GuardedFiles"/> (§5.7). No git process and no LLM.
+    /// </summary>
+    public HandoffUpdate Handoff()
+    {
+        var (repoRoot, connections, redactor, _, _, _, clock) = parts;
+        var store = new SqliteHandoffStore(connections);
+        return new HandoffUpdate(
+            new HandoffStateBuilder(store, redactor),
+            store,
+            new HandoffWriter(repoRoot, store, new SqliteSessionStore(connections), new GuardedFiles(), redactor, clock),
+            clock,
+            loggers.CreateLogger<HandoffUpdate>());
     }
 
     /// <summary>

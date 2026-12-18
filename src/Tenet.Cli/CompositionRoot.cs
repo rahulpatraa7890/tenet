@@ -9,6 +9,7 @@ using Tenet.Checks.RuleFiles;
 using Tenet.Checks.RuleTests;
 using Tenet.Cli.Backtest;
 using Tenet.Cli.Doctor;
+using Tenet.Cli.Handoff;
 using Tenet.Cli.Init;
 using Tenet.Cli.Learn;
 using Tenet.Cli.Logging;
@@ -32,6 +33,7 @@ using Tenet.Core.Results;
 using Tenet.Core.Storage;
 using Tenet.Core.Time;
 using Tenet.Handoff.AgentsBlock;
+using Tenet.Handoff.Writer;
 using Tenet.Profiles.Feedback;
 
 namespace Tenet.Cli;
@@ -124,6 +126,8 @@ internal static class CompositionRoot
             new RuleModeHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, OpenRuleModeChange).RunAsync(ruleId, mode, cancellationToken)));
         rule.Subcommands.Add(RuleTestCommand.Create((ruleId, cancellationToken) => RunRuleTestAsync(environment, ruleId, cancellationToken)));
         root.Subcommands.Add(rule);
+        root.Subcommands.Add(HandoffCommand.Create(cancellationToken =>
+            new HandoffHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, OpenHandoffAsync).RunAsync(cancellationToken)));
         return root;
     }
 
@@ -349,6 +353,39 @@ internal static class CompositionRoot
 
         var service = opened.Value.Review(environment.AstGrep, AstGrepTimeout, BacktestProcessTimeout, environment.Variables, new SystemProcessRunner());
         return Result<ReviewGraph>.Success(new ReviewGraph(service, opened.Value.ReviewHealth(), opened.Value));
+    }
+
+    /// <summary>
+    /// The handoff writer of <c>tenet handoff</c> for the repository at <paramref name="repositoryRoot"/> (SPEC.md §7.10;
+    /// DECISIONS W4-f T5.4-5): the repo config's redaction patterns and the existing database, opened as <c>tenet wrong</c>
+    /// opens it (refused when it is a link or git tracks it, §5.7), or null when there is no database yet, which is not
+    /// created. The verb only renders; nothing is written. No git history, ast-grep or LLM.
+    /// </summary>
+    internal static async Task<Result<IHandoffWriter?>> OpenHandoffAsync(string repositoryRoot, CancellationToken cancellationToken)
+    {
+        var config = new YamlRepoConfig(repositoryRoot).Load();
+        if (!config.IsSuccess)
+        {
+            return Result<IHandoffWriter?>.Failure(config.Error);
+        }
+
+        var redactor = Redactor.Create(config.Value.Redaction.ExtraPatterns);
+        if (!redactor.IsSuccess)
+        {
+            return Result<IHandoffWriter?>.Failure(redactor.Error);
+        }
+
+        var clock = new SystemClock();
+        var database = await RepositoryDatabase.OpenExistingAsync(repositoryRoot, GitRunner(), Executables(), clock, cancellationToken)
+            .ConfigureAwait(false);
+        if (!database.IsSuccess)
+        {
+            return Result<IHandoffWriter?>.Failure(database.Error);
+        }
+
+        return Result<IHandoffWriter?>.Success(database.Value is { } connections
+            ? new HandoffWriter(repositoryRoot, new SqliteHandoffStore(connections), new SqliteSessionStore(connections), new GuardedFiles(), redactor.Value, clock)
+            : null);
     }
 
     /// <summary>

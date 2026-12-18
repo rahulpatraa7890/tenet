@@ -62,6 +62,8 @@ internal sealed class FakeGuardedFiles : IGuardedFiles
 
     public Error? ReadFailure { get; set; }
 
+    public Error? WriteFailure { get; set; }
+
     public Result<string?> ReadText(string baseFolder, string path, int maxBytes)
     {
         ReadLimits.Add(maxBytes);
@@ -76,6 +78,11 @@ internal sealed class FakeGuardedFiles : IGuardedFiles
     public Result WriteText(string baseFolder, string path, string text, bool executable)
     {
         Assert.False(executable);
+        if (WriteFailure is { } failure)
+        {
+            return Result.Failure(failure);
+        }
+
         Writes++;
         Texts[path] = text;
         return Result.Success();
