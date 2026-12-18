@@ -319,6 +319,10 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
 
 ### Fixed
 
+- A git hook script the project commits (a `core.hooksPath` folder or `.husky`) and checks out again with CRLF line
+  ends: `tenet doctor` now finds Tenet's line in it (it reported the line as misplaced) and `tenet uninstall` removes
+  the line with its CRLF and exits 0 (it kept the line and exited 1). A Tenet-marked line that differs in any other
+  way is still reported and kept.
 - The user config now requires `llm.base_url` for `provider: azure-openai`, as it already did for
   `openai-compatible`: Azure OpenAI is reached through its v1 endpoint, so `base_url` names it, and the models are
   deployment names. A user config with `azure-openai` and no `base_url` is a config error: set `base_url` to your

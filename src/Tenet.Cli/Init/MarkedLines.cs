@@ -133,29 +133,63 @@ internal static class MarkedLines
     }
 
     /// <summary>
-    /// Removes every line that is exactly <paramref name="line"/>, with its LF (<c>tenet uninstall</c>, SPEC.md §7.15). Such
-    /// a line at the end with no line break takes the LF before it, which <see cref="Insert"/> added. A line that differs in
-    /// any byte (indentation, a CR, other text) stays.
+    /// Removes every line that is exactly <paramref name="line"/>, with its LF or CRLF (<c>tenet uninstall</c>, SPEC.md
+    /// §7.11, §7.15): a CR right before the LF is part of the line break, as a CRLF checkout of a committed hook script
+    /// gives it (owner decision 2026-12-18). Such a line at the end with no line break takes the LF before it, which
+    /// <see cref="Insert"/> added. A line that differs in any other byte (indentation, a CR elsewhere, other text) stays.
     /// </summary>
-    public static string RemoveExactLines(string text, string line) => RemoveLinesWhere(text, content => content == line, crlfBeforeLast: false);
+    public static string RemoveExactLines(string text, string line) =>
+        RemoveLinesWhere(text, (content, hasLineBreak) => IsExactLine(content, hasLineBreak, line), crlfBeforeLast: false);
+
+    /// <summary>
+    /// <paramref name="text"/> with every line that is exactly <paramref name="line"/> followed by CRLF ending in LF
+    /// instead, so it compares with what <see cref="Insert"/> writes (<c>tenet doctor</c>, SPEC.md §7.11, §7.14). Every
+    /// other byte is kept.
+    /// </summary>
+    public static string WithLfAfterExactLines(string text, string line)
+    {
+        var result = new System.Text.StringBuilder(text.Length);
+        for (var start = 0; start < text.Length;)
+        {
+            var lineBreak = text.IndexOf('\n', start);
+            var end = lineBreak < 0 ? text.Length : lineBreak + 1;
+            var content = text[start..(lineBreak < 0 ? text.Length : lineBreak)];
+            if (IsExactLine(content, lineBreak >= 0, line))
+            {
+                result.Append(line).Append('\n');
+            }
+            else
+            {
+                result.Append(text, start, end - start);
+            }
+
+            start = end;
+        }
+
+        return result.ToString();
+    }
 
     /// <summary>
     /// Removes every line that ends with Tenet's marker, with its line break; a marked last line with no line break takes
     /// the line break before it (CRLF when the text has one there). The inverse of what <see cref="YamlInsertions"/> adds.
     /// </summary>
     public static string RemoveMarkedLines(string text) =>
-        RemoveLinesWhere(text, content => IsMarked(content.TrimEnd('\r')), crlfBeforeLast: true);
+        RemoveLinesWhere(text, (content, _) => IsMarked(content.TrimEnd('\r')), crlfBeforeLast: true);
 
     private static bool IsMarked(string line) => line.EndsWith(" " + Core.Hooks.HookCommand.Marker, StringComparison.Ordinal);
 
-    private static string RemoveLinesWhere(string text, Func<string, bool> remove, bool crlfBeforeLast)
+    // The text of one line without its LF is exactly the line, or the line plus the CR of a CRLF line break.
+    private static bool IsExactLine(string content, bool hasLineBreak, string line) =>
+        content == line || (hasLineBreak && content.Length == line.Length + 1 && content[^1] == '\r' && content.StartsWith(line, StringComparison.Ordinal));
+
+    private static string RemoveLinesWhere(string text, Func<string, bool, bool> remove, bool crlfBeforeLast)
     {
         var kept = new System.Text.StringBuilder(text.Length);
         for (var start = 0; start < text.Length;)
         {
             var lineBreak = text.IndexOf('\n', start);
             var end = lineBreak < 0 ? text.Length : lineBreak + 1;
-            if (!remove(text[start..(lineBreak < 0 ? text.Length : lineBreak)]))
+            if (!remove(text[start..(lineBreak < 0 ? text.Length : lineBreak)], lineBreak >= 0))
             {
                 kept.Append(text, start, end - start);
             }

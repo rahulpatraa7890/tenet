@@ -6,6 +6,16 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-18 (CRLF-checked-out hook scripts, branch `task/T4.13`): T4.13-a
+
+T4.13's tests found that a hook script the project commits (a `core.hooksPath` folder or `.husky`) and checks out
+again with CRLF (`core.autocrlf=true`) holds Tenet's line as `... # tenet` plus CR: `init` accepted it, `doctor`
+reported it as misplaced and `uninstall` kept it and exited 1. The owner chose option (a) of the review pack.
+
+| # | Choice | Reason | Recorded in |
+|---|---|---|---|
+| T4.13-a1 | (owner, 2026-12-18) A CR right before the LF counts as part of the line break when `init`, `doctor` and `uninstall` look for Tenet's exact line in a git hook script. Such a line is Tenet's: `doctor` checks it like the LF one (no longer "misplaced") and `uninstall` removes it with its CRLF (exit 0). A Tenet last line with no line break still takes only the LF before it, as before (a CR there may be the script's own: `#!/bin/sh` plus CR must come back byte for byte). Any other difference (indentation, a space before the CR, a CR elsewhere, a CR with no LF after it, other text) still makes the line differ: reported and kept. `UninstallHostileTests.FR20_LooseScriptLine_IsReportedAndKept` loses its exact-line-plus-CRLF case (uninstall now removes that line; tested on its own) and gets a CR case that still differs. A script `init` created that is only `#!/bin/sh` plus CRLF after uninstall is kept with a note, as before: the decision covers finding Tenet's line, not deleting files | Committed hook scripts are common (husky, `.githooks`) and CRLF checkouts are common on Windows; such a line is byte for byte what `init` wrote apart from git's line-end conversion | SPEC §7.11, §7.15 |
+
 ## Decided by the owner on 2026-12-15 (T4.5 agent's choices and review, branch `task/T4.5`): T4.5-a
 
 Building `tenet check` on W4-d T4.5 (1)-(9) and W4-f T4.5-1 … T4.5-3 needed the choices below, where the documents are

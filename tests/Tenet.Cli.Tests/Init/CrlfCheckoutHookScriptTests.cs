@@ -1,3 +1,6 @@
+using Tenet.Cli.Tests.Doctor;
+using Tenet.Cli.Tests.Uninstall;
+
 namespace Tenet.Cli.Tests.Init;
 
 // R-TEST-10, T4.13: a hook script the project commits (a core.hooksPath folder in the repository, or husky's .husky)
@@ -37,6 +40,32 @@ public sealed class CrlfCheckoutHookScriptTests : IAsyncLifetime
 
         Assert.True(init.ExitCode == 0, init.ToString());
         Assert.Equal(before, repository.Snapshot());
+    }
+
+    // Owner decision 2026-12-18 (DECISIONS T4.13-a1): the CRLF line is init's line, where init puts it.
+    [Theory]
+    [MemberData(nameof(Setups))]
+    public async Task FR20_CommittedHookScripts_CheckedOutWithCrlf_DoctorFindsTenetsLines(string folder, string script)
+    {
+        await CommitAndCheckOutWithCrlfAsync(folder, script);
+
+        var doctor = await DoctorRun.RunAsync(repository);
+
+        Assert.True(doctor.Check("git-hooks").Status == "ok", doctor.ToString());
+    }
+
+    // Owner decision 2026-12-18 (DECISIONS T4.13-a1): uninstall removes the CRLF line with its CRLF and keeps the rest.
+    [Theory]
+    [MemberData(nameof(Setups))]
+    public async Task FR20_CommittedHookScripts_CheckedOutWithCrlf_UninstallRemovesTenetsLines(string folder, string script)
+    {
+        await CommitAndCheckOutWithCrlfAsync(folder, script);
+
+        var uninstall = await UninstallRun.RunAsync(repository);
+
+        Assert.True(uninstall.ExitCode == 0, uninstall.ToString());
+        Assert.Equal(script.Replace("\n", "\r\n", StringComparison.Ordinal), repository.Read($"{folder}/pre-commit"));
+        Assert.DoesNotContain("# tenet", repository.Read($"{folder}/post-commit"), StringComparison.Ordinal);
     }
 
     // The project's hooks folder with a pre-commit script, init, a commit of the scripts, and a fresh checkout of them
