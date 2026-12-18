@@ -319,8 +319,9 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   suppression notices are printed as `tenet: …` lines. It checks what `tenet check --staged` checks: a staged file that
   also has unstaged changes is checked from its staged content, which is what the commit holds.
 - After the check, both hooks evaluate rule health for the rules the check ran, when at least 200 ms of the hook's time
-  remain. Pre-commit announces a local demotion (`tenet: rule <id> demoted locally to <mode> …`) after its other lines;
-  post-tool-use, and pre-commit run by an agent, only log it.
+  remain and the result is not a block (a blocked commit, or a block violation in post-tool-use, skips it until the next
+  check, so the block is never lost to a slow database). Pre-commit announces a local demotion (`tenet: rule <id>
+  demoted locally to <mode> …`) after its other lines; post-tool-use, and pre-commit run by an agent, only log it.
 - `TENET_BYPASS="<reason>" git commit` lets a commit with block violations go on: the block violations are recorded
   as `bypassed` with the reason (redacted, at most 500 characters), warn violations stay open, and the message ends
   with `tenet: commit allowed: TENET_BYPASS (<n> violation(s) recorded as bypassed)`. An empty reason is not honoured:

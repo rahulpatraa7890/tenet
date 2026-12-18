@@ -44,15 +44,18 @@ public sealed class CheckTargetSelector
     }
 
     /// <summary>
-    /// The targets of <paramref name="mode"/>, narrowed to <paramref name="only"/> when it is given (repo-relative paths);
-    /// with <paramref name="changedLinesOnly"/> false every line of the selected files counts.
+    /// The targets of <paramref name="mode"/>, narrowed to <paramref name="only"/> when it is given (repo-relative paths)
+    /// and to the files <paramref name="include"/> accepts when it is given (pre-commit: the files some rule matches; under
+    /// <c>--staged</c> a file it does not accept is dropped before its staged content is read, review F2); with
+    /// <paramref name="changedLinesOnly"/> false every line of the selected files counts.
     /// </summary>
     public async Task<Result<CheckTargets>> SelectAsync(
-        CheckMode mode, bool ci, bool changedLinesOnly, IReadOnlyList<string>? only, CancellationToken cancellationToken)
+        CheckMode mode, bool ci, bool changedLinesOnly, IReadOnlyList<string>? only, Func<string, bool>? include, CancellationToken cancellationToken)
     {
+        bool Included(string file) => include is null || include(file);
         var selected = mode switch
         {
-            CheckMode.Staged => await StagedAsync(cancellationToken).ConfigureAwait(false),
+            CheckMode.Staged => await StagedAsync(Included, cancellationToken).ConfigureAwait(false),
             CheckMode.All => await AllAsync(cancellationToken).ConfigureAwait(false),
             _ => await ChangedAsync(ci, cancellationToken).ConfigureAwait(false),
         };
@@ -66,6 +69,7 @@ public sealed class CheckTargetSelector
         var files = targets.Files
             .Distinct(StringComparer.Ordinal)
             .Where(file => only is null || only.Contains(file, StringComparer.Ordinal))
+            .Where(Included)
             .Where(file => targets.StagedFiles.ContainsKey(file) || IsPlainFile(file, folders))
             .ToList();
         return Result<CheckTargets>.Success(new CheckTargets(
@@ -73,7 +77,7 @@ public sealed class CheckTargetSelector
             changedLinesOnly ? targets.ChangedLines : null,
             targets.StagedFiles.Where(entry => files.Contains(entry.Key, StringComparer.Ordinal)).ToDictionary(StringComparer.Ordinal))
         {
-            Notices = [.. targets.Notices.Where(notice => only is null || only.Contains(notice.File, StringComparer.Ordinal))],
+            Notices = [.. targets.Notices.Where(notice => (only is null || only.Contains(notice.File, StringComparer.Ordinal)) && Included(notice.File))],
         });
     }
 
@@ -141,7 +145,7 @@ public sealed class CheckTargetSelector
         return await changes.CommitDiffAsync(parent.Value ? "HEAD^1" : null, "HEAD", cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<Result<CheckTargets>> StagedAsync(CancellationToken cancellationToken)
+    private async Task<Result<CheckTargets>> StagedAsync(Func<string, bool> included, CancellationToken cancellationToken)
     {
         var diff = await git.StagedDiffAsync(IGitChanges.MaxDiffBytes, cancellationToken).ConfigureAwait(false);
         if (!diff.IsSuccess)
@@ -157,7 +161,8 @@ public sealed class CheckTargetSelector
 
         // A file with no unstaged change is the same in the working tree. One with an unstaged change, or whose working-tree
         // copy is missing or not a plain file (the diff parser drops a deletion), is read from the index (DECISIONS T4.5-a5).
-        var files = diff.Value.Select(hunk => hunk.File).Distinct(StringComparer.Ordinal).ToList();
+        // Files the caller does not want are dropped first, so their staged content is never read (review F2).
+        var files = diff.Value.Select(hunk => hunk.File).Distinct(StringComparer.Ordinal).Where(included).ToList();
         var partlyStaged = unstaged.Value.Select(hunk => hunk.File).ToHashSet(StringComparer.Ordinal);
         var folders = new Dictionary<string, bool>(StringComparer.Ordinal);
         var staged = new Dictionary<string, string>(StringComparer.Ordinal);

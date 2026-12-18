@@ -18,4 +18,11 @@ public sealed class TouchedRulesTests
 
         Assert.Equal(new Dictionary<string, RuleMode>(StringComparer.Ordinal) { ["no-log"] = RuleMode.Warn }, touched.FileModes);
     }
+
+    // Pre-commit reads the touched rules at once, with no instance to hold them (review F5).
+    [Fact]
+    public void FR17_FileModesOf_KeepsOnlyTheCheckedRules() =>
+        Assert.Equal(
+            new Dictionary<string, RuleMode>(StringComparer.Ordinal) { ["no-db"] = RuleMode.Block },
+            TouchedRules.FileModesOf([FakeRuleFiles.Rule("no-db", RuleMode.Block), FakeRuleFiles.Rule("no-log", RuleMode.Warn)], ["no-db"]));
 }

@@ -6,6 +6,19 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-18 (T4.6 re-review, branch `task/T4.6`): T4.6-h, T4.6-i
+
+Answers to the independent re-review of 75fddff (APPROVE WITH COMMENTS, findings F1 … F5).
+
+| # | Decision | Reason | Recorded in |
+|---|---|---|---|
+| T4.6-h | (owner, 2026-12-18) **Approved**: rule health in `pre-commit` runs last, after the check and a recorded `TENET_BYPASS`, under the 200 ms rule of `post-tool-use` | As below (agent's choice) | SPEC §3.3, §7.12 |
+| T4.6-i | (owner, 2026-12-18; review F1, option a) When the hook's result is a block (exit 2: `pre-commit` with a block violation and no accepted `TENET_BYPASS`; `post-tool-use` with a block violation), rule health does **not start**; the skip is logged and health runs at the next check. Applies to both hooks. **The same rule applies to the handoff step of T5.4** (branch `task/T5.4`): its merge must mark that step skipped on a block too | SQLite does not observe cancellation (busy wait of about 1.5 s, synchronous statements), so a step after the check can overrun the 1,800 ms stop of `HookEntryPoint` and turn a block into a fail-open exit; skipping it means the block can never be lost | SPEC §3.3, §7.12; code (`HookFollowUp.SkippedOnBlock`, `HookStepRunner`) |
+| F2 | (owner, 2026-12-18) Pre-commit narrows the staged selection to the files some rule matches **before** any staged content (`git show :file`) is read; `tenet check --staged` is unchanged | Reading the index content of files no rule checks is wasted time in a 2 s budget | code (`CheckTargetSelector.SelectAsync` `include`) |
+| F3 | (owner, 2026-12-18) `RuleDemotionNotice.Message` is the notice without its `tenet: ` prefix; pre-commit uses it instead of cutting `Text` | No string surgery on a formatted line | code |
+| F4 | (owner, 2026-12-18) A `Tenet.Cli` test covers the post-tool-use rule-health wiring | The wiring had no end-to-end test | tests (`HookCheckTests`) |
+| F5 | (owner, 2026-12-18) One place decides whether a step after the check starts, and stops it: `HookStepRunner` (block skip, minimum time left, 50 ms margin), used by both hooks; `RuleHealthStep` has no timing of its own, so a skip is checked and logged once. Pre-commit reads the touched rules with `TouchedRules.FileModesOf` | The skip/stop logic was duplicated in `RuleHealthStep` and `PostToolUseWork` | code |
+
 ## Decided by the owner on 2026-12-15 (T4.6 review, branch `task/T4.6`): T4.6-a … T4.6-g, T4.6-Q1 … Q4, T4.6-F3
 
 Answers to the independent review of 249ee65 (pack `reviews/T4.6.md`, APPROVE WITH COMMENTS).
@@ -36,11 +49,11 @@ Status: superseded by the owner's answers above (a, c, d, f, g accepted; b rejec
 | T4.6-f | A failed check (a rules-folder or database failure) still lets capture run, and the hook fails open | T4.6-2: later steps run after the check; the check's result decides the exit | code (`PostToolUseWork`) |
 | T4.6-g | Claude Code 2.1.347 sends `model` in PostToolUse; Tenet does not read it and keeps the stored session model | T4.6-2 names the stored model; using the field would be a new input | SPEC §3.2; docs/spikes/hooks.md |
 
-Seams left for later tasks: the handoff (T5.4) is added as a later step of `PostToolUseWork`, before rule health.
+Seams left for later tasks: the handoff (T5.4) is added as a later step of `PostToolUseWork`, before rule health, marked `SkippedOnBlock` (T4.6-i, 2026-12-18).
 
 ## T4.6 after the merge of T4.5 and T4.10 (2026-12-18, agent's choices, branch `task/T4.6`): T4.6-h
 
-Status: **Proposed**, waiting for the owner's review of T4.6.
+Status: **Decided**: T4.6-h approved by the owner on 2026-12-18 (above).
 
 | # | Choice | Reason | Recorded in |
 |---|---|---|---|

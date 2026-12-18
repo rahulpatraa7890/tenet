@@ -75,7 +75,7 @@ public sealed class PostToolUseWorkTests
             return Result.Success();
         });
 
-        var result = await new PostToolUseWork(Check(Broken), [slow], () => left, logger).RunAsync(Request, Token);
+        var result = await Work(Check(Broken), slow).RunAsync(Request, Token);
 
         Assert.Same(Broken, result.Value);
         Assert.Contains(logger.Entries, entry => entry.Message.Contains("capture", StringComparison.Ordinal));
@@ -93,7 +93,40 @@ public sealed class PostToolUseWorkTests
         Assert.Equal(["check", "capture"], order);
     }
 
-    private PostToolUseWork Work(HookWork check, params HookFollowUp[] steps) => new(check, steps, () => left, logger);
+    // Owner decision 2026-12-18 (DECISIONS T4.6-i): SQLite does not observe cancellation (busy wait, synchronous statements),
+    // so with a block result rule health does not start at all; the skip is logged and exit 2 stays. The step here blocks
+    // its thread and ignores its token, as SQLite would.
+    [Fact]
+    public async Task FR11_ABlockResult_SkipsRuleHealth_AndLogsIt()
+    {
+        var blocked = HookResponse.Violations("tenet: 1 rule broken\n", hasBlockModeViolation: true);
+        var health = new HookFollowUp("rule health", TimeSpan.FromMilliseconds(200), (_, _) =>
+        {
+            order.Add("rule health");
+            Thread.Sleep(TimeSpan.FromSeconds(5));
+            return Task.FromResult(Result.Success());
+        })
+        { SkippedOnBlock = true };
+
+        var result = await Work(Check(blocked), Step("capture", 300), health).RunAsync(Request, Token);
+
+        Assert.Same(blocked, result.Value);
+        Assert.Equal(["check", "capture"], order);
+        Assert.Contains(logger.Entries, entry => entry.Message.Contains("rule health was skipped: the hook's result is a block", StringComparison.Ordinal));
+    }
+
+    // A warn result is not a block: rule health still runs.
+    [Fact]
+    public async Task FR17_AWarnResult_StillRunsRuleHealth()
+    {
+        var health = Step("rule health", 200) with { SkippedOnBlock = true };
+
+        await Work(Check(Broken), health).RunAsync(Request, Token);
+
+        Assert.Equal(["check", "rule health"], order);
+    }
+
+    private PostToolUseWork Work(HookWork check, params HookFollowUp[] steps) => new(check, steps, new HookStepRunner(() => left, logger));
 
     private HookWork Check(HookResponse response) => (_, _) =>
     {

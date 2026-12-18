@@ -251,9 +251,10 @@ internal static class HookCompositionRoot
         FormattableString.Invariant($"it did not finish within checks.timeout_ms ({timeoutMs} ms); nothing more was done."));
 
     // SPEC.md §3.1: each event's work. Post-tool-use checks the edit first, then captures when at least 300 ms of work time
-    // remain (SPEC.md §3.3; DECISIONS W4-f T4.6-2), and evaluates rule health last when at least 200 ms remain (T4.10-1);
+    // remain (SPEC.md §3.3; DECISIONS W4-f T4.6-2), and evaluates rule health last when at least 200 ms remain (T4.10-1)
+    // and the result is not a block (T4.6-i); all later steps go through one HookStepRunner;
     // the handoff (T5.4, 300 ms, before rule health) is added by its task. Pre-commit checks the staged selection of
-    // tenet check --staged, then evaluates rule health the same way (T4.6-h). Stop and post-commit then start `tenet learn`
+    // tenet check --staged, then evaluates rule health the same way (T4.6-h, T4.6-i). Stop and post-commit then start `tenet learn`
     // detached when learning.auto is on (DECISIONS P2-32 (e)); without a starter (tests) they do not.
     private static HookEventRouter Router(RepositoryGraph graph, HookSettings settings, Func<TimeSpan> timeLeft)
     {
@@ -270,23 +271,19 @@ internal static class HookCompositionRoot
         HookWork postToolUse = (request, cancellationToken) =>
         {
             var touched = new TouchedRules();
-            var health = graph.HealthStep(timeLeft);
+            var steps = graph.StepRunner(timeLeft);
             return new PostToolUseWork(
                     graph.EditCheck(settings.AstGrep, MaximumHookTime, touched).RunAsync,
                     [
                         new HookFollowUp("capture", CaptureMinimumTimeLeft, (step, token) => CaptureOnlyAsync(graph, step, token)),
-                        new HookFollowUp("rule health", RuleHealthStep.MinimumTimeLeft, async (_, token) =>
-                        {
-                            await health.EvaluateAsync(touched.FileModes, token).ConfigureAwait(false);
-                            return Result.Success();
-                        }),
+                        graph.HealthStep(steps).FollowUp(touched),
                     ],
-                    timeLeft,
-                    graph.CreateLogger<PostToolUseWork>())
+                    steps)
                 .RunAsync(request, cancellationToken);
         };
         HookWork preCommit = (request, cancellationToken) =>
-            graph.PreCommit(settings.AstGrep, MaximumHookTime, settings.Environment, graph.HealthStep(timeLeft)).RunAsync(request, cancellationToken);
+            graph.PreCommit(settings.AstGrep, MaximumHookTime, settings.Environment, graph.HealthStep(graph.StepRunner(timeLeft)))
+                .RunAsync(request, cancellationToken);
 
         return new HookEventRouter(new Dictionary<HookEvent, HookWork>
         {

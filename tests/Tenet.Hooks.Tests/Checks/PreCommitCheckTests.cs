@@ -30,6 +30,7 @@ public sealed class PreCommitCheckTests
     private readonly IRedactor redactor = Redactor.Create([]).Value;
     private Result<CheckTargets> targets = Targets(["src/a.ts", "docs/x.md"]);
     private int selections;
+    private Func<string, bool>? selectedOnly;
     private TimeSpan left = TimeSpan.FromSeconds(1);
 
     public PreCommitCheckTests() => rules.Rules.Add(FakeRuleFiles.Rule("no-db", RuleMode.Block));
@@ -288,12 +289,12 @@ public sealed class PreCommitCheckTests
     public async Task FR17_AfterTheCheck_RuleHealth_IsEvaluated_AndADemotionIsAnnounced()
     {
         rules.Rules.Add(FakeRuleFiles.Rule("no-log", RuleMode.Warn));
-        Reports(RuleMode.Block);
+        Reports(RuleMode.Warn);
         health.Demotions.Add(new RuleDemotionNotice("no-db", RuleMode.Warn, 3, 5));
 
         var response = await RunAsync();
 
-        Assert.True(response.HasBlockModeViolation);
+        Assert.False(response.HasBlockModeViolation);
         Assert.Equal(new Dictionary<string, RuleMode>(StringComparer.Ordinal) { ["no-db"] = RuleMode.Block }, Assert.Single(health.Calls));
         Assert.Equal("tenet: rule no-db demoted locally to warn (false alarms 3/5); see tenet review\n", response.DeveloperNotes);
     }
@@ -335,14 +336,51 @@ public sealed class PreCommitCheckTests
     [Fact]
     public async Task FR17_WithLessThan200MsLeft_RuleHealth_IsSkipped()
     {
-        Reports(RuleMode.Block);
+        Reports(RuleMode.Warn);
         left = TimeSpan.FromMilliseconds(199);
+
+        var response = await RunAsync();
+
+        Assert.NotNull(response.ViolationMessage);
+        Assert.Empty(health.Calls);
+    }
+
+    // Owner decision 2026-12-18 (DECISIONS T4.6-i): SQLite does not observe cancellation, so when the commit is blocked
+    // (a block violation, no accepted bypass) rule health does not start; the skip is logged and the block stays. The fake
+    // blocks its thread and ignores its token, as a locked database would.
+    [Fact]
+    public async Task FR11_ABlockedCommit_SkipsRuleHealth_AndLogsIt()
+    {
+        Reports(RuleMode.Block);
+        health.BlocksThread = true;
 
         var response = await RunAsync();
 
         Assert.True(response.HasBlockModeViolation);
         Assert.Empty(health.Calls);
+        Assert.Contains(logger.Entries, entry => entry.Message.Contains("rule health was skipped: the hook's result is a block", StringComparison.Ordinal));
     }
+
+    // Review F2: the selection is narrowed to the files some rule matches before any staged content is read.
+    [Fact]
+    public async Task FR10_TheSelection_IsNarrowedToTheFilesARuleMatches_BeforeItIsRead()
+    {
+        await RunAsync();
+
+        Assert.NotNull(selectedOnly);
+        Assert.True(selectedOnly("src/a.ts"));
+        Assert.False(selectedOnly("docs/x.md"));
+    }
+
+    // What the staged selection does with the filter it is given: it keeps only the files (and their notices) it accepts.
+    private static Result<CheckTargets> Narrowed(Result<CheckTargets> targets, Func<string, bool> include) =>
+        !targets.IsSuccess
+            ? targets
+            : Result<CheckTargets>.Success(targets.Value with
+            {
+                Files = [.. targets.Value.Files.Where(include)],
+                Notices = [.. targets.Value.Notices.Where(notice => include(notice.File))],
+            });
 
     private static Result<CheckTargets> Targets(string[] files, Dictionary<string, string>? staged = null) =>
         Result<CheckTargets>.Success(new CheckTargets(
@@ -364,17 +402,18 @@ public sealed class PreCommitCheckTests
     private PreCommitCheck Check() => new(
         Root,
         rules,
-        _ =>
+        (include, _) =>
         {
             selections++;
-            return Task.FromResult(targets);
+            selectedOnly = include;
+            return Task.FromResult(Narrowed(targets, include));
         },
         runner,
         violations,
         new FailureMessageRenderer(),
         redactor,
         environment,
-        new RuleHealthStep(health, () => left, logger),
+        new RuleHealthStep(health, new HookStepRunner(() => left, logger), logger),
         logger);
 
     private async Task<HookResponse> RunAsync()

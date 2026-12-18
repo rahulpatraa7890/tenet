@@ -242,6 +242,52 @@ public sealed class HookCheckTests : IDisposable
         Assert.EndsWith("tenet: rule no-console demoted locally to shadow (false alarms 1/2); see tenet review\n", stderr, StringComparison.Ordinal);
     }
 
+    // Review F4 (SPEC.md §3.3, §7.12; DECISIONS W4-f T4.10-1, T4.10-5): post-tool-use evaluates rule health for the rules
+    // its check touched, as its last step; the demotion is applied and only logged, never shown to the model. Line 3's
+    // suppression (a comment the edit did not write) is honoured and counts as a false alarm.
+    [Fact]
+    public async Task FR17_PostToolUse_EvaluatesRuleHealth_ForTheTouchedRules()
+    {
+        Write(".tenet/config.yml", "version: 1\nrules:\n  health_min_sample: 1\n  max_false_alarm_rate: 0.10\n");
+        Write("src/a.ts", "console.log(1);\n// tenet-ignore: no-console reviewed\nconsole.log(2);\n");
+
+        var (exitCode, stdout, stderr) = repository.Hook("claude-code", "post-tool-use", Edit("src/a.ts", 1, 3));
+
+        Assert.Equal((2, ""), (exitCode, stdout));
+        Assert.DoesNotContain("demoted", stderr, StringComparison.Ordinal);
+        Assert.Equal("no-console|shadow", await repository.ScalarAsync("SELECT rule_id || '|' || demoted_to FROM rule_local_demotions;"));
+    }
+
+    // Owner decision 2026-12-18 (DECISIONS T4.6-i): with a block result, post-tool-use does not start rule health (SQLite
+    // does not observe cancellation, so health could overrun the stop point and lose exit 2); health waits for the next check.
+    [Fact]
+    public async Task FR11_PostToolUse_ABlockResult_SkipsRuleHealth()
+    {
+        Rule("block");
+        Write(".tenet/config.yml", "version: 1\nrules:\n  health_min_sample: 1\n  max_false_alarm_rate: 0.10\n");
+        Write("src/a.ts", "console.log(1);\n// tenet-ignore: no-console reviewed\nconsole.log(2);\n");
+
+        var (exitCode, _, _) = repository.Hook("claude-code", "post-tool-use", Edit("src/a.ts", 1, 3));
+
+        Assert.Equal(2, exitCode);
+        Assert.Equal(0L, await repository.ScalarAsync("SELECT COUNT(*) FROM rule_local_demotions;"));
+    }
+
+    // The same at pre-commit: a blocked commit does not start rule health, and the block stays.
+    [Fact]
+    public async Task FR11_PreCommit_ABlockedCommit_SkipsRuleHealth()
+    {
+        Rule("block");
+        Write(".tenet/config.yml", "version: 1\nrules:\n  health_min_sample: 1\n  max_false_alarm_rate: 0.10\n");
+        Stage("src/a.ts", "console.log(1);\n// tenet-ignore: no-console reviewed\nconsole.log(2);\n");
+
+        var (exitCode, _, stderr) = PreCommit();
+
+        Assert.Equal(1, exitCode);
+        Assert.DoesNotContain("demoted", stderr, StringComparison.Ordinal);
+        Assert.Equal(0L, await repository.ScalarAsync("SELECT COUNT(*) FROM rule_local_demotions;"));
+    }
+
     // A partly staged file is checked from the index: an unstaged violation in it is not part of the commit.
     [Fact]
     public void FR10_PreCommit_AnUnstagedViolationInAPartlyStagedFile_IsNotChecked()

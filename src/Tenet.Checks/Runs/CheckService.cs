@@ -60,7 +60,7 @@ public sealed class CheckService
         var rules = loaded.IsSuccess ? loaded.Value.Rules : [];
         IReadOnlyList<RuleFileFailure> failures = loaded.IsSuccess ? loaded.Value.Failures : [new RuleFileFailure(null, loaded.Error)];
 
-        var selected = await targets.SelectAsync(request.Mode, request.Ci, changedLinesOnly, request.Files, cancellationToken).ConfigureAwait(false);
+        var selected = await targets.SelectAsync(request.Mode, request.Ci, changedLinesOnly, request.Files, include: null, cancellationToken).ConfigureAwait(false);
         if (!selected.IsSuccess)
         {
             return Result<CheckReport>.Failure(selected.Error);

@@ -1,45 +1,55 @@
 using Microsoft.Extensions.Logging;
 using Tenet.Core.Checks;
 using Tenet.Core.Domain;
+using Tenet.Core.Hooks;
+using Tenet.Core.Results;
 
 namespace Tenet.Hooks.Checks;
 
 /// <summary>
-/// Rule health as the last step of a hook call (SPEC.md §3.3, §7.12; DECISIONS W4-f T4.6-2, T4.10-1): the rules the call's
-/// check touched are evaluated from the modes their rule files set, only when at least 200 ms of work time remain before
-/// the stop point, and stopped before that point. A skip, a failure or an overrun is only logged, and a demotion it would
-/// have applied waits for the next hook call or <c>tenet check</c>; each demotion applied is logged and returned, for the
-/// caller to announce on a developer-facing output only (T4.10-5). The check's result stands whatever happens here.
+/// Rule health as the last step of a hook call (SPEC.md §3.3, §7.12; DECISIONS W4-f T4.6-2, T4.10-1, T4.6-h, T4.6-i): the
+/// rules the call's check touched are evaluated from the modes their rule files set. It is a <see cref="HookFollowUp"/> run
+/// by the hook's <see cref="HookStepRunner"/>, which alone decides whether it starts (not when the result is a block, only
+/// with at least 200 ms left) and stops it; a demotion it would have applied waits for the next hook call or
+/// <c>tenet check</c>. Each demotion applied is logged, and returned to pre-commit to announce on a developer-facing output
+/// only (T4.10-5). The check's result stands whatever happens here.
 /// </summary>
 public sealed partial class RuleHealthStep
 {
+    /// <summary>The step's name in the log.</summary>
+    public const string Name = "rule health";
+
     /// <summary>The work time that must remain before the stop point for health to start (SPEC.md §3.3).</summary>
     public static readonly TimeSpan MinimumTimeLeft = TimeSpan.FromMilliseconds(200);
 
-    // Health is stopped this long before the stop point, so the hook's result is written before the budget ends.
-    private static readonly TimeSpan StepMargin = TimeSpan.FromMilliseconds(50);
-
     private readonly IRuleHealthService health;
-    private readonly Func<TimeSpan> timeLeft;
+    private readonly HookStepRunner steps;
     private readonly ILogger logger;
 
-    /// <summary>
-    /// Evaluates through <paramref name="health"/>; <paramref name="timeLeft"/> gives the work time left before the stop point
-    /// (SPEC.md §3.3: about 200 ms before the budget ends).
-    /// </summary>
-    public RuleHealthStep(IRuleHealthService health, Func<TimeSpan> timeLeft, ILogger logger)
+    /// <summary>Evaluates through <paramref name="health"/>, run by <paramref name="steps"/>.</summary>
+    public RuleHealthStep(IRuleHealthService health, HookStepRunner steps, ILogger logger)
     {
         ArgumentNullException.ThrowIfNull(health);
-        ArgumentNullException.ThrowIfNull(timeLeft);
+        ArgumentNullException.ThrowIfNull(steps);
         ArgumentNullException.ThrowIfNull(logger);
         this.health = health;
-        this.timeLeft = timeLeft;
+        this.steps = steps;
         this.logger = logger;
     }
 
-    /// <summary>The demotions applied for the rules of <paramref name="fileModes"/>; none when skipped, failed or stopped.</summary>
-    public async Task<IReadOnlyList<RuleDemotionNotice>> EvaluateAsync(
-        IReadOnlyDictionary<string, RuleMode> fileModes, CancellationToken cancellationToken)
+    /// <summary>The later step of post-tool-use: it reads <paramref name="touched"/> when it runs, after the check.</summary>
+    public HookFollowUp FollowUp(TouchedRules touched)
+    {
+        ArgumentNullException.ThrowIfNull(touched);
+        return Step(() => touched.FileModes, _ => { });
+    }
+
+    /// <summary>
+    /// The last step of pre-commit: the demotions applied for the rules of <paramref name="fileModes"/>; none when skipped,
+    /// failed or stopped. <paramref name="blocking"/> is true when the commit is blocked.
+    /// </summary>
+    public async Task<IReadOnlyList<RuleDemotionNotice>> RunAsync(
+        HookRequest request, IReadOnlyDictionary<string, RuleMode> fileModes, bool blocking, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(fileModes);
         if (fileModes.Count == 0)
@@ -47,22 +57,24 @@ public sealed partial class RuleHealthStep
             return [];
         }
 
-        var left = timeLeft();
-        if (left < MinimumTimeLeft)
-        {
-            Skipped(logger, (long)left.TotalMilliseconds);
-            return [];
-        }
+        IReadOnlyList<RuleDemotionNotice> applied = [];
+        await steps.RunAsync(Step(() => fileModes, demotions => applied = demotions), request, blocking, cancellationToken).ConfigureAwait(false);
+        return applied;
+    }
 
-        using var stepLimit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        stepLimit.CancelAfter(left - StepMargin);
-        try
+    private HookFollowUp Step(Func<IReadOnlyDictionary<string, RuleMode>> fileModes, Action<IReadOnlyList<RuleDemotionNotice>> applied) =>
+        new(Name, MinimumTimeLeft, async (_, cancellationToken) =>
         {
-            var evaluated = await health.EvaluateAsync(fileModes, stepLimit.Token).ConfigureAwait(false);
+            var modes = fileModes();
+            if (modes.Count == 0)
+            {
+                return Result.Success();
+            }
+
+            var evaluated = await health.EvaluateAsync(modes, cancellationToken).ConfigureAwait(false);
             if (!evaluated.IsSuccess)
             {
-                Failed(logger, evaluated.Error.Message);
-                return [];
+                return Result.Failure(evaluated.Error);
             }
 
             foreach (var demotion in evaluated.Value)
@@ -70,23 +82,12 @@ public sealed partial class RuleHealthStep
                 Demoted(logger, demotion.Text);
             }
 
-            return evaluated.Value;
-        }
-        catch (OperationCanceledException) when (stepLimit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            applied(evaluated.Value);
+            return Result.Success();
+        })
         {
-            Stopped(logger);
-            return [];
-        }
-    }
-
-    [LoggerMessage(EventId = 151, Level = LogLevel.Warning, Message = "rule health was skipped: only {LeftMs} ms of work time were left")]
-    private static partial void Skipped(ILogger logger, long leftMs);
-
-    [LoggerMessage(EventId = 152, Level = LogLevel.Warning, Message = "rule health failed: {Reason}")]
-    private static partial void Failed(ILogger logger, string reason);
-
-    [LoggerMessage(EventId = 153, Level = LogLevel.Warning, Message = "rule health was stopped at the end of the work time")]
-    private static partial void Stopped(ILogger logger);
+            SkippedOnBlock = true,
+        };
 
     [LoggerMessage(EventId = 154, Level = LogLevel.Information, Message = "{Demotion}")]
     private static partial void Demoted(ILogger logger, string demotion);

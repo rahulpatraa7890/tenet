@@ -14,13 +14,14 @@ namespace Tenet.Hooks.Checks;
 /// <summary>
 /// <c>tenet hook git pre-commit</c> (SPEC.md §3.1, §4.2, §4.3, §7.8, §7.12, §7.16; FR-10, FR-11, FR-17, FR-21): the staged
 /// selection of <c>tenet check --staged</c> (the staged lines; a file with unstaged changes too is checked from the index,
-/// which is what the commit holds; DECISIONS T4.6-b, W4-d T4.5 (8)), narrowed to the files some rule matches, recorded with
-/// the source <c>pre-commit</c>. The message is for the developer, or for the model when an agent runs the commit (Claude
-/// Code sets <c>CLAUDECODE=1</c> in its Bash tool; DECISIONS W4-f T4.6-1). Notices and rule files that do not load are
-/// printed for the developer (T4.6-4). <c>TENET_BYPASS</c> with a reason marks the block violations <c>bypassed</c> and lets
-/// the commit go on (DECISIONS W4-d T4.6 (2), (3)), except when an agent runs the commit (T4.6-Q1); then the notes are
-/// logged, not printed (T4.6-e). Rule health runs last, for the rules the run touched, and a demotion is announced as a
-/// note (T4.10-5). No LLM is involved (R-ARCH-5).
+/// which is what the commit holds; DECISIONS T4.6-b, W4-d T4.5 (8)), narrowed to the files some rule matches before any is
+/// read (review F2), recorded with the source <c>pre-commit</c>. The message is for the developer, or for the model when an
+/// agent runs the commit (Claude Code sets <c>CLAUDECODE=1</c> in its Bash tool; DECISIONS W4-f T4.6-1). Notices and rule
+/// files that do not load are printed for the developer (T4.6-4). <c>TENET_BYPASS</c> with a reason marks the block
+/// violations <c>bypassed</c> and lets the commit go on (DECISIONS W4-d T4.6 (2), (3)), except when an agent runs the commit
+/// (T4.6-Q1); then the notes are logged, not printed (T4.6-e). Rule health runs last, for the rules the run touched, but not
+/// when the commit is blocked (owner decision 2026-12-18, DECISIONS T4.6-i), and a demotion is announced as a note
+/// (T4.10-5). No LLM is involved (R-ARCH-5).
 /// </summary>
 public sealed partial class PreCommitCheck
 {
@@ -35,7 +36,7 @@ public sealed partial class PreCommitCheck
 
     private readonly string repoRoot;
     private readonly IRuleFileStore rules;
-    private readonly Func<CancellationToken, Task<Result<CheckTargets>>> stagedTargets;
+    private readonly Func<Func<string, bool>, CancellationToken, Task<Result<CheckTargets>>> stagedTargets;
     private readonly ICheckRunner runner;
     private readonly IViolationStore violations;
     private readonly IFailureMessageRenderer renderer;
@@ -46,13 +47,14 @@ public sealed partial class PreCommitCheck
 
     /// <summary>
     /// Creates the pre-commit check of the repository at <paramref name="repoRoot"/>. <paramref name="stagedTargets"/> gives
-    /// the staged selection (<c>tenet check --staged</c>, with <c>checks.changed_lines_only</c> applied); <paramref name="runner"/>
+    /// the staged selection (<c>tenet check --staged</c>, with <c>checks.changed_lines_only</c> applied) narrowed to the files
+    /// its filter accepts, which it applies before reading any staged content; <paramref name="runner"/>
     /// attributes each violation to the recorded AI edit's model (SPEC.md §7.9).
     /// </summary>
     public PreCommitCheck(
         string repoRoot,
         IRuleFileStore rules,
-        Func<CancellationToken, Task<Result<CheckTargets>>> stagedTargets,
+        Func<Func<string, bool>, CancellationToken, Task<Result<CheckTargets>>> stagedTargets,
         ICheckRunner runner,
         IViolationStore violations,
         IFailureMessageRenderer renderer,
@@ -101,18 +103,18 @@ public sealed partial class PreCommitCheck
             return Respond(HookResponse.Nothing, notes);
         }
 
-        var selected = await stagedTargets(cancellationToken).ConfigureAwait(false);
+        // Only the staged files some rule matches are selected, before any staged content is read (review F2); a deleted
+        // file is not selected (SPEC.md §7.8 step 3).
+        var matchers = active.Select(rule => RuleFileMatcher.For(rule.Check)).ToList();
+        var selected = await stagedTargets(file => matchers.Any(matcher => matcher.Matches(file)), cancellationToken).ConfigureAwait(false);
         if (!selected.IsSuccess)
         {
             return Result<HookResponse>.Failure(selected.Error);
         }
 
-        // Only the staged files some rule matches are checked; a deleted file is not selected (SPEC.md §7.8 step 3).
-        var matchers = active.Select(rule => RuleFileMatcher.For(rule.Check)).ToList();
-        bool Matched(string file) => matchers.Any(matcher => matcher.Matches(file));
         var targets = selected.Value;
-        notes.AddRange(targets.Notices.Where(notice => Matched(notice.File)).Select(notice => notice.Message));
-        var files = targets.Files.Where(Matched).ToList();
+        notes.AddRange(targets.Notices.Select(notice => notice.Message));
+        var files = targets.Files;
         if (files.Count == 0)
         {
             return Respond(HookResponse.Nothing, notes);
@@ -137,11 +139,15 @@ public sealed partial class PreCommitCheck
             return Result<HookResponse>.Failure(response.Error);
         }
 
-        // Rule health last, after a bypass is recorded (a bypass counts as a false alarm; SPEC.md §7.12, §7.16).
-        var touched = new TouchedRules();
-        touched.Record(active, run.Value.CheckedRuleIds);
-        var demotions = await health.EvaluateAsync(touched.FileModes, cancellationToken).ConfigureAwait(false);
-        notes.AddRange(demotions.Select(demotion => demotion.Text["tenet: ".Length..]));
+        // Rule health last, after a bypass is recorded (a bypass counts as a false alarm; SPEC.md §7.12, §7.16), and not at
+        // all when the commit is blocked: the database does not observe cancellation, and an overrun would lose the block
+        // (owner decision 2026-12-18, DECISIONS T4.6-i).
+        var demotions = await health.RunAsync(
+            request,
+            TouchedRules.FileModesOf(active, run.Value.CheckedRuleIds),
+            blocking: response.Value.HasBlockModeViolation,
+            cancellationToken).ConfigureAwait(false);
+        notes.AddRange(demotions.Select(demotion => demotion.Message));
         return Respond(response.Value, notes);
     }
 

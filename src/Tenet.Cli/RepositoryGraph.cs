@@ -33,6 +33,7 @@ using Tenet.Core.Results;
 using Tenet.Core.Storage;
 using Tenet.Core.Time;
 using Tenet.Handoff.AgentsBlock;
+using Tenet.Hooks;
 using Tenet.Hooks.Capture;
 using Tenet.Hooks.Checks;
 using Tenet.Hooks.Learning;
@@ -358,15 +359,18 @@ internal sealed class RepositoryGraph : IDisposable
 
     /// <summary>
     /// Rule health as the last step of a hook call (SPEC.md §3.3, §7.12; DECISIONS W4-f T4.10-1): rule health over the
-    /// database with the repository's <c>rules</c> settings, started only when at least 200 ms of <paramref name="timeLeft"/>
-    /// remain. No LLM.
+    /// database with the repository's <c>rules</c> settings, run by <paramref name="steps"/> (at least 200 ms left, not
+    /// when the hook's result is a block; DECISIONS T4.6-i). No LLM.
     /// </summary>
-    public RuleHealthStep HealthStep(Func<TimeSpan> timeLeft)
+    public RuleHealthStep HealthStep(HookStepRunner steps)
     {
         var (_, connections, _, _, _, _, clock) = parts;
         return new RuleHealthStep(
-            new RuleHealthService(new SqliteRuleHealthStore(connections), Config.Rules, clock), timeLeft, loggers.CreateLogger<RuleHealthStep>());
+            new RuleHealthService(new SqliteRuleHealthStore(connections), Config.Rules, clock), steps, loggers.CreateLogger<RuleHealthStep>());
     }
+
+    /// <summary>The runner of the steps after a hook's check (SPEC.md §3.3), over <paramref name="timeLeft"/>.</summary>
+    public HookStepRunner StepRunner(Func<TimeSpan> timeLeft) => new(timeLeft, loggers.CreateLogger<HookStepRunner>());
 
     /// <summary>
     /// The check of the git pre-commit hook (SPEC.md §3.1, §7.8, §7.16; DECISIONS W4-d T4.6, W4-f T4.6-1, T4.6-b): the
@@ -397,7 +401,7 @@ internal sealed class RepositoryGraph : IDisposable
         return new PreCommitCheck(
             repoRoot,
             new YamlRuleFileStore(repoRoot, files),
-            cancellationToken => selector.SelectAsync(CheckMode.Staged, ci: false, changedLinesOnly, only: null, cancellationToken),
+            (include, cancellationToken) => selector.SelectAsync(CheckMode.Staged, ci: false, changedLinesOnly, only: null, include, cancellationToken),
             runner,
             violations,
             new FailureMessageRenderer(),
