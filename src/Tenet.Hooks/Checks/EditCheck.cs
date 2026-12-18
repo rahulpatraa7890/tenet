@@ -27,11 +27,13 @@ public sealed partial class EditCheck
     private readonly IFailureMessageRenderer renderer;
     private readonly IRedactor redactor;
     private readonly bool changedLinesOnly;
+    private readonly TouchedRules touched;
     private readonly ILogger logger;
 
     /// <summary>
     /// Creates the check of the repository at <paramref name="repoRoot"/>. <paramref name="runnerFor"/> gives the check
     /// runner for one edit: its hit filters must not honour a suppression on the edit's lines (DECISIONS W4-f T4.6-3).
+    /// The rules a run checked are recorded in <paramref name="touched"/> for the rule-health step (SPEC.md §7.12).
     /// </summary>
     public EditCheck(
         string repoRoot,
@@ -42,6 +44,7 @@ public sealed partial class EditCheck
         IFailureMessageRenderer renderer,
         IRedactor redactor,
         bool changedLinesOnly,
+        TouchedRules touched,
         ILogger logger)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repoRoot);
@@ -51,6 +54,7 @@ public sealed partial class EditCheck
         ArgumentNullException.ThrowIfNull(runnerFor);
         ArgumentNullException.ThrowIfNull(renderer);
         ArgumentNullException.ThrowIfNull(redactor);
+        ArgumentNullException.ThrowIfNull(touched);
         ArgumentNullException.ThrowIfNull(logger);
         this.repoRoot = repoRoot;
         this.rules = rules;
@@ -60,6 +64,7 @@ public sealed partial class EditCheck
         this.renderer = renderer;
         this.redactor = redactor;
         this.changedLinesOnly = changedLinesOnly;
+        this.touched = touched;
         this.logger = logger;
     }
 
@@ -131,6 +136,7 @@ public sealed partial class EditCheck
             return Result<HookResponse>.Failure(run.Error);
         }
 
+        touched.Record(matching, run.Value.CheckedRuleIds);
         foreach (var notice in run.Value.Notices)
         {
             NoticeLogged(logger, notice.File, notice.Line, notice.Message);

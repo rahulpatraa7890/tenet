@@ -19,6 +19,7 @@ using Tenet.Checks.Health;
 using Tenet.Checks.RuleFiles;
 using Tenet.Checks.RuleTests;
 using Tenet.Checks.Runs;
+using Tenet.Checks.Targets;
 using Tenet.Cli.Editing;
 using Tenet.Cli.Init;
 using Tenet.Core.Capture;
@@ -323,9 +324,10 @@ internal sealed class RepositoryGraph : IDisposable
     /// The check of the post-tool-use hook (SPEC.md §3.1, §7.8; DECISIONS W4-d T4.6, W4-f T4.6-2 … T4.6-4): the rule files,
     /// the bundled ast-grep at <paramref name="astGrep"/> (each run limited to <paramref name="astGrepTimeout"/>, and stopped
     /// with the hook), the violations stored with the session's model, and a suppression chain that does not honour a
-    /// <c>tenet-ignore</c> comment the edit wrote. No LLM (R-ARCH-5).
+    /// <c>tenet-ignore</c> comment the edit wrote. The rules a run checked are recorded in <paramref name="touched"/> for
+    /// rule health (SPEC.md §7.12). No LLM (R-ARCH-5).
     /// </summary>
-    public EditCheck EditCheck(AstGrepPaths astGrep, TimeSpan astGrepTimeout)
+    public EditCheck EditCheck(AstGrepPaths astGrep, TimeSpan astGrepTimeout, TouchedRules touched)
     {
         var (repoRoot, connections, redactor, _, _, _, clock) = parts;
         var files = new GuardedFiles();
@@ -350,18 +352,35 @@ internal sealed class RepositoryGraph : IDisposable
             new FailureMessageRenderer(),
             redactor,
             Config.Checks.ChangedLinesOnly,
+            touched,
             logger);
     }
 
     /// <summary>
-    /// The check of the git pre-commit hook (SPEC.md §3.1, §7.8, §7.16; DECISIONS W4-d T4.6, W4-f T4.6-1): the staged diff
-    /// through the hardened git client, ast-grep as for <see cref="EditCheck"/>, each violation attributed to the recorded
-    /// AI edit's model (unknown, logged, when the database cannot say; DECISIONS T5.1-b), and <c>TENET_BYPASS</c> and
-    /// <c>CLAUDECODE</c> read from <paramref name="environment"/>. No LLM (R-ARCH-5).
+    /// Rule health as the last step of a hook call (SPEC.md §3.3, §7.12; DECISIONS W4-f T4.10-1): rule health over the
+    /// database with the repository's <c>rules</c> settings, started only when at least 200 ms of <paramref name="timeLeft"/>
+    /// remain. No LLM.
     /// </summary>
-    public PreCommitCheck PreCommit(AstGrepPaths astGrep, TimeSpan astGrepTimeout, IEnvironmentVariables environment)
+    public RuleHealthStep HealthStep(Func<TimeSpan> timeLeft)
     {
-        var (repoRoot, connections, redactor, git, _, _, clock) = parts;
+        var (_, connections, _, _, _, _, clock) = parts;
+        return new RuleHealthStep(
+            new RuleHealthService(new SqliteRuleHealthStore(connections), Config.Rules, clock), timeLeft, loggers.CreateLogger<RuleHealthStep>());
+    }
+
+    /// <summary>
+    /// The check of the git pre-commit hook (SPEC.md §3.1, §7.8, §7.16; DECISIONS W4-d T4.6, W4-f T4.6-1, T4.6-b): the
+    /// staged selection of <c>tenet check --staged</c> through the hardened git client (a partly staged file is read from the
+    /// index), ast-grep as for <see cref="EditCheck"/>, each violation attributed to the recorded AI edit's model (unknown,
+    /// logged, when the database cannot say; DECISIONS T5.1-b), <c>TENET_BYPASS</c> and <c>CLAUDECODE</c> read from
+    /// <paramref name="environment"/>, and rule health last (<paramref name="health"/>). No LLM (R-ARCH-5).
+    /// </summary>
+    public PreCommitCheck PreCommit(AstGrepPaths astGrep, TimeSpan astGrepTimeout, IEnvironmentVariables environment, RuleHealthStep health)
+    {
+        var (repoRoot, connections, redactor, git, gitRunner, executables, clock) = parts;
+        var index = new GitIndex(gitRunner, executables, repoRoot);
+        var selector = new CheckTargetSelector(git, git, index, index, repoRoot);
+        var changedLinesOnly = Config.Checks.ChangedLinesOnly;
         var files = new GuardedFiles();
         var logger = loggers.CreateLogger<PreCommitCheck>();
         var violations = new SqliteViolationStore(connections);
@@ -378,13 +397,13 @@ internal sealed class RepositoryGraph : IDisposable
         return new PreCommitCheck(
             repoRoot,
             new YamlRuleFileStore(repoRoot, files),
-            git,
+            cancellationToken => selector.SelectAsync(CheckMode.Staged, ci: false, changedLinesOnly, only: null, cancellationToken),
             runner,
             violations,
             new FailureMessageRenderer(),
             redactor,
             environment,
-            Config.Checks.ChangedLinesOnly,
+            health,
             logger);
     }
 

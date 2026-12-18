@@ -211,6 +211,48 @@ public sealed class HookCheckTests : IDisposable
         Assert.Equal(1L, await repository.ScalarAsync("SELECT COUNT(*) FROM sessions;"));
     }
 
+    // Review F1 (DECISIONS T4.6-b rejected): a staged violating line rewritten in place in the working tree is what the
+    // commit holds, so pre-commit checks the staged content (the index blob, as tenet check --staged does) and stops it.
+    [Fact]
+    public async Task FR10_PreCommit_AStagedLineRewrittenInTheWorkingTree_IsCheckedFromTheIndex()
+    {
+        Rule("block");
+        Stage("src/a.ts", "const a = 1;\nconsole.log(a);\n");
+        Write("src/a.ts", "const a = 1;\nconst b = a;\n");
+
+        var (exitCode, stdout, stderr) = PreCommit();
+
+        Assert.Equal((1, ""), (exitCode, stdout));
+        Assert.StartsWith(ModelMessage, stderr, StringComparison.Ordinal);
+        Assert.Equal("pre-commit|open|src/a.ts|2", await repository.ScalarAsync("SELECT source || '|' || status || '|' || file || '|' || line FROM violations;"));
+    }
+
+    // SPEC.md §7.12 (DECISIONS W4-f T4.10-1, T4.10-5, T4.6-h): after the check, pre-commit evaluates rule health for the
+    // rules it ran and announces a demotion to the developer after the message.
+    [Fact]
+    public void FR17_PreCommit_EvaluatesRuleHealth_AndAnnouncesADemotion()
+    {
+        Write(".tenet/config.yml", "version: 1\nrules:\n  health_min_sample: 1\n  max_false_alarm_rate: 0.10\n");
+        Stage("src/a.ts", "console.log(1);\n// tenet-ignore: no-console reviewed\nconsole.log(2);\n");
+
+        var (exitCode, stdout, stderr) = PreCommit();
+
+        Assert.Equal((0, ""), (exitCode, stdout));
+        Assert.StartsWith("tenet: 1 rule broken\n", stderr, StringComparison.Ordinal);
+        Assert.EndsWith("tenet: rule no-console demoted locally to shadow (false alarms 1/2); see tenet review\n", stderr, StringComparison.Ordinal);
+    }
+
+    // A partly staged file is checked from the index: an unstaged violation in it is not part of the commit.
+    [Fact]
+    public void FR10_PreCommit_AnUnstagedViolationInAPartlyStagedFile_IsNotChecked()
+    {
+        Rule("block");
+        Stage("src/a.ts", "const a = 1;\n");
+        Write("src/a.ts", "const a = 1;\nconsole.log(a);\n");
+
+        Assert.Equal((0, "", ""), PreCommit());
+    }
+
     // Only staged lines count: an unstaged violation in another file is not checked at pre-commit.
     [Fact]
     public void FR10_PreCommit_UnstagedFiles_AreNotChecked()

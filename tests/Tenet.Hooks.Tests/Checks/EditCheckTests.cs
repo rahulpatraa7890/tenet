@@ -27,6 +27,7 @@ public sealed class EditCheckTests
     private readonly FakeRunner runner = new();
     private readonly RecordingLogger logger = new();
     private readonly List<ChangedLines> guardedEdits = [];
+    private readonly TouchedRules touched = new();
     private readonly IRedactor redactor = Redactor.Create([]).Value;
 
     public EditCheckTests()
@@ -134,7 +135,7 @@ public sealed class EditCheckTests
     {
         rules.FolderError = new Error(ErrorCode.PathIsLink, ".tenet/rules is a link.");
 
-        var result = await new EditCheck(Root, rules, sessions, files, RunnerFor, new FailureMessageRenderer(), redactor, true, logger)
+        var result = await new EditCheck(Root, rules, sessions, files, RunnerFor, new FailureMessageRenderer(), redactor, true, touched, logger)
             .RunAsync(Request(HookEdit.Lines(FileA, [2])), Token);
 
         Assert.False(result.IsSuccess);
@@ -192,12 +193,25 @@ public sealed class EditCheckTests
     [Fact]
     public async Task FR10_AnUnreadableEdit_RunsNoCheck_IsLogged_AndFailsOpen()
     {
-        var result = await new EditCheck(Root, rules, sessions, files, RunnerFor, new FailureMessageRenderer(), redactor, true, logger)
+        var result = await new EditCheck(Root, rules, sessions, files, RunnerFor, new FailureMessageRenderer(), redactor, true, touched, logger)
             .RunAsync(Request(HookEdit.Unreadable), Token);
 
         Assert.Equal(ErrorCode.HookPayloadInvalid, result.Error.Code);
         Assert.Empty(runner.Requests);
         Assert.NotEmpty(logger.Entries);
+    }
+
+    // SPEC.md §7.12 (DECISIONS W4-f T4.10-1): the rules the run checked, with the modes their files set, are kept for the
+    // rule-health step at the end of the call.
+    [Fact]
+    public async Task FR17_TheRulesTheRunChecked_AreKeptForRuleHealth_WithTheirFileModes()
+    {
+        rules.Rules.Add(FakeRuleFiles.Rule("no-log", RuleMode.Block));
+        runner.Result = Result<CheckRunResult>.Success(new CheckRunResult([], [], [], ["no-log"]));
+
+        await RunAsync(HookEdit.Lines(FileA, [2]));
+
+        Assert.Equal(new Dictionary<string, RuleMode>(StringComparer.Ordinal) { ["no-log"] = RuleMode.Block }, touched.FileModes);
     }
 
     // A call about no edit (another tool, another event) checks nothing.
@@ -216,7 +230,7 @@ public sealed class EditCheckTests
     {
         runner.Result = Result<CheckRunResult>.Failure(new Error(ErrorCode.CheckEngineFailed, "ast-grep failed"));
 
-        var result = await new EditCheck(Root, rules, sessions, files, RunnerFor, new FailureMessageRenderer(), redactor, true, logger)
+        var result = await new EditCheck(Root, rules, sessions, files, RunnerFor, new FailureMessageRenderer(), redactor, true, touched, logger)
             .RunAsync(Request(HookEdit.Lines(FileA, [2])), Token);
 
         Assert.Equal(ErrorCode.CheckEngineFailed, result.Error.Code);
@@ -230,7 +244,7 @@ public sealed class EditCheckTests
 
     private async Task<HookResponse> RunAsync(HookEdit? edit, bool changedLinesOnly = true)
     {
-        var result = await new EditCheck(Root, rules, sessions, files, RunnerFor, new FailureMessageRenderer(), redactor, changedLinesOnly, logger)
+        var result = await new EditCheck(Root, rules, sessions, files, RunnerFor, new FailureMessageRenderer(), redactor, changedLinesOnly, touched, logger)
             .RunAsync(Request(edit), Token);
         Assert.True(result.IsSuccess, result.IsSuccess ? "" : result.Error.Message);
         return result.Value;

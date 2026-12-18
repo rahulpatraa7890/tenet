@@ -36,8 +36,16 @@ Status: superseded by the owner's answers above (a, c, d, f, g accepted; b rejec
 | T4.6-f | A failed check (a rules-folder or database failure) still lets capture run, and the hook fails open | T4.6-2: later steps run after the check; the check's result decides the exit | code (`PostToolUseWork`) |
 | T4.6-g | Claude Code 2.1.347 sends `model` in PostToolUse; Tenet does not read it and keeps the stored session model | T4.6-2 names the stored model; using the field would be a new input | SPEC §3.2; docs/spikes/hooks.md |
 
-Seams left for later tasks: the handoff (T5.4) and rule health (T4.10, last, 200 ms) are added as later steps of
-`PostToolUseWork`; health after pre-commit comes with T4.10.
+Seams left for later tasks: the handoff (T5.4) is added as a later step of `PostToolUseWork`, before rule health.
+
+## T4.6 after the merge of T4.5 and T4.10 (2026-12-18, agent's choices, branch `task/T4.6`): T4.6-h
+
+Status: **Proposed**, waiting for the owner's review of T4.6.
+
+| # | Choice | Reason | Recorded in |
+|---|---|---|---|
+| T4.6-b (applied) | Pre-commit now uses T4.5's staged selection (`CheckTargetSelector`, `CheckMode.Staged`, the index content of a partly staged file); the interim skip and its note are gone | The owner's answer to T4.6-b (review F1) | SPEC §7.8 Details |
+| T4.6-h | Rule health in `pre-commit` runs last, after the check and a recorded `TENET_BYPASS`, only when at least 200 ms of work time remain (as in `post-tool-use`); a demotion is announced as a `tenet:` line after the other notes, and logged instead when `CLAUDECODE=1` (T4.6-e). In `post-tool-use` it is only logged | SPEC §7.12 asks for health after every non-CI check run and names pre-commit as a developer-facing output, but gives the 200 ms rule only for `post-tool-use`; pre-commit has the same 2 s budget (§3.3), and a health overrun must not cost the commit's block | SPEC §3.3, §7.12 |
 
 ## Decided by the owner on 2026-12-15 (T4.5 agent's choices and review, branch `task/T4.5`): T4.5-a
 

@@ -2,7 +2,6 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Tenet.Core.Checks;
 using Tenet.Core.Domain;
-using Tenet.Core.Git;
 using Tenet.Core.Processes;
 using Tenet.Core.Redaction;
 using Tenet.Core.Repository;
@@ -99,44 +98,6 @@ internal sealed class FakeFiles : IGuardedFiles
     public Result WriteText(string baseFolder, string path, string text, bool executable) => throw new NotSupportedException();
 
     public Result CreateText(string baseFolder, string path, string text) => throw new NotSupportedException();
-}
-
-/// <summary>git's two diffs held in memory; every other call is not used by the checks.</summary>
-internal sealed class FakeGit : IGitClient
-{
-    public List<DiffHunk> Staged { get; } = [];
-
-    public List<DiffHunk> WorkingTree { get; } = [];
-
-    public Error? DiffError { get; set; }
-
-    public List<(string Call, int MaxOutputBytes)> Calls { get; } = [];
-
-    public Task<Result<IReadOnlyList<DiffHunk>>> StagedDiffAsync(int maxOutputBytes, CancellationToken cancellationToken)
-    {
-        Calls.Add(("staged", maxOutputBytes));
-        return Task.FromResult(DiffError is { } error ? Result<IReadOnlyList<DiffHunk>>.Failure(error) : Result<IReadOnlyList<DiffHunk>>.Success(Staged));
-    }
-
-    public Task<Result<IReadOnlyList<DiffHunk>>> DiffAsync(int maxOutputBytes, CancellationToken cancellationToken)
-    {
-        Calls.Add(("working-tree", maxOutputBytes));
-        return Task.FromResult(DiffError is { } error ? Result<IReadOnlyList<DiffHunk>>.Failure(error) : Result<IReadOnlyList<DiffHunk>>.Success(WorkingTree));
-    }
-
-    public Task<Result<IReadOnlyList<Commit>>> LogAsync(string revision, int maxCount, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-    public Task<Result<IReadOnlyList<Commit>>> LogAsync(string revision, DateTimeOffset since, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-    public Task<Result<string>> ShowFileAsync(string revision, string path, int maxOutputBytes, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-    public Task<Result<GitHooksLocation>> HooksLocationAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
-
-    public Task<Result<Version>> VersionAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
-
-    public Task<Result<bool>> HasHeadCommitAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
-
-    public Task<Result<string?>> UserNameAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 }
 
 /// <summary>Records each status move; only <see cref="TransitionAsync"/> is used by the pre-commit check.</summary>

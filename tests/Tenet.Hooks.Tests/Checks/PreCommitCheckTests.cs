@@ -1,4 +1,5 @@
 using Tenet.Checks.FailureMessages;
+using Tenet.Checks.Targets;
 using Tenet.Core.Checks;
 using Tenet.Core.Domain;
 using Tenet.Core.Git;
@@ -18,25 +19,27 @@ public sealed class PreCommitCheckTests
 {
     private static readonly string Root = Path.Combine(Path.GetTempPath(), "tenet-pre-commit-repo");
 
+    private static readonly IReadOnlyList<DiffHunk> StagedHunks = [new DiffHunk("src/a.ts", 2, 1), new DiffHunk("docs/x.md", 1, 1)];
+
     private readonly FakeRuleFiles rules = new();
-    private readonly FakeGit git = new();
     private readonly FakeRunner runner = new();
     private readonly FakeViolations violations = new();
     private readonly FakeEnvironment environment = new();
+    private readonly FakeRuleHealth health = new();
     private readonly RecordingLogger logger = new();
     private readonly IRedactor redactor = Redactor.Create([]).Value;
+    private Result<CheckTargets> targets = Targets(["src/a.ts", "docs/x.md"]);
+    private int selections;
+    private TimeSpan left = TimeSpan.FromSeconds(1);
 
-    public PreCommitCheckTests()
-    {
-        rules.Rules.Add(FakeRuleFiles.Rule("no-db", RuleMode.Block));
-        git.Staged.AddRange([new DiffHunk("src/a.ts", 2, 1), new DiffHunk("docs/x.md", 1, 1), new DiffHunk("src/gone.ts", 4, 0)]);
-        git.WorkingTree.AddRange([new DiffHunk("src/a.ts", 2, 1), new DiffHunk("docs/x.md", 1, 1)]);
-    }
+    public PreCommitCheckTests() => rules.Rules.Add(FakeRuleFiles.Rule("no-db", RuleMode.Block));
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    // The staged selection of tenet check --staged (DECISIONS T4.6-b, W4-d T4.5 (8)): its files a rule matches, its changed
+    // lines, and the index content of the files checked from the index.
     [Fact]
-    public async Task FR10_TheStagedLinesOfTheStagedFiles_AreChecked_AsPreCommit()
+    public async Task FR10_TheStagedSelection_IsChecked_AsPreCommit()
     {
         var response = await RunAsync();
 
@@ -48,7 +51,33 @@ public sealed class PreCommitCheckTests
         Assert.Equal(["src/a.ts"], request.Files);
         Assert.True(request.ChangedLines!.Contains("src/a.ts", 2));
         Assert.False(request.ChangedLines.Contains("src/a.ts", 3));
-        Assert.Equal([("staged", IGitChanges.MaxDiffBytes), ("working-tree", IGitChanges.MaxDiffBytes)], git.Calls);
+        Assert.Equal(1, selections);
+    }
+
+    // Review F1 (DECISIONS T4.6-b): a file with unstaged changes is checked from the index, which is what the commit holds.
+    [Fact]
+    public async Task FR10_APartlyStagedFile_IsCheckedFromTheIndex()
+    {
+        targets = Targets(["src/a.ts"], new Dictionary<string, string>(StringComparer.Ordinal) { ["src/a.ts"] = "x\ndb.query()\n" });
+
+        var response = await RunAsync();
+
+        Assert.Null(response.DeveloperNotes);
+        Assert.Equal("x\ndb.query()\n", Assert.Single(runner.Requests).StagedFiles["src/a.ts"]);
+    }
+
+    // DECISIONS T4.5-a9: a selected file that could not be read from the index is a note for the developer.
+    [Fact]
+    public async Task FR10_AStagedFileThatCouldNotBeChecked_IsANote()
+    {
+        targets = Result<CheckTargets>.Success(targets.Value with
+        {
+            Notices = [new HitFilterNotice("src/a.ts", 0, "could not check src/a.ts: its staged content is over 1 MiB")],
+        });
+
+        var response = await RunAsync();
+
+        Assert.Equal("tenet: could not check src/a.ts: its staged content is over 1 MiB\n", response.DeveloperNotes);
     }
 
     // SPEC.md §4.2, §4.3: a block violation stops the commit with the developer's message, which has the tenet wrong line.
@@ -208,20 +237,6 @@ public sealed class PreCommitCheckTests
             response.DeveloperNotes);
     }
 
-    // A partly staged file differs between the index and the working tree; checking the working tree would check lines
-    // that are not being committed, so it is not checked here, and a note says so (DECISIONS T4.6-b, owner question).
-    [Fact]
-    public async Task FR10_APartlyStagedFile_IsNotChecked_AndANoteSaysSo()
-    {
-        git.WorkingTree.Clear();
-        git.WorkingTree.Add(new DiffHunk("src/a.ts", 2, 2));
-
-        var response = await RunAsync();
-
-        Assert.Empty(runner.Requests);
-        Assert.Equal("tenet: src/a.ts has changes that are not staged; it was not checked here (run tenet check --staged)\n", response.DeveloperNotes);
-    }
-
     [Fact]
     public async Task FR10_NoActiveRule_RunsNoGit()
     {
@@ -230,25 +245,28 @@ public sealed class PreCommitCheckTests
         var response = await RunAsync();
 
         Assert.Same(HookResponse.Nothing, response);
-        Assert.Empty(git.Calls);
+        Assert.Equal(0, selections);
     }
 
     [Fact]
     public async Task FR10_NoStagedFileMatchingARule_ChecksNothing()
     {
-        git.Staged.RemoveAt(0);
+        targets = Targets(["docs/x.md"]);
 
         var response = await RunAsync();
 
         Assert.Same(HookResponse.Nothing, response);
         Assert.Empty(runner.Requests);
+        Assert.Empty(health.Calls);
     }
 
-    // SPEC.md §5.2: with checks.changed_lines_only off, every line of the staged files counts.
+    // SPEC.md §5.2: with checks.changed_lines_only off the selection gives no changed lines, and every line counts.
     [Fact]
     public async Task FR10_ChangedLinesOnlyOff_ChecksEveryLine()
     {
-        await RunAsync(changedLinesOnly: false);
+        targets = Result<CheckTargets>.Success(targets.Value with { ChangedLines = null });
+
+        await RunAsync();
 
         Assert.Null(Assert.Single(runner.Requests).ChangedLines);
     }
@@ -257,12 +275,78 @@ public sealed class PreCommitCheckTests
     [Fact]
     public async Task FR10_AGitFailure_IsTheHooksFailure()
     {
-        git.DiffError = new Error(ErrorCode.ProcessOutputTooLarge, "the diff is larger than 16 MiB");
+        targets = Result<CheckTargets>.Failure(new Error(ErrorCode.ProcessOutputTooLarge, "the diff is larger than 16 MiB"));
 
         var result = await Check().RunAsync(new GitHookRequest(HookEvent.PreCommit, Root), Token);
 
         Assert.Equal(ErrorCode.ProcessOutputTooLarge, result.Error.Code);
     }
+
+    // SPEC.md §7.12 (DECISIONS W4-f T4.10-1, T4.10-5): after the check, rule health is evaluated for the rules the run
+    // touched, from their file modes, and a demotion is announced to the developer after the other notes.
+    [Fact]
+    public async Task FR17_AfterTheCheck_RuleHealth_IsEvaluated_AndADemotionIsAnnounced()
+    {
+        rules.Rules.Add(FakeRuleFiles.Rule("no-log", RuleMode.Warn));
+        Reports(RuleMode.Block);
+        health.Demotions.Add(new RuleDemotionNotice("no-db", RuleMode.Warn, 3, 5));
+
+        var response = await RunAsync();
+
+        Assert.True(response.HasBlockModeViolation);
+        Assert.Equal(new Dictionary<string, RuleMode>(StringComparer.Ordinal) { ["no-db"] = RuleMode.Block }, Assert.Single(health.Calls));
+        Assert.Equal("tenet: rule no-db demoted locally to warn (false alarms 3/5); see tenet review\n", response.DeveloperNotes);
+    }
+
+    // A bypass is a false alarm in rule health (SPEC.md §7.16), so health runs after the violations are marked bypassed.
+    [Fact]
+    public async Task FR17_RuleHealth_RunsAfterABypassIsRecorded()
+    {
+        Reports(RuleMode.Block);
+        environment.Values["TENET_BYPASS"] = "hotfix";
+        health.Demotions.Add(new RuleDemotionNotice("no-db", RuleMode.Warn, 3, 5));
+
+        var response = await RunAsync();
+
+        Assert.Single(violations.Moves);
+        Assert.Single(health.Calls);
+        Assert.EndsWith(
+            "tenet: commit allowed: TENET_BYPASS (1 violation(s) recorded as bypassed)\ntenet: rule no-db demoted locally to warn (false alarms 3/5); see tenet review\n",
+            response.DeveloperNotes,
+            StringComparison.Ordinal);
+    }
+
+    // A demotion is never shown to a model (SPEC.md §7.12; DECISIONS T4.6-e): when an agent runs the commit it is logged.
+    [Fact]
+    public async Task FR17_WhenAnAgentRunsTheCommit_ADemotionIsLogged_NotPrinted()
+    {
+        Reports(RuleMode.Warn);
+        environment.Values["CLAUDECODE"] = "1";
+        health.Demotions.Add(new RuleDemotionNotice("no-db", RuleMode.Warn, 3, 5));
+
+        var response = await RunAsync();
+
+        Assert.Single(health.Calls);
+        Assert.Null(response.DeveloperNotes);
+        Assert.Contains(logger.Entries, entry => entry.Message.Contains("rule no-db demoted locally to warn", StringComparison.Ordinal));
+    }
+
+    // SPEC.md §3.3: with less than 200 ms of work time left, health is skipped and the check's result stands.
+    [Fact]
+    public async Task FR17_WithLessThan200MsLeft_RuleHealth_IsSkipped()
+    {
+        Reports(RuleMode.Block);
+        left = TimeSpan.FromMilliseconds(199);
+
+        var response = await RunAsync();
+
+        Assert.True(response.HasBlockModeViolation);
+        Assert.Empty(health.Calls);
+    }
+
+    private static Result<CheckTargets> Targets(string[] files, Dictionary<string, string>? staged = null) =>
+        Result<CheckTargets>.Success(new CheckTargets(
+            files, ChangedLines.FromDiff(StagedHunks, files, []), staged ?? new Dictionary<string, string>(StringComparer.Ordinal)));
 
     [Fact]
     public async Task FR10_ARulesFolderFailure_IsTheHooksFailure()
@@ -277,12 +361,25 @@ public sealed class PreCommitCheckTests
     private void Reports(RuleMode mode) => runner.Result = Result<CheckRunResult>.Success(
         new CheckRunResult([FakeRunner.Reported(7, "no-db", "src/a.ts", 2, mode)], [], [], ["no-db"]));
 
-    private PreCommitCheck Check(bool changedLinesOnly = true) =>
-        new(Root, rules, git, runner, violations, new FailureMessageRenderer(), redactor, environment, changedLinesOnly, logger);
+    private PreCommitCheck Check() => new(
+        Root,
+        rules,
+        _ =>
+        {
+            selections++;
+            return Task.FromResult(targets);
+        },
+        runner,
+        violations,
+        new FailureMessageRenderer(),
+        redactor,
+        environment,
+        new RuleHealthStep(health, () => left, logger),
+        logger);
 
-    private async Task<HookResponse> RunAsync(bool changedLinesOnly = true)
+    private async Task<HookResponse> RunAsync()
     {
-        var result = await Check(changedLinesOnly).RunAsync(new GitHookRequest(HookEvent.PreCommit, Root), Token);
+        var result = await Check().RunAsync(new GitHookRequest(HookEvent.PreCommit, Root), Token);
         Assert.True(result.IsSuccess, result.IsSuccess ? "" : result.Error.Message);
         return result.Value;
     }

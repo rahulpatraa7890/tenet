@@ -5,6 +5,7 @@ using Tenet.Core.Processes;
 using Tenet.Core.Repository;
 using Tenet.Core.Results;
 using Tenet.Hooks;
+using Tenet.Hooks.Checks;
 using Tenet.Hooks.ClaudeCode;
 using Tenet.Hooks.Git;
 
@@ -250,10 +251,10 @@ internal static class HookCompositionRoot
         FormattableString.Invariant($"it did not finish within checks.timeout_ms ({timeoutMs} ms); nothing more was done."));
 
     // SPEC.md §3.1: each event's work. Post-tool-use checks the edit first, then captures when at least 300 ms of work time
-    // remain (SPEC.md §3.3; DECISIONS W4-f T4.6-2); the handoff (T5.4, 300 ms) and rule health (T4.10, 200 ms, last) are
-    // added to its later steps by their tasks. Pre-commit checks the staged lines (T4.6); rule health after it comes with
-    // T4.10. Stop and post-commit then start `tenet learn` detached when learning.auto is on (DECISIONS P2-32 (e)); without
-    // a starter (tests) they do not.
+    // remain (SPEC.md §3.3; DECISIONS W4-f T4.6-2), and evaluates rule health last when at least 200 ms remain (T4.10-1);
+    // the handoff (T5.4, 300 ms, before rule health) is added by its task. Pre-commit checks the staged selection of
+    // tenet check --staged, then evaluates rule health the same way (T4.6-h). Stop and post-commit then start `tenet learn`
+    // detached when learning.auto is on (DECISIONS P2-32 (e)); without a starter (tests) they do not.
     private static HookEventRouter Router(RepositoryGraph graph, HookSettings settings, Func<TimeSpan> timeLeft)
     {
         HookWork stop = graph.Session.RunAsync;
@@ -265,15 +266,27 @@ internal static class HookCompositionRoot
             postCommit = learn.After(postCommit);
         }
 
-        // The checks are built only for the event that runs them.
-        HookWork postToolUse = (request, cancellationToken) => new PostToolUseWork(
-                graph.EditCheck(settings.AstGrep, MaximumHookTime).RunAsync,
-                [new HookFollowUp("capture", CaptureMinimumTimeLeft, (step, token) => CaptureOnlyAsync(graph, step, token))],
-                timeLeft,
-                graph.CreateLogger<PostToolUseWork>())
-            .RunAsync(request, cancellationToken);
+        // The checks are built only for the event that runs them; the rules a check touched go to rule health, run last.
+        HookWork postToolUse = (request, cancellationToken) =>
+        {
+            var touched = new TouchedRules();
+            var health = graph.HealthStep(timeLeft);
+            return new PostToolUseWork(
+                    graph.EditCheck(settings.AstGrep, MaximumHookTime, touched).RunAsync,
+                    [
+                        new HookFollowUp("capture", CaptureMinimumTimeLeft, (step, token) => CaptureOnlyAsync(graph, step, token)),
+                        new HookFollowUp("rule health", RuleHealthStep.MinimumTimeLeft, async (_, token) =>
+                        {
+                            await health.EvaluateAsync(touched.FileModes, token).ConfigureAwait(false);
+                            return Result.Success();
+                        }),
+                    ],
+                    timeLeft,
+                    graph.CreateLogger<PostToolUseWork>())
+                .RunAsync(request, cancellationToken);
+        };
         HookWork preCommit = (request, cancellationToken) =>
-            graph.PreCommit(settings.AstGrep, MaximumHookTime, settings.Environment).RunAsync(request, cancellationToken);
+            graph.PreCommit(settings.AstGrep, MaximumHookTime, settings.Environment, graph.HealthStep(timeLeft)).RunAsync(request, cancellationToken);
 
         return new HookEventRouter(new Dictionary<HookEvent, HookWork>
         {

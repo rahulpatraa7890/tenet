@@ -1,7 +1,7 @@
-using Microsoft.Extensions.Logging;
+﻿using Microsoft.Extensions.Logging;
+using Tenet.Checks.Targets;
 using Tenet.Core.Checks;
 using Tenet.Core.Domain;
-using Tenet.Core.Git;
 using Tenet.Core.Hooks;
 using Tenet.Core.Processes;
 using Tenet.Core.Redaction;
@@ -12,14 +12,15 @@ using Tenet.Core.Text;
 namespace Tenet.Hooks.Checks;
 
 /// <summary>
-/// <c>tenet hook git pre-commit</c> (SPEC.md §3.1, §4.2, §4.3, §7.8, §7.16; FR-10, FR-11, FR-21): the staged lines of the
-/// staged files some rule matches, from the hardened staged diff (16 MiB, DECISIONS W4-d T4.3 (5)), recorded with the
-/// source <c>pre-commit</c>. The message is for the developer, or for the model when an agent runs the commit (Claude Code
-/// sets <c>CLAUDECODE=1</c> in its Bash tool; DECISIONS W4-f T4.6-1). Notices and rule files that do not load are printed
-/// for the developer (T4.6-4). <c>TENET_BYPASS</c> with a reason marks the block violations <c>bypassed</c> and lets the
-/// commit go on (DECISIONS W4-d T4.6 (2), (3)), except when an agent runs the commit (T4.6-Q1); then the notes are logged, not
-/// printed (T4.6-e). A file with unstaged changes is not checked from the working tree, which
-/// is not what is committed; a note says so (DECISIONS T4.6-b). No LLM is involved (R-ARCH-5).
+/// <c>tenet hook git pre-commit</c> (SPEC.md §3.1, §4.2, §4.3, §7.8, §7.12, §7.16; FR-10, FR-11, FR-17, FR-21): the staged
+/// selection of <c>tenet check --staged</c> (the staged lines; a file with unstaged changes too is checked from the index,
+/// which is what the commit holds; DECISIONS T4.6-b, W4-d T4.5 (8)), narrowed to the files some rule matches, recorded with
+/// the source <c>pre-commit</c>. The message is for the developer, or for the model when an agent runs the commit (Claude
+/// Code sets <c>CLAUDECODE=1</c> in its Bash tool; DECISIONS W4-f T4.6-1). Notices and rule files that do not load are
+/// printed for the developer (T4.6-4). <c>TENET_BYPASS</c> with a reason marks the block violations <c>bypassed</c> and lets
+/// the commit go on (DECISIONS W4-d T4.6 (2), (3)), except when an agent runs the commit (T4.6-Q1); then the notes are
+/// logged, not printed (T4.6-e). Rule health runs last, for the rules the run touched, and a demotion is announced as a
+/// note (T4.10-5). No LLM is involved (R-ARCH-5).
 /// </summary>
 public sealed partial class PreCommitCheck
 {
@@ -34,49 +35,51 @@ public sealed partial class PreCommitCheck
 
     private readonly string repoRoot;
     private readonly IRuleFileStore rules;
-    private readonly IGitClient git;
+    private readonly Func<CancellationToken, Task<Result<CheckTargets>>> stagedTargets;
     private readonly ICheckRunner runner;
     private readonly IViolationStore violations;
     private readonly IFailureMessageRenderer renderer;
     private readonly IRedactor redactor;
     private readonly IEnvironmentVariables environment;
-    private readonly bool changedLinesOnly;
+    private readonly RuleHealthStep health;
     private readonly ILogger logger;
 
     /// <summary>
-    /// Creates the pre-commit check of the repository at <paramref name="repoRoot"/>. <paramref name="runner"/> attributes
-    /// each violation to the recorded AI edit's model (SPEC.md §7.9).
+    /// Creates the pre-commit check of the repository at <paramref name="repoRoot"/>. <paramref name="stagedTargets"/> gives
+    /// the staged selection (<c>tenet check --staged</c>, with <c>checks.changed_lines_only</c> applied); <paramref name="runner"/>
+    /// attributes each violation to the recorded AI edit's model (SPEC.md §7.9).
     /// </summary>
     public PreCommitCheck(
         string repoRoot,
         IRuleFileStore rules,
-        IGitClient git,
+        Func<CancellationToken, Task<Result<CheckTargets>>> stagedTargets,
         ICheckRunner runner,
         IViolationStore violations,
         IFailureMessageRenderer renderer,
         IRedactor redactor,
         IEnvironmentVariables environment,
-        bool changedLinesOnly,
+        RuleHealthStep health,
         ILogger logger)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repoRoot);
         ArgumentNullException.ThrowIfNull(rules);
-        ArgumentNullException.ThrowIfNull(git);
+        ArgumentNullException.ThrowIfNull(stagedTargets);
         ArgumentNullException.ThrowIfNull(runner);
         ArgumentNullException.ThrowIfNull(violations);
         ArgumentNullException.ThrowIfNull(renderer);
         ArgumentNullException.ThrowIfNull(redactor);
         ArgumentNullException.ThrowIfNull(environment);
+        ArgumentNullException.ThrowIfNull(health);
         ArgumentNullException.ThrowIfNull(logger);
         this.repoRoot = repoRoot;
         this.rules = rules;
-        this.git = git;
+        this.stagedTargets = stagedTargets;
         this.runner = runner;
         this.violations = violations;
         this.renderer = renderer;
         this.redactor = redactor;
         this.environment = environment;
-        this.changedLinesOnly = changedLinesOnly;
+        this.health = health;
         this.logger = logger;
     }
 
@@ -98,45 +101,29 @@ public sealed partial class PreCommitCheck
             return Respond(HookResponse.Nothing, notes);
         }
 
-        var staged = await git.StagedDiffAsync(IGitChanges.MaxDiffBytes, cancellationToken).ConfigureAwait(false);
-        if (!staged.IsSuccess)
+        var selected = await stagedTargets(cancellationToken).ConfigureAwait(false);
+        if (!selected.IsSuccess)
         {
-            return Result<HookResponse>.Failure(staged.Error);
+            return Result<HookResponse>.Failure(selected.Error);
         }
 
-        // A hunk that only removes lines covers no line, so a deleted file is not checked (SPEC.md §7.8 step 3).
+        // Only the staged files some rule matches are checked; a deleted file is not selected (SPEC.md §7.8 step 3).
         var matchers = active.Select(rule => RuleFileMatcher.For(rule.Check)).ToList();
-        var files = staged.Value
-            .Where(hunk => hunk.LineCount > 0)
-            .Select(hunk => hunk.File)
-            .Distinct(StringComparer.Ordinal)
-            .Where(file => matchers.Any(matcher => matcher.Matches(file)))
-            .ToList();
+        bool Matched(string file) => matchers.Any(matcher => matcher.Matches(file));
+        var targets = selected.Value;
+        notes.AddRange(targets.Notices.Where(notice => Matched(notice.File)).Select(notice => notice.Message));
+        var files = targets.Files.Where(Matched).ToList();
         if (files.Count == 0)
         {
             return Respond(HookResponse.Nothing, notes);
         }
 
-        var workingTree = await git.DiffAsync(IGitChanges.MaxDiffBytes, cancellationToken).ConfigureAwait(false);
-        if (!workingTree.IsSuccess)
-        {
-            return Result<HookResponse>.Failure(workingTree.Error);
-        }
-
-        var partly = files.Where(file => !SameHunks(staged.Value, workingTree.Value, file)).ToHashSet(StringComparer.Ordinal);
-        notes.AddRange(partly.Select(file => $"{file} has changes that are not staged; it was not checked here (run tenet check --staged)"));
-        var checkedFiles = files.Where(file => !partly.Contains(file)).ToList();
-        if (checkedFiles.Count == 0)
-        {
-            return Respond(HookResponse.Nothing, notes);
-        }
-
-        var changed = changedLinesOnly
-            ? ChangedLines.FromDiff(staged.Value, checkedFiles, [.. checkedFiles.Select(file => new GitIndexEntry(file, false))])
-            : null;
         var run = await runner.RunAsync(
             new CheckRunRequest(
-                repoRoot, active, checkedFiles, changed, ViolationSource.PreCommit, null, null, null, FindUnusedSuppressions: false),
+                repoRoot, active, files, targets.ChangedLines, ViolationSource.PreCommit, null, null, null, FindUnusedSuppressions: false)
+            {
+                StagedFiles = targets.StagedFiles,
+            },
             cancellationToken).ConfigureAwait(false);
         if (!run.IsSuccess)
         {
@@ -144,10 +131,28 @@ public sealed partial class PreCommitCheck
         }
 
         notes.AddRange(run.Value.Notices.Select(notice => notice.Line > 0 ? $"{notice.File}:{notice.Line}: {notice.Message}" : notice.Message));
-        var reported = run.Value.Reported;
+        var response = await RespondToViolationsAsync(run.Value.Reported, notes, cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccess)
+        {
+            return Result<HookResponse>.Failure(response.Error);
+        }
+
+        // Rule health last, after a bypass is recorded (a bypass counts as a false alarm; SPEC.md §7.12, §7.16).
+        var touched = new TouchedRules();
+        touched.Record(active, run.Value.CheckedRuleIds);
+        var demotions = await health.EvaluateAsync(touched.FileModes, cancellationToken).ConfigureAwait(false);
+        notes.AddRange(demotions.Select(demotion => demotion.Text["tenet: ".Length..]));
+        return Respond(response.Value, notes);
+    }
+
+    // The message of the reported violations; a commit with block violations stops unless TENET_BYPASS with a reason lets it go
+    // on, which marks them bypassed.
+    private async Task<Result<HookResponse>> RespondToViolationsAsync(
+        IReadOnlyList<ReportedViolation> reported, List<string> notes, CancellationToken cancellationToken)
+    {
         if (reported.Count == 0)
         {
-            return Respond(HookResponse.Nothing, notes);
+            return Result<HookResponse>.Success(HookResponse.Nothing);
         }
 
         var audience = AgentRunsTheCommit ? FailureAudience.Model : FailureAudience.Developer;
@@ -155,12 +160,12 @@ public sealed partial class PreCommitCheck
         var blocking = reported.Where(violation => violation.Mode == RuleMode.Block).Select(violation => violation.Item.ViolationId).ToList();
         if (blocking.Count == 0)
         {
-            return Respond(HookResponse.Violations(message, hasBlockModeViolation: false), notes);
+            return Result<HookResponse>.Success(HookResponse.Violations(message, hasBlockModeViolation: false));
         }
 
         if (BypassReason(notes) is not { } reason)
         {
-            return Respond(HookResponse.Violations(message, hasBlockModeViolation: true), notes);
+            return Result<HookResponse>.Success(HookResponse.Violations(message, hasBlockModeViolation: true));
         }
 
         var bypassed = await violations.TransitionAsync(blocking, ViolationStatus.Bypassed, reason, cancellationToken).ConfigureAwait(false);
@@ -171,12 +176,8 @@ public sealed partial class PreCommitCheck
 
         Bypassed(logger, blocking.Count);
         notes.Add(FormattableString.Invariant($"commit allowed: {BypassVariable} ({blocking.Count} violation(s) recorded as bypassed)"));
-        return Respond(HookResponse.Violations(message, hasBlockModeViolation: false), notes);
+        return Result<HookResponse>.Success(HookResponse.Violations(message, hasBlockModeViolation: false));
     }
-
-    // The staged hunks of a file equal its hunks against the working tree only when nothing in it is left unstaged.
-    private static bool SameHunks(IReadOnlyList<DiffHunk> staged, IReadOnlyList<DiffHunk> workingTree, string file) =>
-        staged.Where(hunk => hunk.File == file).SequenceEqual(workingTree.Where(hunk => hunk.File == file));
 
     // The redacted reason of TENET_BYPASS, cut to 500 UTF-16 code units without splitting a surrogate pair; null when it is
     // unset, or blank (then a note says it is not honoured). The reason is never logged.
