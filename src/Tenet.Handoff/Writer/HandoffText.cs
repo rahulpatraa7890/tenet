@@ -35,12 +35,20 @@ public static class HandoffText
     private const string LineBreak = " ⏎ ";
     private const string UnknownModel = "unknown";
 
+    // The shortest tool word a session can have (ColumnValues.AiTool: "claude-code", "cursor").
+    private const string ShortestToolWord = "cursor";
+
+    // The smallest value a field can have: one character, shorter than the three bytes of NoData.
+    private const string SmallestValue = "x";
+
     /// <summary>
-    /// The most sections the file can hold: even the smallest section (one-character id, tool and model, no data) does not
-    /// fit more often than this in <see cref="MaxBytes"/>, so the writer reads no more rows (T5.4 review).
+    /// The most sections the file can hold: even the smallest section (a one-character session id, model and field, and the
+    /// shortest tool word) does not fit more often than this in <see cref="MaxBytes"/>, so the writer reads no more rows
+    /// (T5.4 review; DECISIONS T5.4-a4, owner 2026-12-18).
     /// </summary>
-    public static readonly int MaxSections =
-        MaxBytes / Encoding.UTF8.GetByteCount(Section("x", "x", "x", DateTimeOffset.UnixEpoch, NoData, NoData, NoData, NoData, NoData));
+    public static readonly int MaxSections = MaxBytes / Encoding.UTF8.GetByteCount(Section(
+        SmallestValue, ShortestToolWord, SmallestValue, DateTimeOffset.UnixEpoch,
+        SmallestValue, SmallestValue, SmallestValue, SmallestValue, SmallestValue));
 
     /// <summary>
     /// The file for <paramref name="sections"/>, given newest first: as many of the newest as fit in <see cref="MaxBytes"/>;

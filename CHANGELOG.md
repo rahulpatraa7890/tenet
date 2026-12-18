@@ -294,7 +294,7 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   with no data is `—`. Every field is written on one line: line breaks become ` ⏎ `, and control and invisible format
   characters are written as visible escapes; every text is redacted. At most 20 done items, 50 files and 300
   characters per item are written, and the file is at most 64 KiB (the oldest sessions are left out first). The file is
-  replaced in one step and never written through a link. The hook updates it only when at least 300 ms of its time are left; a skip, a failure or running out of time is only logged and never changes the hook's result.
+  replaced in one step and never written through a link. The hook updates it only when at least 300 ms of its time are left and the hook does not block the edit; a skip or a failure is only logged and never changes the hook's result.
   No LLM is called. `.tenet/HANDOFF.md` stays git-ignored unless `handoff.commit` is on.
 - `tenet handoff` prints the current handoff, rendered from the database in the same format, and writes nothing. With
   no session in the last 7 days (or no database yet) it prints `# Handoff` and `No session in the last 7 days.` (exit

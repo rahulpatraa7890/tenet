@@ -90,7 +90,7 @@ public sealed class HandoffUpdateTests
     [Fact]
     public async Task FR14_After_RunsTheHandoffAfterTheWork_AndKeepsTheWorksResult()
     {
-        var response = HookResponse.Violations("tenet: a violation", hasBlockModeViolation: true);
+        var response = HookResponse.Violations("tenet: a violation", hasBlockModeViolation: false);
         HookWork work = (_, _) =>
         {
             calls.Add("capture");
@@ -165,13 +165,31 @@ public sealed class HandoffUpdateTests
         Assert.Empty(calls);
     }
 
-    // A handoff stopped by the budget (an OperationCanceledException) is only logged: the capture's result is kept, so a
-    // successful capture never turns into a fail-open exit.
+    // Owner, 2026-12-18 (DECISIONS T5.4-a6): when the work's result is a block (exit 2), the handoff is skipped and only
+    // logged, so a slow handoff (SQLite ignores cancellation) can never turn a block into a fail-open exit.
+    [Fact]
+    public async Task FR14_After_ABlockResult_SkipsTheHandoff_AndKeepsTheBlock()
+    {
+        var response = HookResponse.Violations("tenet: a violation", hasBlockModeViolation: true);
+        HookWork work = (_, _) =>
+        {
+            calls.Add("capture");
+            return Task.FromResult(Result<HookResponse>.Success(response));
+        };
+
+        var result = await Update().After(work, Plenty)(Agent, Token);
+
+        Assert.Same(response, result.Value);
+        Assert.Equal(["capture"], calls);
+    }
+
+    // A handoff stopped by a lowered checks.timeout_ms (an OperationCanceledException) is only logged: the capture's
+    // result is kept, so a successful capture never turns into a fail-open exit.
     [Fact]
     public async Task FR14_After_ACancelledHandoff_KeepsTheWorksResult()
     {
         writer.Throws = new OperationCanceledException();
-        var response = HookResponse.Violations("tenet: a violation", hasBlockModeViolation: true);
+        var response = HookResponse.Violations("tenet: a violation", hasBlockModeViolation: false);
         HookWork work = (_, _) => Task.FromResult(Result<HookResponse>.Success(response));
 
         var result = await Update().After(work, Plenty)(Agent, Token);

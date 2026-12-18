@@ -191,11 +191,13 @@ public sealed class HandoffTextTests
     }
 
     // T5.4 review: the writer reads at most MaxSections rows. Even of the smallest possible sections, one more than that
-    // does not fit in 64 KiB, so the limit never leaves out a section that would have been written.
+    // does not fit in 64 KiB, so the limit never leaves out a section that would have been written. The smallest section
+    // has one-character fields (smaller than the three-byte "—" of no data) and the shortest tool word, "cursor"
+    // (owner, 2026-12-18).
     [Fact]
     public void FR14_MaxSections_IsMoreThanTheFileCanHold()
     {
-        var smallest = new HandoffSection("x", "x", R("x"), Updated, null, [], null, [], []);
+        var smallest = new HandoffSection("x", "cursor", R("x"), Updated, R("x"), [R("x")], R("x"), [R("x")], [R("x")]);
 
         var text = HandoffText.Render([.. Enumerable.Repeat(smallest, HandoffText.MaxSections + 1)]);
 

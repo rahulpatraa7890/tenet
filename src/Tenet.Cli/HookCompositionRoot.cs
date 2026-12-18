@@ -248,11 +248,10 @@ internal static class HookCompositionRoot
         FormattableString.Invariant($"it did not finish within checks.timeout_ms ({timeoutMs} ms); nothing more was done."));
 
     // SPEC.md §3.1: each event's work; pre-commit checks come with the check runner (Phase 4). Post-tool-use and stop
-    // capture, then rewrite the handoff (§7.10; DECISIONS W4-f T5.4-1) when at least 300 ms of work time are left (§3.3;
-    // DECISIONS T5.4-a6); a skip, a failure or a stop by the budget is only logged. T4.6 moves the post-tool-use handoff
-    // into its step list after the checks. Stop and
-    // post-commit then start `tenet learn` detached when learning.auto is on (DECISIONS P2-32 (e)); without a starter
-    // (tests) they do not.
+    // capture, then rewrite the handoff (§7.10; DECISIONS W4-f T5.4-1) when at least 300 ms of work time are left and the
+    // result is not a block (§3.3; DECISIONS T5.4-a6); a skip, a failure or a stop by the budget is only logged. T4.6
+    // moves the post-tool-use handoff into its step list after the checks. Stop and post-commit then start `tenet learn`
+    // detached when learning.auto is on (DECISIONS P2-32 (e)); without a starter (tests) they do not.
     private static HookEventRouter Router(RepositoryGraph graph, IDetachedTenetStarter? learnStarter, Func<TimeSpan> timeLeft)
     {
         var handoff = graph.Handoff();
