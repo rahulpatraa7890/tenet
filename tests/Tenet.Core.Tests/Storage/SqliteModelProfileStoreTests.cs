@@ -6,7 +6,8 @@ namespace Tenet.Core.Tests.Storage;
 // SPEC.md §7.9 and DECISIONS W4-f T5.2-1, T5.2-2: model profiles are a query over violations inside IModelProfileStore,
 // not a SQL view. Breaks are distinct (model, rule, file, content_hash) groups of warn and block violations with a known
 // model in the window; when any row of the (rule, file, content_hash) group of rule health (§7.12), of any model, is
-// marked wrong, not_wanted, suppressed or bypassed, it is no break for any model (T5.2-13). Fixes are the groups whose newest row is fixed; last seen is the newest ts.
+// marked wrong, not_wanted, suppressed or bypassed, it is no break for any model (T5.2-13). Fixes are the groups whose
+// newest row is fixed; last seen is the newest ts.
 public sealed class SqliteModelProfileStoreTests : IAsyncLifetime
 {
     private const int WindowDays = 30;
@@ -117,6 +118,23 @@ public sealed class SqliteModelProfileStoreTests : IAsyncLifetime
         var profiles = await store.ListAsync(Now, WindowDays, Token);
 
         Assert.Equal([new ModelRuleProfile("opus", "no-db", 1, 0, Now.AddDays(-5))], profiles.Value);
+    }
+
+    // DECISIONS T5.2-13: only a mark on a warn or block row of the same (rule, file, content_hash) group in the window
+    // excludes a break; a mark in another file, before the window or on a shadow row does not.
+    [Theory]
+    [InlineData("src/b.ts", RuleMode.Warn, 3)]
+    [InlineData("src/a.ts", RuleMode.Warn, WindowDays + 1)]
+    [InlineData("src/a.ts", RuleMode.Shadow, 3)]
+    public async Task FR13_Profiles_CountABreak_WhenTheMarkIsOutsideItsGroupWindowOrModes(
+        string markedFile, RuleMode markedMode, int markedDaysAgo)
+    {
+        await AddAsync("opus", "no-db", markedMode, ViolationStatus.Wrong, Now.AddDays(-markedDaysAgo), TestKeys.ContentHash, ViolationSource.Check, markedFile);
+        await AddAsync("opus", "no-db", RuleMode.Warn, ViolationStatus.Open, Now.AddDays(-2), TestKeys.ContentHash, ViolationSource.Hook);
+
+        var profiles = await store.ListAsync(Now, WindowDays, Token);
+
+        Assert.Equal([new ModelRuleProfile("opus", "no-db", 1, 0, Now.AddDays(-2))], profiles.Value);
     }
 
     // DECISIONS W4-f T5.2-2: a fix is a group whose newest row is fixed; an older fixed row followed by an open one is not.

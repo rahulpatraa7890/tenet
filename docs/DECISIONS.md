@@ -9,7 +9,8 @@ owner's approval before merge.
 ## Decided by the owner on 2026-12-18 (T5.2 `tenet profiles` output questions, branch `task/T5.2`): T5.2-5 … T5.2-13
 
 Building `tenet profiles` on W4-f T5.2-2 … T5.2-4 needed the answers below, where SPEC §7.9 was silent. The agent asked
-eight questions (Q1 … Q8), each with a recommendation; the owner accepted all eight recommendations on 2026-12-18. T5.2-13 answers finding F1 of the independent review of `task/T5.2`.
+eight questions (Q1 … Q8), each with a recommendation; the owner accepted all eight recommendations on 2026-12-18.
+T5.2-13 answers finding F1 of the independent review of `task/T5.2`.
 
 | # | Decision | Reason | Recorded in |
 |---|---|---|---|

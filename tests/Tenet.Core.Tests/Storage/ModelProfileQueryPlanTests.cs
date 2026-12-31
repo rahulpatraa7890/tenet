@@ -8,10 +8,11 @@ namespace Tenet.Core.Tests.Storage;
 // whose leading columns are the rule, file and content hash and which holds ts, mode and status, so the groups come
 // in index order and no temporary b-tree sorts the whole table (only each group's few rows are ordered by model and
 // time); the model column is read from the table row. Whether any row of a (rule_id, file, content_hash) group is marked,
-// whatever its model (DECISIONS T5.2-13), is a search of the same covering index per group. Measured once on 100,000 rows (debug build, one developer
-// machine): about 2.3 s, against 0.6 s for the covering health query. A covering index with model would need a new
-// migration and is not part of T5.2 (reported to the owner). The plan is asserted, not a wall-clock limit, because CI
-// machines are noisy.
+// whatever its model (DECISIONS T5.2-13), is a search of the same covering index per group. The query before T5.2-13,
+// without that search, was measured once on 100,000 rows (debug build, one developer machine): about 2.3 s, against
+// 0.6 s for the covering health query; the current query was not measured again. A covering index with model would need
+// a new migration and is not part of T5.2 (reported to the owner). The plan is asserted, not a wall-clock limit,
+// because CI machines are noisy.
 public sealed class ModelProfileQueryPlanTests
 {
     private const int Rows = 100_000;
