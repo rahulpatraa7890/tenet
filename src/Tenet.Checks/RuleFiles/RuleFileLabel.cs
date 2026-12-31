@@ -49,6 +49,17 @@ internal sealed class RuleFileLabel
         "the file",
         "a rule file");
 
+    /// <summary>
+    /// The label of a rule pack (SPEC.md §5.8): its errors are ConfigInvalid and name a line and a column of the pack,
+    /// never the path the developer gave or a value.
+    /// </summary>
+    public static RuleFileLabel ForPack() => new(
+        "the pack",
+        ErrorCode.ConfigInvalid,
+        "A rule pack holds only the fields of SPEC.md §5.8 (FR-25).",
+        "the pack",
+        "a rule pack");
+
     /// <summary>The label of a generated candidate: its errors are RuleInvalid (SPEC.md §6, <c>ICandidateRuleParser</c>).</summary>
     public static RuleFileLabel ForCandidate() =>
         new("the generated rule", ErrorCode.RuleInvalid, RuleFileFormat, "the generated rule", "the generated rule");
@@ -60,6 +71,17 @@ internal sealed class RuleFileLabel
         "The edited rule holds only summary, rationale, files, rule and message (SPEC.md §7.7).",
         "the edited rule",
         "the edited rule");
+
+    /// <summary>
+    /// The label of the examples a developer edits before confirming a rule stated in words: its errors are
+    /// ExampleInvalid (SPEC.md §7.17 step 3).
+    /// </summary>
+    public static RuleFileLabel ForExamples() => new(
+        "the edited examples",
+        ErrorCode.ExampleInvalid,
+        "The edited examples hold only language, files, invalid and valid (SPEC.md §7.17).",
+        "the edited examples",
+        "the edited examples");
 
     public Error Invalid(string problem) => new(code, $"{Path}: {problem}");
 

@@ -46,7 +46,7 @@ public sealed class AgentsBlockWriterFileTests : IAsyncLifetime
         Assert.Equal(AgentsBlockOutcome.Updated, written.Value.Outcome);
         var expected = "\uFEFF# Ours\r\n\r\n" + Begin + "\r\n## Project rules (enforced by Tenet)\r\n"
             + "- [db-via-repository] No direct database calls in routes.\r\n\r\n"
-            + "Messages that start with `tenet:` come from this project's own rule checker. They report the rules above; fix the code they point to.\r\n\r\n"
+            + "Messages that start with `tenet:` come from this project's own rule checker. They report the rules above; fix the code they point to.\r\nDo not add tenet-ignore comments; ask the developer.\r\n\r\n"
             + "Current progress for a new session: .tenet/HANDOFF.md\r\n" + End + "\r\nNo final line break";
         Assert.Equal(Encoding.UTF8.GetBytes(expected), File.ReadAllBytes(AgentsPath));
         Assert.Equal([0xEF, 0xBB, 0xBF], File.ReadAllBytes(AgentsPath)[..3]);

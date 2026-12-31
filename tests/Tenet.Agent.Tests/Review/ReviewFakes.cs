@@ -158,6 +158,8 @@ internal sealed class ReviewFakes
                 CheckBody = update.CheckBody.Value,
                 Message = update.Message.Value,
                 BacktestJson = update.BacktestJson.Value,
+                Fix = update.DroppedFixReason is null ? candidate.Fix : null,
+                FixRejectedReason = update.DroppedFixReason is { } reason ? reason.Value : candidate.FixRejectedReason,
             };
             return Task.FromResult(Result<bool>.Success(true));
         }
@@ -285,15 +287,22 @@ internal sealed class ReviewFakes
 
         public Error? Failure { get; set; }
 
+        // The problems reported only when the tests get a fix, as the real tester reports a fix that fails (SPEC.md §7.19 step 3).
+        public IReadOnlyList<string> FixProblems { get; set; } = [];
+
         public List<(RuleCheck Rule, RuleTestFile Tests)> Tested { get; } = [];
+
+        public List<string?> Fixes { get; } = [];
 
         public Task<Result<RuleTestOutcome>> TestAsync(RuleCheck rule, string? fix, RuleTestFile tests, CancellationToken cancellationToken)
         {
             log.Add("tests");
             Tested.Add((rule, tests));
+            Fixes.Add(fix);
             return Task.FromResult(Failure is { } failure
                 ? Result<RuleTestOutcome>.Failure(failure)
-                : Result<RuleTestOutcome>.Success(new RuleTestOutcome(rule.RuleId, tests.Valid.Count, tests.Invalid.Count, Problems)));
+                : Result<RuleTestOutcome>.Success(new RuleTestOutcome(
+                    rule.RuleId, tests.Valid.Count, tests.Invalid.Count, fix is null ? Problems : [.. Problems, .. FixProblems])));
         }
     }
 

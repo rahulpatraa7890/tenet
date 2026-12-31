@@ -9,11 +9,16 @@ namespace Tenet.Core.Hooks;
 /// <param name="SessionId">The tool's id for the session.</param>
 /// <param name="TranscriptPath">The session's transcript file as the tool gave it, or null when the payload has none.</param>
 /// <param name="Model">The model the payload names (session start, model switch), or null when it names none (SPEC.md §7.9).</param>
+/// <param name="Edit">
+/// The file edit a post-tool-use call reports (SPEC.md §3.1: the <c>Edit</c> and <c>Write</c> tools), or null when the call
+/// is not about an edit.
+/// </param>
 public sealed record AgentHookRequest(
     HookEvent Event,
     string WorkingDirectory,
     AiTool Tool,
     string SessionId,
     string? TranscriptPath,
-    string? Model)
+    string? Model,
+    HookEdit? Edit = null)
     : HookRequest(Event, WorkingDirectory);

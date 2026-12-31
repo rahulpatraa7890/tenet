@@ -13,13 +13,20 @@ using Tenet.Capture.Ingest;
 using Tenet.Capture.Sync;
 using Tenet.Checks.AstGrep;
 using Tenet.Checks.Conflicts;
+using Tenet.Checks.FailureMessages;
+using Tenet.Checks.HitFilters;
 using Tenet.Checks.Health;
 using Tenet.Checks.RuleFiles;
 using Tenet.Checks.RuleTests;
+using Tenet.Checks.Runs;
+using Tenet.Checks.Targets;
 using Tenet.Cli.Editing;
 using Tenet.Cli.Init;
+using Tenet.Cli.Learn;
 using Tenet.Core.Capture;
+using Tenet.Core.Checks;
 using Tenet.Core.Config;
+using Tenet.Core.Generation;
 using Tenet.Core.Git;
 using Tenet.Core.Processes;
 using Tenet.Core.Redaction;
@@ -28,8 +35,11 @@ using Tenet.Core.Results;
 using Tenet.Core.Storage;
 using Tenet.Core.Time;
 using Tenet.Handoff.AgentsBlock;
+using Tenet.Hooks;
 using Tenet.Hooks.Capture;
+using Tenet.Hooks.Checks;
 using Tenet.Hooks.Learning;
+using Tenet.Profiles.Attribution;
 using Tenet.Profiles.Models;
 
 namespace Tenet.Cli;
@@ -227,6 +237,57 @@ internal sealed class RepositoryGraph : IDisposable
     }
 
     /// <summary>
+    /// Reads what <c>tenet learn --rule</c> was given (SPEC.md §7.17 step 1; DECISIONS P3-11 j, n): the statement and the
+    /// example files, redacted with this repository's patterns and within <c>learning.max_correction_lines</c>.
+    /// </summary>
+    public Result<WordsRuleRequest> ReadWordsRequest(string statement, string? bad, string? good) =>
+        new WordsRuleRequestReader(new GuardedFiles(), parts.Redactor, Config.Learning.MaxCorrectionLines).Read(statement, bad, good);
+
+    /// <summary>
+    /// One <c>tenet learn --rule</c> run over <paramref name="clients"/> (SPEC.md §7.17; DECISIONS P3-11, W4-e): the learn
+    /// lease, C6, the developer's confirmation in <paramref name="terminal"/> (the edit in <c>$EDITOR</c> through T3.9's
+    /// launcher, P3-9), generation with the fix validation of a rule from words, the backtest with C5 labels and the
+    /// candidate with origin words. ast-grep from <paramref name="astGrep"/> has the 60 s limit of rule generation in learn.
+    /// </summary>
+    public WordsRuleService Words(LlmClients clients, AstGrepPaths astGrep, LearnTerminal terminal)
+    {
+        ArgumentNullException.ThrowIfNull(clients);
+        ArgumentNullException.ThrowIfNull(astGrep);
+        ArgumentNullException.ThrowIfNull(terminal);
+        var (repoRoot, connections, redactor, git, gitRunner, executables, clock) = parts;
+        var learning = Config.Learning;
+        var lease = LearnLease.Create(new SqliteLeaseStore(connections), clock);
+        var tally = new LlmUsageTally(new SqliteLlmUsageStore(connections));
+        var runner = new LlmCallRunner(
+            clients, PromptLoader.ForTenet(), new SqliteLlmResultStore(connections), new LeaseRenewingUsageStore(tally, lease), redactor, clock);
+        var files = new GuardedFiles();
+        var astGrepRunner = new TimeoutProcessRunner(new SystemProcessRunner(), AstGrepTimeout);
+        var engine = new AstGrepCheckEngine(astGrepRunner, astGrep);
+        var parser = new CandidateRuleParser();
+        var fixValidator = new FixValidator(
+            parser, new AstGrepFixApplier(astGrepRunner, astGrep), engine, new RuleConflictChecker(new YamlRuleFileStore(repoRoot, files), engine), redactor);
+        var confirmation = new TerminalExampleConfirmation(
+            terminal.Input,
+            terminal.Output,
+            new WordsExamplesEditing(
+                new ExternalTextEditor(repoRoot, terminal.Variables, executables, terminal.Editor, files, new GuardedDeletions()), new WordsExamplesDocument(), redactor));
+        return new WordsRuleService(
+            lease,
+            new LlmRuleExampleWriter(runner, parser, redactor, learning.MaxCorrectionLines),
+            confirmation,
+            new LlmWordsRuleGenerator(runner, new RuleValidationLadder(parser, engine), fixValidator, parser, redactor, learning.MaxGenerationAttempts),
+            new Backtester(
+                git, git, new GitIndex(gitRunner, executables, repoRoot), engine, repoRoot, learning.BacktestCommits, loggers.CreateLogger<Backtester>(), BacktestLimits.Default),
+            new LlmBacktestJudge(runner, files, repoRoot, redactor),
+            new LeaseRenewingRuleCandidateStore(new SqliteRuleCandidateStore(connections), lease),
+            redactor,
+            parser,
+            tally,
+            loggers.CreateLogger<WordsRuleService>(),
+            learning.MaxCorrectionLines);
+    }
+
+    /// <summary>
     /// The start of a detached <c>tenet learn</c> after the Stop and post-commit hooks, through <paramref name="starter"/>,
     /// when the repository's <c>learning.auto</c> is on (SPEC.md §3.1; DECISIONS P2-32 (e)).
     /// </summary>
@@ -236,14 +297,14 @@ internal sealed class RepositoryGraph : IDisposable
     /// <summary>
     /// <c>tenet review</c> of the repository (SPEC.md §7.7; DECISIONS P3-9): the rule files, the ast-grep at
     /// <paramref name="astGrep"/> (each run limited to <paramref name="astGrepTimeout"/>), the hardened git client for
-    /// <c>user.name</c>, the database, the AGENTS.md block writer, <c>$EDITOR</c> read from <paramref name="variables"/> and
-    /// run through <paramref name="interactive"/>, and the backtester of an edited rule with the limits of <c>tenet backtest</c>
+    /// <c>user.name</c>, the database, the AGENTS.md block writer, <c>$EDITOR</c> read from <paramref name="variables"/>,
+    /// found by the graph's executable locator (DECISIONS G4-b) and run through <paramref name="interactive"/>, and the backtester of an edited rule with the limits of <c>tenet backtest</c>
     /// (each git call and ast-grep run limited to <paramref name="backtestTimeout"/>; P3-9 (v)). No LLM.
     /// </summary>
     public ReviewService Review(
         AstGrepPaths astGrep, TimeSpan astGrepTimeout, TimeSpan backtestTimeout, IEnvironmentVariables variables, IInteractiveProcessRunner interactive)
     {
-        var (repoRoot, connections, redactor, git, _, _, clock) = parts;
+        var (repoRoot, connections, redactor, git, _, executables, clock) = parts;
         var files = new GuardedFiles();
         var ruleFiles = new YamlRuleFileStore(repoRoot, files);
         var astGrepRunner = new TimeoutProcessRunner(new SystemProcessRunner(), astGrepTimeout);
@@ -265,7 +326,7 @@ internal sealed class RepositoryGraph : IDisposable
         var editing = new CandidateEditing(
             candidates,
             materials,
-            new ExternalTextEditor(repoRoot, variables, interactive, files, new GuardedDeletions()),
+            new ExternalTextEditor(repoRoot, variables, executables, interactive, files, new GuardedDeletions()),
             new CandidateEditDocument(),
             new RuleValidationLadder(parser, engine),
             conflicts,
@@ -311,6 +372,96 @@ internal sealed class RepositoryGraph : IDisposable
             Config.Learning.BacktestCommits,
             loggers.CreateLogger<Backtester>(),
             BacktestLimits.Default);
+    }
+
+    /// <summary>
+    /// The check of the post-tool-use hook (SPEC.md §3.1, §7.8; DECISIONS W4-d T4.6, W4-f T4.6-2 … T4.6-4): the rule files,
+    /// the bundled ast-grep at <paramref name="astGrep"/> (each run limited to <paramref name="astGrepTimeout"/>, and stopped
+    /// with the hook), the violations stored with the session's model, and a suppression chain that does not honour a
+    /// <c>tenet-ignore</c> comment the edit wrote. The rules a run checked are recorded in <paramref name="touched"/> for
+    /// rule health (SPEC.md §7.12). No LLM (R-ARCH-5).
+    /// </summary>
+    public EditCheck EditCheck(AstGrepPaths astGrep, TimeSpan astGrepTimeout, TouchedRules touched)
+    {
+        var (repoRoot, connections, redactor, _, _, _, clock) = parts;
+        var files = new GuardedFiles();
+        var engine = new AstGrepCheckEngine(new TimeoutProcessRunner(new SystemProcessRunner(), astGrepTimeout), astGrep);
+        var logger = loggers.CreateLogger<EditCheck>();
+        CheckRunner RunnerFor(ChangedLines edit) => new(
+            engine,
+            new HitFilterChain([new ChangedLinesFilter(), new EditWrittenSuppressionGuard(new SuppressionFilter(files, redactor), edit)]),
+            new SqliteViolationStore(connections),
+            new SqliteRuleHealthStore(connections),
+            new SessionModelAttributor(),
+            files,
+            redactor,
+            clock,
+            logger);
+        return new EditCheck(
+            repoRoot,
+            new YamlRuleFileStore(repoRoot, files),
+            new SqliteSessionStore(connections),
+            files,
+            RunnerFor,
+            new FailureMessageRenderer(),
+            redactor,
+            Config.Checks.ChangedLinesOnly,
+            touched,
+            logger);
+    }
+
+    /// <summary>
+    /// Rule health as the last step of a hook call (SPEC.md §3.3, §7.12; DECISIONS W4-f T4.10-1): rule health over the
+    /// database with the repository's <c>rules</c> settings, run by <paramref name="steps"/> (at least 200 ms left, not
+    /// when the hook's result is a block; DECISIONS T4.6-i). No LLM.
+    /// </summary>
+    public RuleHealthStep HealthStep(HookStepRunner steps)
+    {
+        var (_, connections, _, _, _, _, clock) = parts;
+        return new RuleHealthStep(
+            new RuleHealthService(new SqliteRuleHealthStore(connections), Config.Rules, clock), steps, loggers.CreateLogger<RuleHealthStep>());
+    }
+
+    /// <summary>The runner of the steps after a hook's check (SPEC.md §3.3), over <paramref name="timeLeft"/>.</summary>
+    public HookStepRunner StepRunner(Func<TimeSpan> timeLeft) => new(timeLeft, loggers.CreateLogger<HookStepRunner>());
+
+    /// <summary>
+    /// The check of the git pre-commit hook (SPEC.md §3.1, §7.8, §7.16; DECISIONS W4-d T4.6, W4-f T4.6-1, T4.6-b): the
+    /// staged selection of <c>tenet check --staged</c> through the hardened git client (a partly staged file is read from the
+    /// index), ast-grep as for <see cref="EditCheck"/>, each violation attributed to the recorded AI edit's model (unknown,
+    /// logged, when the database cannot say; DECISIONS T5.1-b), <c>TENET_BYPASS</c> and <c>CLAUDECODE</c> read from
+    /// <paramref name="environment"/>, and rule health last (<paramref name="health"/>). No LLM (R-ARCH-5).
+    /// </summary>
+    public PreCommitCheck PreCommit(AstGrepPaths astGrep, TimeSpan astGrepTimeout, IEnvironmentVariables environment, RuleHealthStep health)
+    {
+        var (repoRoot, connections, redactor, git, gitRunner, executables, clock) = parts;
+        var index = new GitIndex(gitRunner, executables, repoRoot);
+        var selector = new CheckTargetSelector(git, git, index, index, repoRoot);
+        var changedLinesOnly = Config.Checks.ChangedLinesOnly;
+        var files = new GuardedFiles();
+        var logger = loggers.CreateLogger<PreCommitCheck>();
+        var violations = new SqliteViolationStore(connections);
+        var runner = new CheckRunner(
+            new AstGrepCheckEngine(new TimeoutProcessRunner(new SystemProcessRunner(), astGrepTimeout), astGrep),
+            CompositionRoot.CreateHitFilterChain(redactor),
+            violations,
+            new SqliteRuleHealthStore(connections),
+            new FallbackModelAttributor(new AiEditLineAttributor(new SqliteAiEditStore(connections)), logger),
+            files,
+            redactor,
+            clock,
+            logger);
+        return new PreCommitCheck(
+            repoRoot,
+            new YamlRuleFileStore(repoRoot, files),
+            (include, cancellationToken) => selector.SelectAsync(CheckMode.Staged, ci: false, changedLinesOnly, only: null, include, cancellationToken),
+            runner,
+            violations,
+            new FailureMessageRenderer(),
+            redactor,
+            environment,
+            health,
+            logger);
     }
 
     /// <summary>A logger writing to this repository's redacted log (SPEC.md §5.9).</summary>
