@@ -13,12 +13,17 @@ using Tenet.Capture.Ingest;
 using Tenet.Capture.Sync;
 using Tenet.Checks.AstGrep;
 using Tenet.Checks.Conflicts;
+using Tenet.Checks.FailureMessages;
+using Tenet.Checks.HitFilters;
 using Tenet.Checks.Health;
 using Tenet.Checks.RuleFiles;
 using Tenet.Checks.RuleTests;
+using Tenet.Checks.Runs;
+using Tenet.Checks.Targets;
 using Tenet.Cli.Editing;
 using Tenet.Cli.Init;
 using Tenet.Core.Capture;
+using Tenet.Core.Checks;
 using Tenet.Core.Config;
 using Tenet.Core.Git;
 using Tenet.Core.Processes;
@@ -28,8 +33,11 @@ using Tenet.Core.Results;
 using Tenet.Core.Storage;
 using Tenet.Core.Time;
 using Tenet.Handoff.AgentsBlock;
+using Tenet.Hooks;
 using Tenet.Hooks.Capture;
+using Tenet.Hooks.Checks;
 using Tenet.Hooks.Learning;
+using Tenet.Profiles.Attribution;
 using Tenet.Profiles.Models;
 
 namespace Tenet.Cli;
@@ -311,6 +319,96 @@ internal sealed class RepositoryGraph : IDisposable
             Config.Learning.BacktestCommits,
             loggers.CreateLogger<Backtester>(),
             BacktestLimits.Default);
+    }
+
+    /// <summary>
+    /// The check of the post-tool-use hook (SPEC.md §3.1, §7.8; DECISIONS W4-d T4.6, W4-f T4.6-2 … T4.6-4): the rule files,
+    /// the bundled ast-grep at <paramref name="astGrep"/> (each run limited to <paramref name="astGrepTimeout"/>, and stopped
+    /// with the hook), the violations stored with the session's model, and a suppression chain that does not honour a
+    /// <c>tenet-ignore</c> comment the edit wrote. The rules a run checked are recorded in <paramref name="touched"/> for
+    /// rule health (SPEC.md §7.12). No LLM (R-ARCH-5).
+    /// </summary>
+    public EditCheck EditCheck(AstGrepPaths astGrep, TimeSpan astGrepTimeout, TouchedRules touched)
+    {
+        var (repoRoot, connections, redactor, _, _, _, clock) = parts;
+        var files = new GuardedFiles();
+        var engine = new AstGrepCheckEngine(new TimeoutProcessRunner(new SystemProcessRunner(), astGrepTimeout), astGrep);
+        var logger = loggers.CreateLogger<EditCheck>();
+        CheckRunner RunnerFor(ChangedLines edit) => new(
+            engine,
+            new HitFilterChain([new ChangedLinesFilter(), new EditWrittenSuppressionGuard(new SuppressionFilter(files, redactor), edit)]),
+            new SqliteViolationStore(connections),
+            new SqliteRuleHealthStore(connections),
+            new SessionModelAttributor(),
+            files,
+            redactor,
+            clock,
+            logger);
+        return new EditCheck(
+            repoRoot,
+            new YamlRuleFileStore(repoRoot, files),
+            new SqliteSessionStore(connections),
+            files,
+            RunnerFor,
+            new FailureMessageRenderer(),
+            redactor,
+            Config.Checks.ChangedLinesOnly,
+            touched,
+            logger);
+    }
+
+    /// <summary>
+    /// Rule health as the last step of a hook call (SPEC.md §3.3, §7.12; DECISIONS W4-f T4.10-1): rule health over the
+    /// database with the repository's <c>rules</c> settings, run by <paramref name="steps"/> (at least 200 ms left, not
+    /// when the hook's result is a block; DECISIONS T4.6-i). No LLM.
+    /// </summary>
+    public RuleHealthStep HealthStep(HookStepRunner steps)
+    {
+        var (_, connections, _, _, _, _, clock) = parts;
+        return new RuleHealthStep(
+            new RuleHealthService(new SqliteRuleHealthStore(connections), Config.Rules, clock), steps, loggers.CreateLogger<RuleHealthStep>());
+    }
+
+    /// <summary>The runner of the steps after a hook's check (SPEC.md §3.3), over <paramref name="timeLeft"/>.</summary>
+    public HookStepRunner StepRunner(Func<TimeSpan> timeLeft) => new(timeLeft, loggers.CreateLogger<HookStepRunner>());
+
+    /// <summary>
+    /// The check of the git pre-commit hook (SPEC.md §3.1, §7.8, §7.16; DECISIONS W4-d T4.6, W4-f T4.6-1, T4.6-b): the
+    /// staged selection of <c>tenet check --staged</c> through the hardened git client (a partly staged file is read from the
+    /// index), ast-grep as for <see cref="EditCheck"/>, each violation attributed to the recorded AI edit's model (unknown,
+    /// logged, when the database cannot say; DECISIONS T5.1-b), <c>TENET_BYPASS</c> and <c>CLAUDECODE</c> read from
+    /// <paramref name="environment"/>, and rule health last (<paramref name="health"/>). No LLM (R-ARCH-5).
+    /// </summary>
+    public PreCommitCheck PreCommit(AstGrepPaths astGrep, TimeSpan astGrepTimeout, IEnvironmentVariables environment, RuleHealthStep health)
+    {
+        var (repoRoot, connections, redactor, git, gitRunner, executables, clock) = parts;
+        var index = new GitIndex(gitRunner, executables, repoRoot);
+        var selector = new CheckTargetSelector(git, git, index, index, repoRoot);
+        var changedLinesOnly = Config.Checks.ChangedLinesOnly;
+        var files = new GuardedFiles();
+        var logger = loggers.CreateLogger<PreCommitCheck>();
+        var violations = new SqliteViolationStore(connections);
+        var runner = new CheckRunner(
+            new AstGrepCheckEngine(new TimeoutProcessRunner(new SystemProcessRunner(), astGrepTimeout), astGrep),
+            CompositionRoot.CreateHitFilterChain(redactor),
+            violations,
+            new SqliteRuleHealthStore(connections),
+            new FallbackModelAttributor(new AiEditLineAttributor(new SqliteAiEditStore(connections)), logger),
+            files,
+            redactor,
+            clock,
+            logger);
+        return new PreCommitCheck(
+            repoRoot,
+            new YamlRuleFileStore(repoRoot, files),
+            (include, cancellationToken) => selector.SelectAsync(CheckMode.Staged, ci: false, changedLinesOnly, only: null, include, cancellationToken),
+            runner,
+            violations,
+            new FailureMessageRenderer(),
+            redactor,
+            environment,
+            health,
+            logger);
     }
 
     /// <summary>A logger writing to this repository's redacted log (SPEC.md §5.9).</summary>

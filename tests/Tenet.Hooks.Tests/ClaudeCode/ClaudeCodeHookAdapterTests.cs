@@ -58,9 +58,10 @@ public sealed class ClaudeCodeHookAdapterTests
 
         var result = await ReadAsync(hookEvent, payload);
 
+        // The edit a PostToolUse payload reports is read in ClaudeCodeEditTests.
         Assert.Equal(
             new AgentHookRequest(expected, ClaudeCodeHookFixtures.Cwd, AiTool.ClaudeCode, FixtureSessionId, FixtureTranscript, Model: null),
-            Assert.IsType<AgentHookRequest>(result.Value));
+            Assert.IsType<AgentHookRequest>(result.Value) with { Edit = null });
     }
 
     [Fact]
@@ -322,6 +323,21 @@ public sealed class ClaudeCodeHookAdapterTests
         var output = adapter.WriteResponse(request, HookResponse.Violations("tenet: 1 rule broken\n", hasBlockModeViolation: true));
 
         Assert.Equal(expectedExitCode, output.ExitCode);
+    }
+
+    // SPEC.md §4.2 (DECISIONS W4-f T4.6-4): notes for the developer are never shown to the model.
+    [Fact]
+    public async Task FR11_DeveloperNotes_AreNeverShownToTheModel()
+    {
+        using var payload = ClaudeCodePayloads.Minimal();
+        var adapter = new ClaudeCodeHookAdapter();
+        var request = (await adapter.ReadRequestAsync("post-tool-use", payload, ProcessFolder, Token)).Value;
+
+        var violations = adapter.WriteResponse(request, HookResponse.Violations("tenet: 1 rule broken\n", false).WithDeveloperNotes("tenet: a note\n"));
+        var notesOnly = adapter.WriteResponse(request, HookResponse.Nothing.WithDeveloperNotes("tenet: a note\n"));
+
+        Assert.Equal(new HookOutput(2, "", "tenet: 1 rule broken\n"), violations);
+        Assert.Equal(new HookOutput(0, "", ""), notesOnly);
     }
 
     private static Stream WithFields(string fields) =>

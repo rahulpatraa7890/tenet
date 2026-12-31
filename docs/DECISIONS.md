@@ -18,6 +18,68 @@ The T3.9 follow-up of W4-e needed the choices below, where the documents are sil
 | (c) | (owner, 2026-12-31) The fix is checked together with the stored rule in the pre-check of P3-9 (q): after `approved_by` and the id check, before the conflict check | SPEC §7.7 (`check.fix`) |
 | (d) | (owner, 2026-12-31) The tests use a fake rule tester for a fix that fails; approval with a fix through the real `RuleTester` is not tested end to end in this change | Tests (`RuleApprovalTests`) |
 
+## Decided by the owner on 2026-12-24 (review of the T4.6 fix round, branch `task/T4.6`): T4.6-j
+
+Answer to finding M1 of the independent review of 75fddff..8e32e11 (APPROVE WITH COMMENTS).
+
+| # | Decision | Reason | Recorded in |
+|---|---|---|---|
+| T4.6-j | (owner, 2026-12-24; review M1) In `post-tool-use`, **capture is skipped on a block result too** (extends T4.6-i, which named only rule health and the handoff; amends T4.6-2 for a block). The skip is logged; the next hook of the session that captures, at the latest `stop`, ingests the skipped transcript lines. A warn result and a failed check still capture | Capture writes to SQLite, which does not observe cancellation, so a locked database could overrun the 1,800 ms stop and turn the block into a fail-open exit | SPEC §3.3; code (`HookCompositionRoot`, `SkippedOnBlock`) |
+
+## Decided by the owner on 2026-12-18 (T4.6 re-review, branch `task/T4.6`): T4.6-h, T4.6-i
+
+Answers to the independent re-review of 75fddff (APPROVE WITH COMMENTS, findings F1 … F5).
+
+| # | Decision | Reason | Recorded in |
+|---|---|---|---|
+| T4.6-h | (owner, 2026-12-18) **Approved**: rule health in `pre-commit` runs last, after the check and a recorded `TENET_BYPASS`, under the 200 ms rule of `post-tool-use` | As below (agent's choice) | SPEC §3.3, §7.12 |
+| T4.6-i | (owner, 2026-12-18; review F1, option a) When the hook's result is a block (exit 2: `pre-commit` with a block violation and no accepted `TENET_BYPASS`; `post-tool-use` with a block violation), rule health does **not start**; the skip is logged and health runs at the next check. Applies to both hooks. **The same rule applies to the handoff step of T5.4** (branch `task/T5.4`): its merge must mark that step skipped on a block too | SQLite does not observe cancellation (busy wait of about 1.5 s, synchronous statements), so a step after the check can overrun the 1,800 ms stop of `HookEntryPoint` and turn a block into a fail-open exit; skipping it means the block can never be lost | SPEC §3.3, §7.12; code (`HookFollowUp.SkippedOnBlock`, `HookStepRunner`) |
+| F2 | (owner, 2026-12-18) Pre-commit narrows the staged selection to the files some rule matches **before** any staged content (`git show :file`) is read; `tenet check --staged` is unchanged | Reading the index content of files no rule checks is wasted time in a 2 s budget | code (`CheckTargetSelector.SelectAsync` `include`) |
+| F3 | (owner, 2026-12-18) `RuleDemotionNotice.Message` is the notice without its `tenet: ` prefix; pre-commit uses it instead of cutting `Text` | No string surgery on a formatted line | code |
+| F4 | (owner, 2026-12-18) A `Tenet.Cli` test covers the post-tool-use rule-health wiring | The wiring had no end-to-end test | tests (`HookCheckTests`) |
+| F5 | (owner, 2026-12-18) One place decides whether a step after the check starts, and stops it: `HookStepRunner` (block skip, minimum time left, 50 ms margin), used by both hooks; `RuleHealthStep` has no timing of its own, so a skip is checked and logged once. Pre-commit reads the touched rules with `TouchedRules.FileModesOf` | The skip/stop logic was duplicated in `RuleHealthStep` and `PostToolUseWork` | code |
+
+## Decided by the owner on 2026-12-15 (T4.6 review, branch `task/T4.6`): T4.6-a … T4.6-g, T4.6-Q1 … Q4, T4.6-F3
+
+Answers to the independent review of 249ee65 (pack `reviews/T4.6.md`, APPROVE WITH COMMENTS).
+
+| # | Decision | Reason | Recorded in |
+|---|---|---|---|
+| T4.6-a | (owner) **Accepted**: the lines an edit wrote are its `+` lines | As below | SPEC §3.2, §7.8 |
+| T4.6-b | (owner) **Rejected** as written: comparing hunk ranges of the staged and working-tree diffs misses a staged line rewritten in place in the working tree, which would then be committed unchecked (review F1). Pre-commit uses T4.5's staged selection (`CheckTargetSelector`, `CheckMode.Staged`, the index blob) once T4.5 is on main; until then the interim skip stays on this branch only | Security: the committed content must be what is checked | SPEC §7.8 Details (replaced at the rebase on T4.5) |
+| T4.6-c, f, g | (owner) **Accepted** | As below | As below |
+| T4.6-d | (owner) **Accepted**, Decided once review F2 is fixed: a NUL character in the edited path is `Unreadable` too, so capture still runs | W4-d T4.6 (1) | code (`ClaudeCodeEditReader`) |
+| T4.6-e | (owner) **Changed**: when `CLAUDECODE=1`, pre-commit logs its `tenet:` notes (notices, rule files that do not load, the `TENET_BYPASS` notes) instead of printing them; the agent sees only the §4.3 message | A "has no reason" note invites the agent to add a reason, as T4.6-4 said for agent hooks | SPEC §4.2 |
+| T4.6-Q1 | (owner) When `CLAUDECODE=1`, pre-commit does not honour `TENET_BYPASS`: the block stands, nothing becomes `bypassed`, and the note `TENET_BYPASS is not honoured when an AI agent runs the commit` is logged | The pre-tool-use guard's string match (T4.7) can be avoided by a script; this is defence in depth (review F4) | SPEC §7.16 |
+| T4.6-Q2 | (owner) Known limit of v1: a violating line inserted directly below a developer's existing `tenet-ignore` for that rule is suppressed (the comment is a context line of the edit) | Closing it would also report AI edits of legitimately suppressed lines; decide a follow-up later | SPEC §7.8 Details |
+| T4.6-Q3 | (owner) Known limit of v1 (residual risk of W4-f T4.6-3): an agent can suppress across edits (comment in one edit, violation in a later one), and pre-commit honours every suppression | Closing it is new behaviour (for example attribution of the comment line via `ai_edits`); decide a follow-up later | SPEC §7.8 Details |
+| T4.6-F3 | (owner) Accepted residual: an exception thrown by a step after the check (or a cancellation of the whole hook) fails the hook open and loses that call's exit 2; R-CODE-6 forbids a catch-all; each later step maps its expected exceptions to a returned failure | Exit 2 still wins over every returned failure and the step's own time limit | SPEC §3.3 |
+
+## T4.6 checks in hooks (2026-12-15, agent's choices, branch `task/T4.6`): T4.6-a … T4.6-g
+
+Status: superseded by the owner's answers above (a, c, d, f, g accepted; b rejected; e changed). Kept for the reasons.
+
+| # | Choice | Reason | Recorded in |
+|---|---|---|---|
+| T4.6-a | The lines an edit wrote are the `+` lines of its `structuredPatch` hunks, not the `newStart`/`newLines` range of W4-d T4.6 (1) | The live capture shows each hunk includes up to three unchanged context lines; the range reading would not honour a `tenet-ignore` the AI did not write, against SPEC §7.8 Details (T4.6-3) | SPEC §3.2, §7.8; docs/spikes/hooks.md |
+| T4.6-b | Pre-commit does not check a partly staged file and prints a note naming `tenet check --staged`; it uses only the staged and working-tree diffs | The index-blob path of W4-d T4.5 (8) needs the `show :path` call T4.5 adds; pre-commit should move to T4.5's staged selection after T4.5 merges | SPEC §7.8 Details |
+| T4.6-c | At pre-commit an attribution database failure gives `unknown` and a logged warning (the suggestion of T5.1-b) | A busy database must not fail the check or block a commit by itself | SPEC §7.8 Details |
+| T4.6-d | A malformed or missing patch runs no check, is logged, and fails open (exit 1, a warning to the user, not the model) after capture has run | W4-d T4.6 (1) says fail open; T4.6-2 says later steps still run | code (`EditCheck`, `PostToolUseWork`) |
+| T4.6-e | Pre-commit prints its notices (rule files that do not load, suppression notices) also when `CLAUDECODE=1` | T4.6-4 says pre-commit prints notices for the developer and names no agent case; the owner may prefer to log them when an agent commits | SPEC §4.2 (unchanged) |
+| T4.6-f | A failed check (a rules-folder or database failure) still lets capture run, and the hook fails open | T4.6-2: later steps run after the check; the check's result decides the exit | code (`PostToolUseWork`) |
+| T4.6-g | Claude Code 2.1.347 sends `model` in PostToolUse; Tenet does not read it and keeps the stored session model | T4.6-2 names the stored model; using the field would be a new input | SPEC §3.2; docs/spikes/hooks.md |
+
+Seams left for later tasks: the handoff (T5.4) is added as a later step of `PostToolUseWork`, before rule health, marked `SkippedOnBlock` (T4.6-i, 2026-12-18).
+
+## T4.6 after the merge of T4.5 and T4.10 (2026-12-18, agent's choices, branch `task/T4.6`): T4.6-h
+
+Status: **Decided**: T4.6-h approved by the owner on 2026-12-18 (above).
+
+| # | Choice | Reason | Recorded in |
+|---|---|---|---|
+| T4.6-b (applied) | Pre-commit now uses T4.5's staged selection (`CheckTargetSelector`, `CheckMode.Staged`, the index content of a partly staged file); the interim skip and its note are gone | The owner's answer to T4.6-b (review F1) | SPEC §7.8 Details |
+| T4.6-h | Rule health in `pre-commit` runs last, after the check and a recorded `TENET_BYPASS`, only when at least 200 ms of work time remain (as in `post-tool-use`); a demotion is announced as a `tenet:` line after the other notes, and logged instead when `CLAUDECODE=1` (T4.6-e). In `post-tool-use` it is only logged | SPEC §7.12 asks for health after every non-CI check run and names pre-commit as a developer-facing output, but gives the 200 ms rule only for `post-tool-use`; pre-commit has the same 2 s budget (§3.3), and a health overrun must not cost the commit's block | SPEC §3.3, §7.12 |
+
 ## Decided by the owner on 2026-12-15 (T4.5 agent's choices and review, branch `task/T4.5`): T4.5-a
 
 Building `tenet check` on W4-d T4.5 (1)-(9) and W4-f T4.5-1 … T4.5-3 needed the choices below, where the documents are
@@ -222,7 +284,7 @@ Document conflicts of the sweep, resolved in the direction of the recommendation
 
 Still open:
 
-- None. Pending a live check only: T4.6-1 (b) (`CLAUDECODE=1` in Claude Code's Bash environment) and T4.16-1 (`additionalContext` reaches the model).
+- None. Pending a live check only: T4.16-1 (`additionalContext` reaches the model). T4.6-1 (b) (`CLAUDECODE=1` in Claude Code's Bash environment) was confirmed by the T4.6 live capture (`docs/spikes/hooks.md`).
 ## Decided by the owner on 2026-12-15 (violations key without the line): T4.3-1
 
 A review for T4.3 found that the violations key of W4-d T4.1 (2) holds `line`. A line inserted above an unchanged

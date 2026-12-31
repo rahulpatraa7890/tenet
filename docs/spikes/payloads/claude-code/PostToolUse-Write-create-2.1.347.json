@@ -1,0 +1,30 @@
+{
+  "session_id": "<UUID>",
+  "transcript_path": "C:\\Users\\<USER>\\.claude\\projects\\C--Users-<USER>-AppData-Local-Temp-claude-s-<HASH>-scratchpad-T4-6-cap-proj\\<UUID>.jsonl",
+  "cwd": "C:\\Users\\<USER>\\AppData\\Local\\Temp\\claude\\s\\<HASH>\\scratchpad\\T4.6-cap\\proj",
+  "prompt_id": "<UUID>",
+  "permission_mode": "acceptEdits",
+  "effort": {
+    "level": "medium"
+  },
+  "model": "claude-haiku-5-5",
+  "context_window": {
+    "context_window_size": 1000000
+  },
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Write",
+  "tool_input": {
+    "file_path": "C:\\Users\\<USER>\\AppData\\Local\\Temp\\claude\\s\\<HASH>\\scratchpad\\T4.6-cap\\proj\\a.ts",
+    "content": "const a = 1;\nconst b = 2;\nconst c = 3;\nconst d = 4;\nconst e = 5;\nconst f = 6;\n"
+  },
+  "tool_response": {
+    "type": "create",
+    "filePath": "C:\\Users\\<USER>\\AppData\\Local\\Temp\\claude\\s\\<HASH>\\scratchpad\\T4.6-cap\\proj\\a.ts",
+    "content": "const a = 1;\nconst b = 2;\nconst c = 3;\nconst d = 4;\nconst e = 5;\nconst f = 6;\n",
+    "structuredPatch": [],
+    "originalFile": null,
+    "userModified": false
+  },
+  "tool_use_id": "<TOOL_USE_ID>",
+  "duration_ms": 251
+}
