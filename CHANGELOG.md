@@ -151,9 +151,16 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   is started only when the running program is `tenet` itself (not `dotnet`), and without git's per-hook variables
   (`GIT_INDEX_FILE`, `GIT_DIR` and the like).
 - `tenet learn` accepts `--rule "<statement>"` with `--bad <file>` and `--good <file>` (each at most once). `--bad` or
-  `--good` without `--rule`, and `--rule` with `--detach`, are usage errors (exit 2). Until the confirmation dialogue
-  arrives, `tenet learn --rule` prints `tenet: learn --rule needs its confirmation dialogue, which comes with PLAN
-  T3.11b; nothing was sent.` and exits 2 before opening anything or calling the LLM.
+  `--good` without `--rule`, and `--rule` with `--detach`, are usage errors (exit 2). `tenet learn --rule` turns a
+  rule stated in words into a rule candidate: it needs an interactive terminal (otherwise `tenet: learn --rule needs
+  an interactive terminal, because you confirm the examples there; nothing was sent.`, exit 2), asks the LLM for
+  examples of code that breaks and follows the rule, shows them and asks `[c]onfirm these examples, [e]dit them in
+  $EDITOR, or [q] cancel?` (the end of input cancels). An edit opens the examples as YAML (`language`, `files`,
+  `invalid`, `valid`) in `$EDITOR`. Only after `c` does it write and validate the check, backtest it and store the
+  candidate (`tenet: learn --rule: candidate <id> (<rule-id>) stored; review it with tenet review.`); a cancel stores
+  nothing (exit 0). A fix the LLM offers with the check is kept only if it turns every invalid example into one of the
+  valid examples (whitespace aside), still parses, no longer matches and breaks no approved rule; otherwise the
+  candidate keeps the reason. Nothing is enforced before `tenet review` approves the candidate.
 - The Claude Code Stop hook and the git post-commit hook start `tenet learn` in the background when `learning.auto` is
   on (the default) and the hook's own work succeeded. The background run never holds the hook's output open, so the
   AI tool and git do not wait for it; a start that fails, or a hook already out of time, is logged and the hook goes
@@ -276,6 +283,25 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   <n> cluster(s) closed as not expressible.` (also logged). Running out of `llm.call_budget` stops it cleanly (exit 0,
   candidates already stored are kept); any other failure while generating, backtesting, labelling or storing stops it
   with exit 1, keeping the candidates already stored. Its git calls and ast-grep runs each have a 60 s limit.
+- `tenet rule export <rule-id>… --out <file>` writes approved rules and their rule tests to a rule pack (SPEC.md §5.8):
+  `version`, `name` (the `--out` file name without its extension, which must be a slug), `exported_at`, and per rule
+  its id, summary, rationale, check, message and test cases. A rule's mode, approval, backtest and origin stay local.
+  Text is redacted; a rule whose `check.rule` would change under redaction is not exported. A rule with no valid test
+  case is written with a warning on stderr. The pack is at most 1 MiB and 500 rules, is written in one step, never
+  through a link, and the folder of `--out` is not created. Exit 0 written; 1 nothing written (an unknown id, a missing
+  or broken rule or test file, a pack too large, a write that failed); 2 an id or pack name that is not a slug or an
+  invalid repo config.
+- `tenet rule import <file>` reads a rule pack as untrusted data and turns each rule that passes into a proposed rule
+  candidate (origin imported, with the pack's name and the rule's id kept) to review with `tenet review`; nothing is
+  approved and no rule file is written. Works offline: it makes no LLM call. The pack is refused as a whole when it is a
+  link, larger than 1 MiB, not UTF-8, not valid YAML, uses anchors, aliases or tags, or has a field that SPEC.md §5.8
+  does not list; each rule is refused on its own (with its position and reason, never its values) when a field is
+  invalid, its id appears more than once, it has no valid test case, it fails the rule checks on its own test cases, or
+  its rule object changes under redaction. A fix that does not turn every invalid case into one of the valid cases is
+  dropped with its reason. Each candidate is backtested; an id already used here gets `-2`, `-3`, … added. Prints one
+  line per rule and a summary. Exit 0 when at least one candidate was stored, 1 when none was, 2 for a pack that cannot
+  be read, no Tenet repository, an invalid repo config or a database newer than Tenet, 3 when ast-grep, git or the
+  database fails (candidates already stored are kept).
 - `tenet wrong <violation-id> --reason mismatch|not-wanted` marks one violation as a false alarm: `mismatch` when the
   pattern matched wrongly, `not-wanted` when the rule is right but not wanted there. It prints
   `tenet: violation <id> marked <reason>.` (exit 0). An unknown id, or no Tenet database yet, is exit 1; so is a
@@ -355,6 +381,19 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   diff without context lines and writes nothing. Hits it finds are not stored. Exit 0 when done or nothing to fix, 1 when
   a file could not be fixed (the others are still written), 2 for a usage or config error (also an unknown `--rule` id or
   a rule file that does not load), 3 when it could not run.
+- `tenet profiles [--model <name>] [--format text|json]` shows, per model, the breaks and fixes per rule over the last
+  `rules.health_window_days` days. Text starts with `tenet: model profiles over the last <n> days.`, then one block per
+  model: the model's name, then rows `  <rule-id>  breaks <b>  fixes <f>  last <yyyy-MM-dd>` in rule id order, with a
+  blank line between blocks. A break is a distinct (model, rule, file, content) group of warn or block violations; a
+  break is not counted for any model once any violation of the same rule, file and content is marked as a false alarm,
+  whatever model that violation was attributed to; violations whose model is `unknown` are not counted as breaks. Rules whose file was
+  deleted or no longer loads are still shown. `--model` names one model exactly; `--model unknown` and an empty name
+  are refused (exit 2). With no data it prints `tenet: no profile data.` (or `tenet: no profile data for model <name>.`)
+  and exits 0; no database yet is no data, and none is created. `--format json` prints JSON version 1:
+  `{"version":1,"window_days":n,"models":[{"model","rules":[{"rule_id","breaks","fixes","last_seen"}]}]}`, with
+  `last_seen` the full ISO 8601 UTC time and an empty `models` list when there is no data. Exit 2 for no `.tenet/`, an
+  invalid repo config or a database that is refused (tracked by git, a link, nested or newer than Tenet); exit 1 for
+  a busy database or another database failure.
 
 ### Changed
 
@@ -370,6 +409,10 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   candidate id; `2024-2` and `v2` are still ids. A rule file `2024.yml` is now reported and not loaded, such a rule is
   not saved, `tenet rule test 2024` exits 2, and a pack name or `learned_from` `source_rule` of only digits is refused
   (the messages say "not only digits").
+- **Breaking:** a `.tenet/config.yml` or user config that uses a YAML anchor (`&name`) or alias (`*name`) is now a
+  config error (exit 2) that gives the line and column. Write the value out in each place instead; a value that starts
+  with `&` or `*` is still allowed in quotes. A `.tenet/installed.yml` with an anchor or alias, which Tenet never
+  writes, is reported as not Tenet's record.
 
 ### Fixed
 
@@ -402,12 +445,21 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
 
 ### Security
 
-- YamlDotNet is updated to 18.1.2 (GHSA-r5w3-c3gf-w53h, high). Before, a small `.tenet/config.yml` with a YAML node
+- YamlDotNet is updated to 18.1.2 (GHSA-r5w3-c3gf-w53h, high). Before, a small `.tenet/config.yml` with a YAML key
   that contains itself could crash a command such as `tenet check` with a stack overflow; now it is a config error.
+- A `.tenet/config.yml` under 1 KB whose YAML aliases multiply each other could make `tenet check` run without end, and
+  an alias to the whole file, there or in `.tenet/installed.yml`, ended in an internal error. Anchors and aliases are
+  now refused before the file is loaded (see Changed).
 - A `git.exe` (Windows) or executable `git` (Linux, macOS) committed at the root of a repository could run in place of
   git when a hook or verb started git, because the system looked in the current folder, the repository, before PATH.
   Tenet now looks for git only in the folders PATH lists (empty and relative entries are skipped; on Windows only
   `git.exe` counts) and starts it by its full path. When git is not found there, it is reported as not found, as before.
+- `tenet review` and `tenet learn --rule` passed the value of `EDITOR` to the system as it was, so with a bare name such as `EDITOR=vim` a
+  `vim.exe` (Windows) or executable `vim` (Linux, macOS) in the current folder, usually the repository, could run in
+  place of the editor. Tenet now looks for a bare name only in the folders PATH lists (on Windows only `<name>.exe`
+  counts, so an editor that is a `.cmd` file is not found by name) and starts it by its full path. A full path in
+  `EDITOR` is started as given; a relative path such as `./vim` is refused. When the editor is not found, edit says so
+  and changes nothing.
 - LLM requests (from T2.5, used by `tenet learn` from T2.8) offer the model no tools, send only redacted text inside
   escaped `<data>` sections (tag look-alikes such as fullwidth `＜`, zero-width characters and Cyrillic or Greek
   letters are escaped too), take API keys only from environment variables, follow no redirect, read at most 1 MiB of
