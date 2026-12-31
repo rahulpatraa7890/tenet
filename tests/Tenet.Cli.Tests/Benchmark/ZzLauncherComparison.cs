@@ -1,8 +1,10 @@
+using System.Runtime.Versioning;
 using System.Text;
 
 namespace Tenet.Cli.Tests.Benchmark;
 
 /// <summary>TEMPORARY: the hook start on macOS by the old and the new launcher, side by side; removed after one CI run.</summary>
+[SupportedOSPlatform("macos")]
 [Trait("Category", BenchmarkCollection.Category)]
 [Collection(BenchmarkCollection.Name)]
 public sealed class ZzLauncherComparison : IDisposable
