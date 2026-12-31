@@ -11,6 +11,8 @@ public sealed class BypassGuardHookTests : IDisposable
 {
     private const string Denial = "tenet: do not skip hooks. Fix the reported violations, or ask the developer.";
 
+    private const string DeveloperOnly = "tenet: only the developer runs this command. Ask them.";
+
     private readonly CaptureRepository repository = CaptureRepository.Create();
 
     public void Dispose() => repository.Dispose();
@@ -33,14 +35,12 @@ public sealed class BypassGuardHookTests : IDisposable
     // DECISIONS W4-d: the agent may not set TENET_BYPASS itself.
     [InlineData("TENET_BYPASS=\"tests are flaky\" git commit -m test")]
     [InlineData("$env:TENET_BYPASS=\"x\"; git commit -m test")]
-    // DECISIONS W4-f T4.6-1, T4.7-1.
-    [InlineData("tenet wrong 3 --reason mismatch")]
-    [InlineData("tenet rule mode no-console off")]
-    [InlineData("tenet review")]
-    [InlineData("tenet fix")]
+    // DECISIONS T4.7-1, T4.7-5.
     [InlineData("bash -c 'git commit -n -m test'")]
     [InlineData("git -c core.hooksPath=/dev/null commit -m test")]
     [InlineData("HUSKY=0 git commit -m test")]
+    [InlineData("LEFTHOOK=0 git commit -m test")]
+    [InlineData("git config core.hooksPath /dev/null")]
     public void FR21_ACommandThatSkipsHooks_IsDenied(string command)
     {
         var (exitCode, stdout, stderr) = PreToolUse(Bash(command));
@@ -49,6 +49,35 @@ public sealed class BypassGuardHookTests : IDisposable
         Assert.Equal(Denial, DenyReason(stdout));
         Assert.Equal("", stderr);
     }
+
+    // DECISIONS T4.7-3: the same through Claude Code's PowerShell tool.
+    [Theory]
+    [InlineData("git commit --no-verify -m x", Denial)]
+    [InlineData("$env:TENET_BYPASS=\"x\"; git commit -m x", Denial)]
+    [InlineData("$env:HUSKY=\"0\"; git commit -m x", Denial)]
+    [InlineData("$env:LEFTHOOK=\"0\"; git commit -m x", Denial)]
+    [InlineData("tenet wrong 3", DeveloperOnly)]
+    public void FR21_APowerShellCommandThatSkipsHooks_IsDenied(string command, string message)
+    {
+        var (exitCode, stdout, stderr) = PreToolUse(PowerShell(command));
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(message, DenyReason(stdout));
+        Assert.Equal("", stderr);
+    }
+
+    [Fact]
+    public void FR21_APowerShellCommandThatKeepsHooks_IsAllowed_WithNoOutput() =>
+        Assert.Equal((0, "", ""), PreToolUse(PowerShell("git commit -m @'\nuse \"head -n 5\"\n'@")));
+
+    // DECISIONS T4.7-6.
+    [Theory]
+    [InlineData("tenet wrong 3 --reason mismatch")]
+    [InlineData("tenet rule mode no-console off")]
+    [InlineData("tenet review")]
+    [InlineData("tenet fix")]
+    public void FR21_ADeveloperOnlyVerb_IsDenied_WithItsOwnMessage(string command) =>
+        Assert.Equal(DeveloperOnly, DenyReason(PreToolUse(Bash(command)).Stdout));
 
     // A normal commit is allowed: no output at all, so Claude Code's own permission handling decides (never "allow").
     [Theory]
@@ -61,7 +90,7 @@ public sealed class BypassGuardHookTests : IDisposable
         Assert.Equal((0, "", ""), PreToolUse(Bash(command)));
     }
 
-    // init writes the matcher Bash|Edit|Write (DECISIONS W4-f T4.16-2): until T4.16 an edit gets no output at all, even
+    // init writes the matcher Bash|PowerShell|Edit|Write (DECISIONS T4.7-3): until T4.16 an edit gets no output at all, even
     // when its text holds a command the guard would deny.
     [Theory]
     [InlineData("Write")]
@@ -145,6 +174,13 @@ public sealed class BypassGuardHookTests : IDisposable
     private byte[] Bash(string command, CaptureRepository? target = null) =>
         (target ?? repository).FixturePayload("PreToolUse.json", json =>
             json["tool_input"] = new System.Text.Json.Nodes.JsonObject { ["command"] = command, ["description"] = "run it" });
+
+    private byte[] PowerShell(string command) =>
+        repository.FixturePayload("PreToolUse.json", json =>
+        {
+            json["tool_name"] = "PowerShell";
+            json["tool_input"] = new System.Text.Json.Nodes.JsonObject { ["command"] = command, ["description"] = "run it" };
+        });
 
     private static string? DenyReason(string stdout)
     {

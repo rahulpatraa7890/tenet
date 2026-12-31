@@ -22,8 +22,14 @@ public sealed class ClaudeCodeHookAdapter : IHookAdapter
     private const int ShowToModelExitCode = 2;
     private const int NonBlockingErrorExitCode = 1;
 
-    // The tool whose calls run a shell command (SPEC.md §3.1); compared exactly, as Claude Code sends it.
-    private const string BashToolName = "Bash";
+    // The tools whose calls run a shell command, and how it is written (SPEC.md §3.1, DECISIONS T4.7-3); the names are
+    // compared exactly, as Claude Code sends them.
+    private static readonly FrozenDictionary<string, ShellSyntax> ShellTools =
+        new Dictionary<string, ShellSyntax>(StringComparer.Ordinal)
+        {
+            ["Bash"] = ShellSyntax.Posix,
+            ["PowerShell"] = ShellSyntax.PowerShell,
+        }.ToFrozenDictionary(StringComparer.Ordinal);
 
     // The event words of `tenet hook claude-code <event>` (SPEC.md §3.1), and where each event's payload names a model
     // (SPEC.md §7.9): SessionStart sometimes has `model`, PostModelSwitch has `to_model`; the others have none.
@@ -168,23 +174,21 @@ public sealed class ClaudeCodeHookAdapter : IHookAdapter
         var transcriptPath = TextOf(root, "transcript_path");
         var model = modelField is null ? null : TextOf(root, modelField);
 
-        return Result<HookRequest>.Success(
-            new AgentHookRequest(hookEvent, cwd, AiTool.ClaudeCode, sessionId, transcriptPath, model)
-            {
-                ShellCommand = hookEvent == HookEvent.PreToolUse ? BashCommandOf(root) : null,
-            });
+        var request = new AgentHookRequest(hookEvent, cwd, AiTool.ClaudeCode, sessionId, transcriptPath, model);
+        return Result<HookRequest>.Success(hookEvent == HookEvent.PreToolUse ? WithShellCommand(request, root) : request);
     }
 
     /// <summary>
-    /// The <c>tool_input.command</c> of a <c>Bash</c> tool call (SPEC.md §7.16), or null for any other tool, or when the
-    /// command is absent, not a string or blank. It is only read, never run (R-SEC-9).
+    /// The request with the <c>tool_input.command</c> of a <c>Bash</c> or <c>PowerShell</c> tool call (SPEC.md §7.16); as it
+    /// was for any other tool, or when the command is absent, not a string or blank. It is only read, never run (R-SEC-9).
     /// </summary>
-    private static string? BashCommandOf(JsonElement root) =>
-        TextOf(root, "tool_name") == BashToolName
+    private static AgentHookRequest WithShellCommand(AgentHookRequest request, JsonElement root) =>
+        TextOf(root, "tool_name") is { } tool
+        && ShellTools.TryGetValue(tool, out var syntax)
         && root.TryGetProperty("tool_input", out var input)
         && input.ValueKind == JsonValueKind.Object
-            ? TextOf(input, "command")
-            : null;
+            ? request with { ShellCommand = TextOf(input, "command"), ShellSyntax = syntax }
+            : request;
 
     /// <summary>The text of a string property, or null when it is absent, not a string, blank or cannot be decoded.</summary>
     private static string? TextOf(JsonElement root, string name)

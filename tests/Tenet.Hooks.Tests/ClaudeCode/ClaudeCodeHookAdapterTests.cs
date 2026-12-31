@@ -340,9 +340,22 @@ public sealed class ClaudeCodeHookAdapterTests
             request);
     }
 
-    // Only a Bash call carries a shell command; any other tool, or a command of another kind, gives none (no failure).
+    // DECISIONS T4.7-3: the PowerShell tool's command, marked as PowerShell text.
+    [Fact]
+    public async Task FR21_APowerShellCall_YieldsTheShellCommand_AsPowerShell()
+    {
+        using var payload = WithFields("\"tool_name\":\"PowerShell\",\"tool_input\":{\"command\":\"git commit -n\"}");
+
+        var request = await ReadRequestAsync("pre-tool-use", payload);
+
+        Assert.Equal(("git commit -n", ShellSyntax.PowerShell), (request.ShellCommand, request.ShellSyntax));
+    }
+
+    // Only a Bash or PowerShell call carries a shell command; any other tool, or a command of another kind, gives none (no failure).
     [Theory]
     [InlineData("\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"a.ts\",\"command\":\"git commit -n\"}")]
+    [InlineData("\"tool_name\":\"powershell\",\"tool_input\":{\"command\":\"git commit -n\"}")]
+    [InlineData("\"tool_name\":\"PowerShell\",\"tool_input\":{\"command\":42}")]
     [InlineData("\"tool_name\":\"bash\",\"tool_input\":{\"command\":\"git commit -n\"}")]
     [InlineData("\"tool_input\":{\"command\":\"git commit -n\"}")]
     [InlineData("\"tool_name\":\"Bash\"")]
@@ -351,7 +364,7 @@ public sealed class ClaudeCodeHookAdapterTests
     [InlineData("\"tool_name\":\"Bash\",\"tool_input\":{\"command\":null}")]
     [InlineData("\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"\"}")]
     [InlineData("\"tool_name\":7,\"tool_input\":{\"command\":\"git commit -n\"}")]
-    public async Task PreToolUse_WithoutABashCommand_HasNoShellCommand(string fields)
+    public async Task PreToolUse_WithoutAShellToolCommand_HasNoShellCommand(string fields)
     {
         using var payload = WithFields(fields);
 

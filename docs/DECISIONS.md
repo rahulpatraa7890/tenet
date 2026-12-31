@@ -6,6 +6,24 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-24 and 2026-12-31 (T4.7 re-review, branch `task/T4.7`): T4.7-3 … T4.7-6
+
+The T4.7 re-review of `0e55618` (2026-12-24) found that Windows' PowerShell tool was not guarded and that the word reader
+misread ordinary commands in both directions. The owner decided the points below; the exact reading rules the agent
+wrote for them are in SPEC §7.16 and wait for the owner's review of the branch (R-REV-4).
+
+| # | Decision | Reason | Recorded in |
+|---|---|---|---|
+| T4.7-3 | (owner, 2026-12-24) The guard also covers Claude Code's `PowerShell` tool: `init` writes the PreToolUse matcher `Bash\|PowerShell\|Edit\|Write`, and the adapter reads `PowerShell` commands too. Amends W4-f T4.16-2 and T4.7-2. PowerShell text has its own reader | Where the PowerShell tool is on, Windows commands go through it, and a hook that matches only `Bash` never runs. Changing the matcher after the first install would mean hand edits in every repository | SPEC §3.1, §7.16, §12 (FR-21); PLAN T4.7, T4.16 |
+| T4.7-4 | (owner, 2026-12-31) A better but small reader: `$(…)` and backquotes, quoted and unquoted, redirections (also `&>` and leading ones) and here-documents; PowerShell's encoded-command test looks only at PowerShell's own options; `cmd /c` keeps its arguments apart | Normal commits with a here-document message were denied, and real bypasses passed | SPEC §7.16 |
+| T4.7-5 | (owner, 2026-12-31) Also denied: `LEFTHOOK=0`, and `git config` writing a value to `core.hooksPath`; reading the value or listing the config stays allowed | The same class as T4.7-1, and cheap to find | SPEC §7.16, §12 (FR-21) |
+| T4.7-6 | (owner, 2026-12-31) The developer-only `tenet` verbs get their own message: `tenet: only the developer runs this command. Ask them.` | "Do not skip hooks" named neither the cause nor a remedy | SPEC §7.16 |
+
+**Open, waiting for the owner:** whether a denial is logged. The re-review recommended no log for v1; the owner has not
+decided, so nothing is logged. **Proposed** (not built; listed as known gaps in SPEC §7.16): also deny
+`LEFTHOOK=false`, which switches lefthook off as `0` does, and `git config --unset core.hooksPath`, which switches off
+hooks that a hook manager installed through that key.
+
 ## Decided by the owner on 2026-12-18 (T4.7 bypass guard rework, branch `task/T4.7`): T4.7-1, T4.7-2
 
 The T4.7 review (2026-12-18) found the branch older than W4-f T4.16-2 and T4.6-1 and listed hook-skipping forms the
@@ -164,7 +182,7 @@ this entry. 63 decisions are recorded here.
 | T4.15-5 | (owner, 2026-12-15) `--dry-run` prints a unified `-U0` diff per file (escaped); a real run prints `fixed <file>: <n> change(s) (<rule ids>)` then `tenet: fix: <f> file(s) changed.`; nothing to fix: `tenet: fix: nothing to fix.`, exit 0 | The output was unspecified | SPEC §7.19 (Details) |
 | **T4.16** | **Pre-edit warnings** | | |
 | T4.16-1 | (owner, 2026-12-15) The agent may run the [verify] with headless `claude -p`; confirmed when the redacted transcript shows the note in the model's context; otherwise stop (S-11) | As W4-d T4.6 (1) allowed for `Edit` captures | SPEC §7.22 step 4; PLAN T4.16 |
-| T4.16-2 | (owner, 2026-12-15) (a) T4.7 writes the PreToolUse matcher `Bash\|Edit\|Write` from the start, the edit branch returning nothing until T4.16 | Avoids a "differs" entry on installs made between T4.7 and T4.16 | SPEC §3.1; PLAN T4.7, T4.16 |
+| T4.16-2 | (owner, 2026-12-15) (a) T4.7 writes the PreToolUse matcher `Bash\|Edit\|Write` from the start, the edit branch returning nothing until T4.16 (amended 2026-12-24 by T4.7-3: `Bash\|PowerShell\|Edit\|Write`) | Avoids a "differs" entry on installs made between T4.7 and T4.16 | SPEC §3.1; PLAN T4.7, T4.16 |
 | T4.16-3 | (owner, 2026-12-15) The normal 2 s budget with fail open and no ast-grep run; 100 ms is process start only; effective mode reads demotions read-only, a database error means file modes | Loading 500 rules and demotions may not fit 100 ms | SPEC §3.3, §7.22 step 3, §10 FR-27 |
 | T4.16-4 | (owner, 2026-12-15) Rules by id; whole entries up to 10 rules and 2,000 chars, then `; … and <n> more`; path escaped like `doctor`; summary redacted; outside the repository or a link gives no output; `Edit` and `Write` only | The note is model-facing text | SPEC §7.22 step 5 |
 | **T5.1** | **Model attribution** | | |

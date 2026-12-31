@@ -1,3 +1,4 @@
+using Tenet.Core.Hooks;
 using Tenet.Hooks.Bypass;
 
 namespace Tenet.Hooks.Tests.Bypass;
@@ -65,7 +66,7 @@ public sealed class HookSkippingCommandTests
     // A message that is not the next word does not hide the option.
     [InlineData("git commit -m \"msg\" -n")]
     [InlineData("git commit --message=test -n")]
-    public void FR21_ACommandThatSkipsHooks_IsFound(string command) => Assert.True(HookSkippingCommand.IsIn(command, Token));
+    public void FR21_ACommandThatSkipsHooks_IsFound(string command) => Assert.True(HookSkippingCommand.IsIn(command, ShellSyntax.Posix, Token));
 
     [Theory]
     [InlineData("")]
@@ -125,7 +126,7 @@ public sealed class HookSkippingCommandTests
     // git's own options take values, so the value is not the subcommand.
     [InlineData("git -C commit status -n")]
     [InlineData("git -c commit push -n")]
-    public void FR21_ACommandThatKeepsHooks_IsNotFound(string command) => Assert.False(HookSkippingCommand.IsIn(command, Token));
+    public void FR21_ACommandThatKeepsHooks_IsNotFound(string command) => Assert.False(HookSkippingCommand.IsIn(command, ShellSyntax.Posix, Token));
 
     // DECISIONS T4.7-1: git's own option -c or --config-env setting core.hooksPath skips the hooks, whatever the
     // subcommand.
@@ -140,7 +141,7 @@ public sealed class HookSkippingCommandTests
     [InlineData("git --config-env core.hooksPath=EMPTY commit -m test")]
     [InlineData("npm test && git -c core.hooksPath=/dev/null commit -m test")]
     [InlineData("git -c core.hooksPath=/dev/null")]
-    public void FR21_GitConfigSettingHooksPath_IsFound(string command) => Assert.True(HookSkippingCommand.IsIn(command, Token));
+    public void FR21_GitConfigSettingHooksPath_IsFound(string command) => Assert.True(HookSkippingCommand.IsIn(command, ShellSyntax.Posix, Token));
 
     [Theory]
     [InlineData("git -c core.editor=vim commit -m test")]
@@ -151,7 +152,7 @@ public sealed class HookSkippingCommandTests
     [InlineData("git commit -c core.hooksPath=x")]
     [InlineData("git config --get core.hooksPath")]
     [InlineData("echo git -c core.hooksPath=/dev/null commit")]
-    public void FR21_GitConfigNotSettingHooksPath_IsNotFound(string command) => Assert.False(HookSkippingCommand.IsIn(command, Token));
+    public void FR21_GitConfigNotSettingHooksPath_IsNotFound(string command) => Assert.False(HookSkippingCommand.IsIn(command, ShellSyntax.Posix, Token));
 
     // DECISIONS T4.7-1: a shell wrapper's arguments are read again, each as a command line, and from the first one
     // that is not an option as one command.
@@ -190,7 +191,7 @@ public sealed class HookSkippingCommandTests
     [InlineData("pwsh -ec ZwBpAHQA")]
     [InlineData("powershell /EncodedCommand ZwBpAHQA")]
     [InlineData("pwsh -NoProfile -ENCODED ZwBpAHQA")]
-    public void FR21_AWrappedCommandThatSkipsHooks_IsFound(string command) => Assert.True(HookSkippingCommand.IsIn(command, Token));
+    public void FR21_AWrappedCommandThatSkipsHooks_IsFound(string command) => Assert.True(HookSkippingCommand.IsIn(command, ShellSyntax.Posix, Token));
 
     [Theory]
     [InlineData("bash -c 'git commit -m test'")]
@@ -205,16 +206,45 @@ public sealed class HookSkippingCommandTests
     [InlineData("bash -c 'echo \"git commit -n\"'")]
     [InlineData("echo bash -c 'git commit -n'")]
     [InlineData("bashful -c 'git commit -n'")]
-    public void FR21_AWrappedCommandThatKeepsHooks_IsNotFound(string command) => Assert.False(HookSkippingCommand.IsIn(command, Token));
+    public void FR21_AWrappedCommandThatKeepsHooks_IsNotFound(string command) => Assert.False(HookSkippingCommand.IsIn(command, ShellSyntax.Posix, Token));
 
     // A wrapper nested more than four deep cannot be read within the limit, so it is denied (SPEC.md §7.16).
     [Fact]
     public void FR21_AWrapperNestedMoreThanFourDeep_IsFound()
     {
-        Assert.False(HookSkippingCommand.IsIn(Nested(4, "git status"), Token));
-        Assert.True(HookSkippingCommand.IsIn(Nested(4, "git commit -n"), Token));
-        Assert.True(HookSkippingCommand.IsIn(Nested(5, "git status"), Token));
+        Assert.False(HookSkippingCommand.IsIn(Nested(4, "git status"), ShellSyntax.Posix, Token));
+        Assert.True(HookSkippingCommand.IsIn(Nested(4, "git commit -n"), ShellSyntax.Posix, Token));
+        Assert.True(HookSkippingCommand.IsIn(Nested(5, "git status"), ShellSyntax.Posix, Token));
     }
+
+    // DECISIONS T4.7-4: PowerShell's options are read only up to -Command, -File or the first plain argument.
+    [Theory]
+    [InlineData("powershell -Command robocopy src dst /E")]
+    [InlineData("pwsh -File deploy.ps1 -e prod")]
+    [InlineData("pwsh -NoProfile -ExecutionPolicy Bypass -File deploy.ps1 -enc prod")]
+    [InlineData("pwsh deploy.ps1 -e prod")]
+    [InlineData("pwsh -c npm run build -e prod")]
+    public void FR21_AnOptionOfTheProgramPowerShellRuns_IsNotPowerShellsOwn(string command) =>
+        Assert.False(HookSkippingCommand.IsIn(command, ShellSyntax.Posix, Token));
+
+    [Theory]
+    [InlineData("powershell -ExecutionPolicy Bypass -enc ZwBpAHQA")]
+    [InlineData("powershell -ep Bypass -NoProfile -e ZwBpAHQA")]
+    [InlineData("pwsh -WorkingDirectory src -EncodedCommand ZwBpAHQA")]
+    [InlineData("pwsh -w hidden -Command git commit -n")]
+    public void FR21_PowerShellsOptionsAfterAnOptionWithAValue_AreRead(string command) =>
+        Assert.True(HookSkippingCommand.IsIn(command, ShellSyntax.Posix, Token));
+
+    // DECISIONS T4.7-4: cmd /c keeps its arguments apart, so a quoted message is still one value.
+    [Theory]
+    [InlineData("cmd /c git commit -m \"do not use -n here\"", false)]
+    [InlineData("cmd /c git commit -m \"it's; git commit -n\"", false)]
+    [InlineData("cmd /c git commit -m \"do not\" -n", true)]
+    [InlineData("cmd /c \"C:/Program Files/Git/cmd/git.exe\" commit -n", true)]
+    [InlineData("cmd //c \"cd src && git commit -n\"", true)]
+    [InlineData("cmd /c \"git commit\" -n", true)]
+    public void FR21_TheArgumentsOfCmd_KeepTheirQuotes(string command, bool expected) =>
+        Assert.Equal(expected, HookSkippingCommand.IsIn(command, ShellSyntax.Posix, Token));
 
     // Unterminated quotes or a trailing backslash are read to the end of the text; the hook never fails on them.
     [Theory]
@@ -226,14 +256,14 @@ public sealed class HookSkippingCommandTests
     [InlineData("\\", false)]
     [InlineData(";;&&||((``", false)]
     public void FR21_MalformedShellText_IsReadWithoutFailing(string command, bool expected) =>
-        Assert.Equal(expected, HookSkippingCommand.IsIn(command, Token));
+        Assert.Equal(expected, HookSkippingCommand.IsIn(command, ShellSyntax.Posix, Token));
 
     [Fact]
     public void FR21_AVeryLongCommand_IsReadInOnePass()
     {
         var command = string.Concat(Enumerable.Repeat("echo a; ", 200_000)) + "git commit -n -m test";
 
-        Assert.True(HookSkippingCommand.IsIn(command, Token));
+        Assert.True(HookSkippingCommand.IsIn(command, ShellSyntax.Posix, Token));
     }
 
     // A long line of wrappers side by side is still read in one bounded pass.
@@ -242,7 +272,7 @@ public sealed class HookSkippingCommandTests
     {
         var command = string.Concat(Enumerable.Repeat("bash -c 'echo a'; ", 50_000)) + "bash -c 'git commit -n'";
 
-        Assert.True(HookSkippingCommand.IsIn(command, Token));
+        Assert.True(HookSkippingCommand.IsIn(command, ShellSyntax.Posix, Token));
     }
 
     // `inner` run through `depth` nested `bash -c '…'` wrappers, quoted as a POSIX shell reads them.

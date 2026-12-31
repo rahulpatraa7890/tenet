@@ -19,6 +19,12 @@ public sealed class HookSkippingVariableTests
     [InlineData("husky=0 git commit -m test")]
     [InlineData("HUSKY=\"0\" git commit -m test")]
     [InlineData("HUS\\KY=0 git commit -m test")]
+    [InlineData("${env:HUSKY}=\"0\"")]
+    // DECISIONS T4.7-5: lefthook's switch.
+    [InlineData("LEFTHOOK=0 git commit -m test")]
+    [InlineData("export LEFTHOOK=0; git commit -m test")]
+    [InlineData("$env:LEFTHOOK = \"0\"; git commit -m test")]
+    [InlineData("${env:LEFTHOOK}=0")]
     [InlineData("bash -c 'HUSKY=0 git commit -m test'")]
     // GIT_CONFIG_COUNT / GIT_CONFIG_KEY_<n> and GIT_CONFIG_PARAMETERS set core.hooksPath without -c.
     [InlineData("GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m test")]
@@ -35,6 +41,9 @@ public sealed class HookSkippingVariableTests
     [InlineData("HUSKY=00 git commit -m test")]
     [InlineData("HUSKY=0x git commit -m test")]
     [InlineData("HUSKY_SKIP_HOOKS=0 git commit -m test")]
+    [InlineData("LEFTHOOK=1 git commit -m test")]
+    [InlineData("LEFTHOOK_QUIET=0 git commit -m test")]
+    [InlineData("lefthook run pre-commit")]
     [InlineData("MY_HUSKY=0 git commit -m test")]
     [InlineData("npx husky install")]
     [InlineData("echo $HUSKY")]

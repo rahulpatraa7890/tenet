@@ -21,15 +21,16 @@ public sealed class BypassGuardTests
     // DECISIONS W4-d: the agent may not set TENET_BYPASS itself.
     [InlineData("TENET_BYPASS=1 git commit -m test")]
     [InlineData("export TENET_BYPASS=x")]
-    // DECISIONS W4-f T4.6-1, T4.7-1: the developer-only verbs, and hook skipping without --no-verify.
-    [InlineData("tenet wrong 3 --reason mismatch")]
-    [InlineData("tenet rule mode no-console off")]
-    [InlineData("tenet review")]
-    [InlineData("tenet fix")]
+    // DECISIONS T4.7-1, T4.7-5: hook skipping without --no-verify.
     [InlineData("bash -c \"git commit -n -m test\"")]
     [InlineData("git -c core.hooksPath=/dev/null commit -m test")]
     [InlineData("GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0= git commit -m test")]
     [InlineData("HUSKY=0 git commit -m test")]
+    [InlineData("LEFTHOOK=0 git commit -m test")]
+    [InlineData("git config core.hooksPath /dev/null")]
+    // Both reasons: skipping hooks is the one named.
+    [InlineData("git commit -n -m test && tenet fix")]
+    [InlineData("TENET_BYPASS=1 tenet fix")]
     public async Task FR21_ACommandThatSkipsHooks_IsDenied_WithTheSpecMessage(string command)
     {
         var response = await new BypassGuard(enabled: true).RunAsync(Request(command), Token);
@@ -37,6 +38,33 @@ public sealed class BypassGuardTests
         Assert.True(response.IsSuccess);
         Assert.Equal(Denial, response.Value.DenyReason);
         Assert.Null(response.Value.ViolationMessage);
+    }
+
+    // DECISIONS T4.7-6: a developer-only verb has its own message.
+    [Theory]
+    [InlineData("tenet wrong 3 --reason mismatch")]
+    [InlineData("tenet rule mode no-console off")]
+    [InlineData("tenet review")]
+    [InlineData("tenet fix")]
+    [InlineData("git commit -m \"tenet fix notes\"")]
+    public async Task FR21_ADeveloperOnlyVerb_IsDenied_WithItsOwnMessage(string command)
+    {
+        var response = await new BypassGuard(enabled: true).RunAsync(Request(command), Token);
+
+        Assert.Equal("tenet: only the developer runs this command. Ask them.", response.Value.DenyReason);
+    }
+
+    // DECISIONS T4.7-3: the text is read by the rules of the shell that runs it.
+    [Fact]
+    public async Task FR21_ThePowerShellCommand_IsReadAsPowerShell()
+    {
+        const string Command = "git commit -m \"say `\"head -n 5`\" twice\"";
+
+        var powerShell = await new BypassGuard(enabled: true).RunAsync(Request(Command) with { ShellSyntax = ShellSyntax.PowerShell }, Token);
+        var skipping = await new BypassGuard(enabled: true).RunAsync(Request("git commit -m \"C:\\\" -n") with { ShellSyntax = ShellSyntax.PowerShell }, Token);
+
+        Assert.Same(HookResponse.Nothing, powerShell.Value);
+        Assert.Equal(Denial, skipping.Value.DenyReason);
     }
 
     [Theory]
