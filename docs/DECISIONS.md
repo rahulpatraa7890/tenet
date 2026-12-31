@@ -6,6 +6,18 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-31 (YAML anchors and aliases, branch `fix/config-yaml-aliases`): YAML-1; YAML-2 is Proposed
+
+The review of the YamlDotNet 18.1.2 update (9bddbc8) found two problems that the update does not fix. An 876-character
+`.tenet/config.yml` whose aliases double at each step, used as a key, keeps `tenet check` busy without end (hashing the
+key walks every shared alias again, 2^40 steps). An alias to the root, in `config.yml` or `installed.yml`, is an
+internal error (`InvalidCastException`, exit 3) instead of a config error.
+
+| # | Decision | Reason | Recorded in |
+|---|---|---|---|
+| YAML-1 | (owner, 2026-12-31) A YAML anchor or alias anywhere in `.tenet/config.yml` or `.tenet/installed.yml` is refused, as in rule files (P3-1), in the flat pass over the parser events before the tree is built. In `config.yml` it is a config error (exit 2); `installed.yml` is then not a record Tenet wrote. The message gives line and column, never the name or a value. Explicit tags are not part of the decision and are handled as before. This can reject a config accepted before, so it is a breaking change of the config format (R-VER-2), allowed before 1.0 in a minor version (R-VER-3); no version has been released yet, so there is no deprecation period (R-VER-4) | A repository is untrusted (hard rule 12a); no config needs aliases | SPEC §5.2, §7.11; CHANGELOG |
+| YAML-2 | **Proposed** (agent, 2026-12-31; waiting for the owner): the user config refuses anchors and aliases too. It is read by the same `ConfigYamlFile`, and SPEC §5.2 already gives both config files the same limits. The alternative, still accepting them in the user config, needs a separate switch in the shared reader and keeps the endless run and the internal error there | One rule for every config file is the simplest behaviour | SPEC §5.1 (by reference), §5.2; CHANGELOG |
+
 ## Decided by the owner on 2026-12-15 (T4.5 agent's choices and review, branch `task/T4.5`): T4.5-a
 
 Building `tenet check` on W4-d T4.5 (1)-(9) and W4-f T4.5-1 … T4.5-3 needed the choices below, where the documents are
