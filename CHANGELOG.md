@@ -303,6 +303,19 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   error (also a rule file that does not load; the other rules are still checked), 1 for a block-mode violation or a
   failing rule test, else 0. After a check without `--ci`, rule health is evaluated for the rules that ran, and a local
   demotion is announced on stderr (`tenet: rule <id> demoted locally to <mode> …`); it never changes the exit code.
+- `tenet profiles [--model <name>] [--format text|json]` shows, per model, the breaks and fixes per rule over the last
+  `rules.health_window_days` days. Text starts with `tenet: model profiles over the last <n> days.`, then one block per
+  model: the model's name, then rows `  <rule-id>  breaks <b>  fixes <f>  last <yyyy-MM-dd>` in rule id order, with a
+  blank line between blocks. A break is a distinct (model, rule, file, content) group of warn or block violations; a
+  break is not counted for any model once any violation of the same rule, file and content is marked as a false alarm,
+  whatever model that violation was attributed to; violations whose model is `unknown` are not counted as breaks. Rules whose file was
+  deleted or no longer loads are still shown. `--model` names one model exactly; `--model unknown` and an empty name
+  are refused (exit 2). With no data it prints `tenet: no profile data.` (or `tenet: no profile data for model <name>.`)
+  and exits 0; no database yet is no data, and none is created. `--format json` prints JSON version 1:
+  `{"version":1,"window_days":n,"models":[{"model","rules":[{"rule_id","breaks","fixes","last_seen"}]}]}`, with
+  `last_seen` the full ISO 8601 UTC time and an empty `models` list when there is no data. Exit 2 for no `.tenet/`, an
+  invalid repo config or a database that is refused (tracked by git, a link, nested or newer than Tenet); exit 1 for
+  a busy database or another database failure.
 
 ### Changed
 

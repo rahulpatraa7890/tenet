@@ -17,6 +17,7 @@ using Tenet.Cli.Init;
 using Tenet.Cli.Learn;
 using Tenet.Cli.Logging;
 using Tenet.Cli.ModeChange;
+using Tenet.Cli.Profiles;
 using Tenet.Cli.Review;
 using Tenet.Cli.RuleTest;
 using Tenet.Cli.Sync;
@@ -39,6 +40,8 @@ using Tenet.Core.Time;
 using Tenet.Handoff.AgentsBlock;
 using Tenet.Profiles.Attribution;
 using Tenet.Profiles.Feedback;
+using Tenet.Profiles.Reports;
+using Tenet.Profiles.Scorecards;
 
 namespace Tenet.Cli;
 
@@ -133,6 +136,13 @@ internal static class CompositionRoot
         root.Subcommands.Add(WrongCommand.Create((id, reason, cancellationToken) =>
             new WrongHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, OpenWrongAsync, EvaluateHealthAfterWrongAsync)
                 .RunAsync(id, reason, cancellationToken)));
+        var profiles = new ProfilesHandler(
+            environment.Output,
+            environment.Error,
+            () => environment.WorkingDirectory,
+            (repositoryRoot, token) => OpenProfilesAsync(repositoryRoot, new SystemClock(), token),
+            (repositoryRoot, token) => OpenScorecardAsync(repositoryRoot, new SystemClock(), token));
+        root.Subcommands.Add(ProfilesCommand.Create(profiles.RunAsync, profiles.RunScorecardAsync));
         var rule = new Command("rule", "Work with the approved rules in .tenet/rules.");
         rule.Subcommands.Add(RuleModeCommand.Create((ruleId, mode, cancellationToken) =>
             new RuleModeHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, OpenRuleModeChange).RunAsync(ruleId, mode, cancellationToken)));
@@ -452,6 +462,51 @@ internal static class CompositionRoot
         var ruleFiles = new YamlRuleFileStore(repositoryRoot, files);
         return Result<IRuleModeChange>.Success(
             new RuleModeChange(ruleFiles, new AgentsBlockWriter(repositoryRoot, ruleFiles, files, redactor.Value), OpenDatabaseAsync, redactor.Value));
+    }
+
+    /// <summary>
+    /// The profile service of <c>tenet profiles</c> for the repository at <paramref name="repositoryRoot"/> (SPEC.md §7.9
+    /// Details; DECISIONS T5.2-3, T5.2-11): the window from the repo config's <c>rules.health_window_days</c>, and the
+    /// database opened as <c>tenet wrong</c> opens it, never created (none is no data), with now from
+    /// <paramref name="clock"/>. No rule file, git history, ast-grep or LLM; an invalid config is the failure.
+    /// </summary>
+    internal static Task<Result<ModelProfileService>> OpenProfilesAsync(string repositoryRoot, IClock clock, CancellationToken cancellationToken) =>
+        OpenProfileDataAsync(
+            repositoryRoot,
+            clock,
+            (connections, windowDays) => new ModelProfileService(connections is null ? null : new SqliteModelProfileStore(connections), clock, windowDays),
+            cancellationToken);
+
+    /// <summary>
+    /// The scorecard service of <c>tenet profiles --scorecard</c> (SPEC.md §7.21; FR-26): the config and database as for
+    /// <see cref="OpenProfilesAsync"/>, and the repository's rule files.
+    /// </summary>
+    internal static Task<Result<ModelScorecardService>> OpenScorecardAsync(string repositoryRoot, IClock clock, CancellationToken cancellationToken) =>
+        OpenProfileDataAsync(
+            repositoryRoot,
+            clock,
+            (connections, windowDays) => new ModelScorecardService(
+                connections is null ? null : new ScorecardStores(new SqliteModelEditCountStore(connections), new SqliteModelProfileStore(connections)),
+                new YamlRuleFileStore(repositoryRoot, new GuardedFiles()),
+                new ModelScorecard(),
+                clock,
+                windowDays),
+            cancellationToken);
+
+    private static async Task<Result<T>> OpenProfileDataAsync<T>(
+        string repositoryRoot, IClock clock, Func<ISqliteConnectionFactory?, int, T> create, CancellationToken cancellationToken)
+    {
+        var config = new YamlRepoConfig(repositoryRoot).Load();
+        if (!config.IsSuccess)
+        {
+            return Result<T>.Failure(config.Error);
+        }
+
+        var database = await RepositoryDatabase.OpenExistingAsync(repositoryRoot, GitRunner(), Executables(), clock, cancellationToken)
+            .ConfigureAwait(false);
+        return database.IsSuccess
+            ? Result<T>.Success(create(database.Value, config.Value.Rules.HealthWindowDays))
+            : Result<T>.Failure(database.Error);
     }
 
     /// <summary>

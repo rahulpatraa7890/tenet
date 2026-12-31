@@ -50,6 +50,10 @@ public sealed class StoreReadBusyTests : IAsyncLifetime
         AssertBusy(await new SqliteAiEditStore(shortWait).ListNewestByFileAsync("src/a.ts", 200, Token));
 
     [Fact]
+    public async Task FR26_ModelBreakStore_ListByDay_WhileLocked_ReturnsDatabaseBusy() =>
+        AssertBusy(await new SqliteModelProfileStore(shortWait).ListByDayAsync(DateTimeOffset.UnixEpoch.AddDays(60), 30, Token));
+
+    [Fact]
     public async Task FR26_ModelEditCountStore_ListLive_WhileLocked_ReturnsDatabaseBusy() =>
         AssertBusy(await new SqliteModelEditCountStore(shortWait).ListLiveAsync(DateTimeOffset.UnixEpoch.AddDays(60), 30, Token));
 
@@ -104,6 +108,10 @@ public sealed class StoreReadBusyTests : IAsyncLifetime
     [Fact]
     public async Task LlmResultStore_Get_WhileLocked_ReturnsDatabaseBusy() =>
         AssertBusy(await new SqliteLlmResultStore(shortWait).GetAsync(new LlmResultKey("C1", new string('a', 64), "m", new string('b', 64)), Token));
+
+    [Fact]
+    public async Task ModelProfileStore_List_WhileLocked_ReturnsDatabaseBusy() =>
+        AssertBusy(await new SqliteModelProfileStore(shortWait).ListAsync(DateTimeOffset.UnixEpoch.AddYears(56), 30, Token));
 
     private static CancellationToken Token => StoreDatabase.Token;
 

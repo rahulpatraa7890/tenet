@@ -6,18 +6,42 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
-## Proposed on 2026-12-31 (T5.6 agent's choices, branch `task/T5.6`): T5.6-a
+## Decided by the owner on 2026-12-31 (T5.6 agent's choices and questions, branch `task/T5.6`): T5.6-a
 
-Building the scorecard on W4-f T5.6-1 … T5.6-3 needed the choices below, where SPEC §7.21 is silent. All are **Proposed**.
+Building the scorecard on W4-f T5.6-1 … T5.6-3 needed the choices below, where SPEC §7.21 is silent. The owner
+accepted a2, a3, a4 and a6 as proposed, changed a5, and decided a7 and a8. a1 is the agent's design, not a question put to the owner.
 
 | # | Choice | Reason | Recorded in |
 |---|---|---|---|
-| T5.6-a1 | (Proposed) A new read store `IModelEditCountStore` counts live AI edits per model, file and UTC day. `IModelScorecard` computes from counts, breaks and rules it is given and does no I/O. Breaks come from T5.2's `IModelProfileStore`, not from a second query | A UTC day is enough for "`ts` ≥ `approved_at` 00:00 UTC"; one definition of a break | SPEC §6 |
-| T5.6-a2 | (Proposed) The text layout: header, `all rules`, a block per rule, comparisons, the no-ranking line; `tenet: no scorecard data.` without data | T5.6-1 gives the order, not the words | SPEC §7.21 |
-| T5.6-a3 | (Proposed) The JSON version 1 field names; rates rounded to 4 decimals; `result` is `first_breaks_less_often` or `not_clear` | T5.6-1 names only `comparisons`; the last digits of a double can differ between operating systems | SPEC §7.21 |
-| T5.6-a4 | (Proposed) Under 50 AI edits is "not enough data" per rule too; comparisons on the totals only; rows without edits and breaks are left out; touching intervals overlap | The comparison sentence of T5.6-1 names no rule | SPEC §7.21 |
-| T5.6-a5 | (Proposed) A rule's breaks are all of §7.9's in the window, also those before `approved_at` | §7.21 limits only the edits; this can overstate the rate of a rule approved again within the window | SPEC §7.21 |
-| T5.6-a6 | (Proposed) No index is added. The edit count scans `ai_edits` once. An index would be a migration | Needs an owner decision; see the note in `ModelEditCountQueryPlanTests` | — |
+| T5.6-a1 | (agent's design) A new read store `IModelEditCountStore` counts live AI edits per model, file and UTC day. `IModelScorecard` computes from counts, breaks and rules it is given and does no I/O. Breaks come from T5.2's `SqliteModelProfileStore`, whose two queries share one definition of a break | A UTC day is enough for "`ts` ≥ `approved_at` 00:00 UTC"; plain `tenet profiles` does not change | SPEC §6 |
+| T5.6-a2 | (owner, 2026-12-31) The text layout: header, `all rules`, a block per rule, comparisons, the no-ranking line; `tenet: no scorecard data.` without data | T5.6-1 gives the order, not the words | SPEC §7.21 |
+| T5.6-a3 | (owner, 2026-12-31) The JSON version 1 field names; rates rounded to 4 decimals; `result` is `first_breaks_less_often` or `not_clear` | T5.6-1 names only `comparisons`; the last digits of a double can differ between operating systems | SPEC §7.21 |
+| T5.6-a4 | (owner, 2026-12-31) Under 50 AI edits is "not enough data" per rule too; comparisons on the totals only; rows without edits and breaks are left out; touching intervals overlap | The comparison sentence of T5.6-1 names no rule | SPEC §7.21 |
+| T5.6-a5 | (owner, 2026-12-31) A rule's breaks from before its `approved_at` (00:00 UTC) are left out, as its AI edits are. Applied to the per-rule rows; the totals keep all breaks and all AI edits of the window (agent's reading, reported to the owner). A break counts by its newest violation | Breaks and AI edits must cover the same period, else a newly approved rule looks broken more often than it is; in the totals both already cover the whole window | SPEC §6, §7.21 |
+| T5.6-a6 | (owner, 2026-12-31) No index in v1. The edit count scans `ai_edits` once. An index would be a migration | About 1.2 s on 100,000 AI edits, for a report run by hand; see the note in `ModelEditCountQueryPlanTests` | — |
+| T5.6-a7 | (owner, 2026-12-31) `--model` with `--scorecard` is refused, exit 2 | §2 lists both options, §7.21 shows the scorecard without `--model` | SPEC §7.9, §7.21 |
+| T5.6-a8 | (owner, 2026-12-31) A rule file that does not load is a notice on stderr and the rest is reported; the exit code does not change | One broken file must not hide the report | SPEC §7.21 |
+
+**Open for the merge with T4.14:** the network-test harness (T4.14) is not on this branch, so `profiles --scorecard` is not
+in it yet (W4-f T4.14-2). Whichever of T4.14 and T5.6 reaches `main` second adds the entry.
+
+## Decided by the owner on 2026-12-18 (T5.2 `tenet profiles` output questions, branch `task/T5.2`): T5.2-5 … T5.2-13
+
+Building `tenet profiles` on W4-f T5.2-2 … T5.2-4 needed the answers below, where SPEC §7.9 was silent. The agent asked
+eight questions (Q1 … Q8), each with a recommendation; the owner accepted all eight recommendations on 2026-12-18.
+T5.2-13 answers finding F1 of the independent review of `task/T5.2`.
+
+| # | Decision | Reason | Recorded in |
+|---|---|---|---|
+| T5.2-5 | (owner, 2026-12-18) Text header `tenet: model profiles over the last <n> days.` on its own line; per model a line with the model name, its rows indented by 2 spaces, one blank line between blocks | T5.2-3 said "printed in the header" but gave no text; the `tenet:` prefix of the other verbs | SPEC §7.9 (Details) |
+| T5.2-6 | (owner, 2026-12-18) Text `last <date>` is `yyyy-MM-dd` in UTC; JSON `last_seen` is the full ISO 8601 UTC time (`O`, §5.7) | People read a date; scripts lose no detail, and JSON v1 is frozen | SPEC §7.9 (Details) |
+| T5.2-7 | (owner, 2026-12-18) Rule rows within a model in ordinal order of rule id | Stable from run to run; the sort by breaks belongs to the handoff (T5.5-1) | SPEC §7.9 (Details) |
+| T5.2-8 | (owner, 2026-12-18) Every rule id with a break in the window is shown, whatever its rule file says now (deleted, renamed, not loading, `off`); no rule file is read. Differs from the scorecard, whose per-rule rows are only for rules that load now (T5.6-2) | The profile is history; one fewer way to fail | SPEC §7.9 (Details) |
+| T5.2-9 | (owner, 2026-12-18) `--model <name>` with no data for that model prints `tenet: no profile data for model <escaped name>.`, exit 0; an empty or blank `--model` is a usage error, exit 2 | The user sees the filter applied, which helps with a mistyped name | SPEC §7.9 (Details) |
+| T5.2-10 | (owner, 2026-12-18) `--format json` with no data prints `{"version":1,"window_days":n,"models":[]}`, exit 0 | A script always gets valid JSON v1 | SPEC §7.9 (Details) |
+| T5.2-11 | (owner, 2026-12-18) The database as in `tenet rule mode` / `wrong`: never created, migrations applied on open, the §5.7 checks; a setup refusal (tracked, linked, nested, newer) is exit 2, busy or another database failure exit 1; a missing native SQLite library stays exit 3 | Matches the closest read verbs; busy is not an internal failure | SPEC §7.9 (Details) |
+| T5.2-12 | (owner, 2026-12-18) T5.2 does not accept `--scorecard`, so the parser refuses it (exit 2); T5.6 adds it (added on 2026-12-31, T5.6-a7) | No placeholder (R-SCOPE, no dead code); as W4-f T4.14-2 | SPEC §7.9 (Details); PLAN T5.6 |
+| T5.2-13 | (owner, 2026-12-18) A false-alarm mark (`wrong`, `not_wanted`, `suppressed`, `bypassed`) on any warn or block row of a (rule, file, `content_hash`) group in the window excludes that break from **every** model's profile, whatever the marked row's model (`unknown` included): the same grouping rule health uses. Resolves the wording of W4-f T4.10-2 ("the same grouping for profiles") against T5.2-2 ("distinct (model, rule, file, `content_hash`)"): breaks are still counted per model, the false-alarm test is per (rule, file, `content_hash`) | A `tenet wrong` on a pre-commit or `check` row attributed `unknown` left the hook row of the same break counted against its model; one mark should clear the break everywhere, as it does for health | SPEC §7.9 (Details) |
 
 ## Decided by the owner on 2026-12-15 (T4.5 agent's choices and review, branch `task/T4.5`): T4.5-a
 

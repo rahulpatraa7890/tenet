@@ -29,7 +29,7 @@ public sealed class ModelScorecardTests
     {
         var scorecard = Compute(
             [Edits("opus", 150), Edits("opus", 50, "docs/readme.md")],
-            [new("opus", "no-db", 4), new("opus", "no-console", 1)]);
+            [Breaks("opus", "no-db", 4), Breaks("opus", "no-console", 1)]);
 
         var row = Assert.Single(scorecard.Models);
         Assert.Equal(("opus", 200, 5), (row.Model, row.Edits, row.Breaks));
@@ -43,7 +43,7 @@ public sealed class ModelScorecardTests
     [InlineData(50, true)]
     public void FR26_AModelUnder50Edits_HasNoRate_AndIsInNoComparison(int edits, bool enough)
     {
-        var scorecard = Compute([Edits("opus", edits), Edits("sonnet", 100)], [new("sonnet", "no-db", 90)]);
+        var scorecard = Compute([Edits("opus", edits), Edits("sonnet", 100)], [Breaks("sonnet", "no-db", 90)]);
 
         Assert.Equal(enough, scorecard.Models[0].Rate is not null);
         Assert.Equal(edits, scorecard.Models[0].Edits);
@@ -53,7 +53,7 @@ public sealed class ModelScorecardTests
     [Fact]
     public void FR26_AModelWithBreaksButNoLiveEdit_IsListedWithoutARate()
     {
-        var scorecard = Compute([], [new("opus", "no-db", 3)]);
+        var scorecard = Compute([], [Breaks("opus", "no-db", 3)]);
 
         Assert.Equal([new ScorecardRow("opus", 0, 3, null)], scorecard.Models);
     }
@@ -64,7 +64,7 @@ public sealed class ModelScorecardTests
     {
         var scorecard = Compute(
             [Edits("a", 100), Edits("b", 100), Edits("c", 100)],
-            [new("a", "no-db", 50), new("b", "no-db", 10), new("c", "no-db", 20)]);
+            [Breaks("a", "no-db", 50), Breaks("b", "no-db", 10), Breaks("c", "no-db", 20)]);
 
         Assert.Equal([new("b", "a", true), new("c", "a", true), new("b", "c", false)], scorecard.Comparisons);
     }
@@ -72,7 +72,7 @@ public sealed class ModelScorecardTests
     [Fact]
     public void FR26_ModelNames_AreComparedExactly_AndInOrdinalOrder()
     {
-        var scorecard = Compute([Edits("opus", 60), Edits("Opus", 70)], [new("Opus", "no-db", 1)]);
+        var scorecard = Compute([Edits("opus", 60), Edits("Opus", 70)], [Breaks("Opus", "no-db", 1)]);
 
         Assert.Equal([("Opus", 70, 1), ("opus", 60, 0)], scorecard.Models.Select(row => (row.Model, row.Edits, row.Breaks)));
     }
@@ -89,7 +89,7 @@ public sealed class ModelScorecardTests
                 Edits("opus", 500, "lib/a.ts", Approved),
                 Edits("opus", 500, "src/a.cs", Approved),
             ],
-            [new("opus", "no-db", 5)],
+            [Breaks("opus", "no-db", 5)],
             Rule("no-db"));
 
         var rule = Assert.Single(scorecard.Rules);
@@ -98,10 +98,29 @@ public sealed class ModelScorecardTests
         Assert.Equal(2100, Assert.Single(scorecard.Models).Edits);
     }
 
+    // Owner, 2026-12-31 (T5.6-a5): a rule's breaks and AI edits cover the same period, from its approval day; the totals of
+    // a model keep every break and every AI edit of the window.
+    [Fact]
+    public void FR26_ARulesRow_LeavesOutItsBreaksFromBeforeTheApprovalDay_ButTheTotalKeepsThem()
+    {
+        var scorecard = Compute(
+            [Edits("opus", 100), Edits("opus", 60, day: Approved.AddDays(-1))],
+            [
+                Breaks("opus", "no-db", 7, Approved.AddDays(-1)),
+                Breaks("opus", "no-db", 2),
+                Breaks("opus", "no-db", 1, Approved.AddDays(1)),
+                Breaks("sonnet", "no-db", 4, Approved.AddDays(-1)),
+            ],
+            Rule("no-db"));
+
+        Assert.Equal([("opus", 100, 3)], Assert.Single(scorecard.Rules).Models.Select(row => (row.Model, row.Edits, row.Breaks)));
+        Assert.Equal([("opus", 160, 10), ("sonnet", 0, 4)], scorecard.Models.Select(row => (row.Model, row.Edits, row.Breaks)));
+    }
+
     [Fact]
     public void FR26_ARuleThatDoesNotLoadNow_HasNoRow_ButItsBreaksStayInTheTotal()
     {
-        var scorecard = Compute([Edits("opus", 100)], [new("opus", "deleted", 7), new("opus", "no-db", 2)], Rule("no-db"));
+        var scorecard = Compute([Edits("opus", 100)], [Breaks("opus", "deleted", 7), Breaks("opus", "no-db", 2)], Rule("no-db"));
 
         Assert.Equal("no-db", Assert.Single(scorecard.Rules).RuleId);
         Assert.Equal(9, Assert.Single(scorecard.Models).Breaks);
@@ -112,7 +131,7 @@ public sealed class ModelScorecardTests
     {
         var scorecard = Compute(
             [Edits("sonnet", 10), Edits("opus", 60), Edits("haiku", 60, "docs/readme.md")],
-            [new("haiku", "b-rule", 1)],
+            [Breaks("haiku", "b-rule", 1)],
             Rule("b-rule"),
             Rule("a-rule"),
             Rule("c-rule", "other/**"));
@@ -128,6 +147,9 @@ public sealed class ModelScorecardTests
 
     private static ModelEditCount Edits(string model, int count, string file = "src/a.ts", DateOnly? day = null) =>
         new(model, file, day ?? Approved, count);
+
+    private static ModelRuleBreaks Breaks(string model, string ruleId, int count, DateOnly? day = null) =>
+        new(model, ruleId, day ?? Approved, count);
 
     private static RuleFile Rule(string id, string glob = "src/**") => new(
         id,

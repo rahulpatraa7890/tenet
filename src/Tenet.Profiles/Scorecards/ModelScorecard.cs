@@ -29,13 +29,15 @@ public sealed class ModelScorecard : IModelScorecard
         [
             .. input.Rules
                 .OrderBy(rule => rule.Id, StringComparer.Ordinal)
-                .Select(rule => new RuleScorecard(rule.Id, Rows(EditsUnder(rule, editsByFile), breaksByRule[rule.Id])))
+                .Select(rule => new RuleScorecard(rule.Id, Rows(
+                    EditsUnder(rule, editsByFile),
+                    breaksByRule[rule.Id].Where(entry => entry.Day >= rule.ApprovedAt))))
                 .Where(rule => rule.Models.Count > 0),
         ];
     }
 
-    // The edits a rule could have been broken by: to files it applies to, on or after its approval day (T5.6-2). Each
-    // file is matched once per rule, however many edits it has.
+    // The edits a rule could have been broken by: to files it applies to, on or after its approval day (T5.6-2); its
+    // breaks are limited to the same days (T5.6-a5). Each file is matched once per rule, however many edits it has.
     private static IEnumerable<ModelEditCount> EditsUnder(RuleFile rule, ILookup<string, ModelEditCount> editsByFile)
     {
         var matcher = RuleFileMatcher.For(rule.Check);
