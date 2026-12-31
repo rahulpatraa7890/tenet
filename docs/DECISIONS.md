@@ -6,6 +6,19 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Proposed on 2026-12-31 (T5.6 agent's choices, branch `task/T5.6`): T5.6-a
+
+Building the scorecard on W4-f T5.6-1 … T5.6-3 needed the choices below, where SPEC §7.21 is silent. All are **Proposed**.
+
+| # | Choice | Reason | Recorded in |
+|---|---|---|---|
+| T5.6-a1 | (Proposed) A new read store `IModelEditCountStore` counts live AI edits per model, file and UTC day. `IModelScorecard` computes from counts, breaks and rules it is given and does no I/O. Breaks come from T5.2's `IModelProfileStore`, not from a second query | A UTC day is enough for "`ts` ≥ `approved_at` 00:00 UTC"; one definition of a break | SPEC §6 |
+| T5.6-a2 | (Proposed) The text layout: header, `all rules`, a block per rule, comparisons, the no-ranking line; `tenet: no scorecard data.` without data | T5.6-1 gives the order, not the words | SPEC §7.21 |
+| T5.6-a3 | (Proposed) The JSON version 1 field names; rates rounded to 4 decimals; `result` is `first_breaks_less_often` or `not_clear` | T5.6-1 names only `comparisons`; the last digits of a double can differ between operating systems | SPEC §7.21 |
+| T5.6-a4 | (Proposed) Under 50 AI edits is "not enough data" per rule too; comparisons on the totals only; rows without edits and breaks are left out; touching intervals overlap | The comparison sentence of T5.6-1 names no rule | SPEC §7.21 |
+| T5.6-a5 | (Proposed) A rule's breaks are all of §7.9's in the window, also those before `approved_at` | §7.21 limits only the edits; this can overstate the rate of a rule approved again within the window | SPEC §7.21 |
+| T5.6-a6 | (Proposed) No index is added. The edit count scans `ai_edits` once. An index would be a migration | Needs an owner decision; see the note in `ModelEditCountQueryPlanTests` | — |
+
 ## Decided by the owner on 2026-12-15 (T4.5 agent's choices and review, branch `task/T4.5`): T4.5-a
 
 Building `tenet check` on W4-d T4.5 (1)-(9) and W4-f T4.5-1 … T4.5-3 needed the choices below, where the documents are

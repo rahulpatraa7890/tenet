@@ -4,4 +4,8 @@
     <ProjectReference Include="../../src/Tenet.Core/Tenet.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Tenet.Profiles.Tests" />
+  </ItemGroup>
+
 </Project>
