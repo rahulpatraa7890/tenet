@@ -306,6 +306,15 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   error (also a rule file that does not load; the other rules are still checked), 1 for a block-mode violation or a
   failing rule test, else 0. After a check without `--ci`, rule health is evaluated for the rules that ran, and a local
   demotion is announced on stderr (`tenet: rule <id> demoted locally to <mode> …`); it never changes the exit code.
+- `tenet init` now ends by offering to import the repository's existing Claude Code history, so `tenet learn` can
+  propose rules on the first day. When standard input and output are both terminals it asks `Import this repository's
+  existing Claude Code history now (no network)? [y/N]` (default No) and on `y` runs `tenet sync --history` in-process,
+  printing sync's messages; otherwise it prints the `tenet sync --history` command. A failed or interrupted (Ctrl-C)
+  import prints `tenet: history import failed: <reason>; run tenet sync --history later` on stderr and does not change
+  init's exit code. When the user config names an LLM provider other than `none`, it then prints the `tenet learn`
+  command; init itself never calls an LLM or opens a network connection. The offer is made on every run, but not when
+  init itself failed (exit 1 or 2). Ctrl-C while the question waits counts as No. An import that fails on a damaged or
+  non-SQLite `.tenet/tenet.db` is reported the same way instead of as an internal error.
 
 ### Changed
 
