@@ -72,7 +72,7 @@ public sealed partial class NetworkSourceTests
     [InlineData("        Transport = new HttpClientPipelineTransport(client),", true)]
     [InlineData("        ChatClient chat = openAi.GetChatClient(model);", true)]
     [InlineData("        var embeddings = new EmbeddingClient(model, credential);", true)]
-    [InlineData("        var responses = new OpenAIResponseClient(model, credential);", true)]
+    [InlineData("        var responses = new ResponsesClient(credential, options);", true)]
     [InlineData("        var pipeline = ClientPipeline.Create(options);", true)]
     [InlineData("        using var listener = new HttpListener();", true)]
     [InlineData("        using var tls = new SslStream(stream);", true)]
@@ -323,7 +323,7 @@ public sealed partial class NetworkSourceTests
         @"\b(HttpClient|HttpClientHandler|SocketsHttpHandler|WinHttpHandler|HttpMessageInvoker|HttpClientPipelineTransport"
         + @"|HttpListener|Sockets|Socket|TcpClient|TcpListener|UdpClient|NetworkStream|SslStream|WebSocket|ClientWebSocket"
         + @"|QuicConnection|QuicListener|Dns|Ping|SmtpClient|WebRequest|HttpWebRequest|WebClient"
-        + @"|OpenAIClient|ChatClient|EmbeddingClient|OpenAIResponseClient|ClientPipeline)\b")]
+        + @"|OpenAIClient|ChatClient|EmbeddingClient|ResponsesClient|ClientPipeline)\b")]
     private static partial Regex NetworkApi();
 
     [GeneratedRegex(@"\b(Tenet\.Agent\.Llm|LlmHttpClientFactory|NetworkLearnLlm|ILearnLlm|IChatClient|ChatClientFactory)\b")]

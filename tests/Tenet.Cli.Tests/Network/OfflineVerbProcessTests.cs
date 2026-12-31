@@ -93,22 +93,22 @@ public sealed class OfflineVerbProcessTests : IDisposable
         Assert.Contains(RuleId, ci.Stdout, StringComparison.Ordinal);
 
         // Each hook leaves its mark in the database: session-start registers the session with the transcript's model,
-        // model-switch stores the model it switched to, post-tool-use and stop read the transcript's new lines, and stop
-        // ends the session.
-        File.WriteAllText(repository.TranscriptPath, User("Log the total.", 1) + Write(app, "console.log(1);\n", 2));
+        // model-switch stores the model it switched to, post-tool-use stores the edit, and stop ends the session. Every hook
+        // reads the transcript's new lines, so the edit is written only just before post-tool-use, and counted before stop.
+        File.WriteAllText(repository.TranscriptPath, User("Log the total.", 1) + Reply("I will log it.", 2));
         var sessionStart = Expect("hook session-start", await Hook("session-start", repository.Payload("SessionStart", ",\"source\":\"startup\"")), 0);
         Effect(Equals(SyntheticTranscript.Model, await SessionModelAsync()), "session-start registered the session with the transcript's model", sessionStart);
         var modelSwitch = Expect("hook model-switch", await Hook("model-switch", repository.Payload("PostModelSwitch", ",\"to_model\":\"claude-opus-5-5\"")), 0);
         Effect(Equals("claude-opus-5-5", await SessionModelAsync()), "model-switch stored the new model", modelSwitch);
 
+        File.AppendAllText(repository.TranscriptPath, Write(app, "console.log(1);\n", 3));
+
         // T4.6 makes post-tool-use report the broken rule to the model with exit 2; until then it exits 0.
-        Expect("hook post-tool-use", await Hook("post-tool-use", repository.Payload("PostToolUse", ",\"tool_name\":\"Write\"")), 0, 2);
-        File.AppendAllText(repository.TranscriptPath, Reply("Done.", 3));
+        var postToolUse = Expect("hook post-tool-use", await Hook("post-tool-use", repository.Payload("PostToolUse", ",\"tool_name\":\"Write\"")), 0, 2);
+        Effect(Equals(2L, await MessageAndEditCountAsync()), "post-tool-use stored the edit", postToolUse);
+        File.AppendAllText(repository.TranscriptPath, Reply("Done.", 4));
         var stop = Expect("hook stop", await Hook("stop", repository.Payload("Stop", ",\"stop_hook_active\":false")), 0);
-        Effect(
-            Equals(2L, await repository.ScalarAsync($"SELECT COUNT(*) FROM events WHERE session_id = '{CaptureRepository.SessionId}' AND kind IN ('user_msg', 'edit');")),
-            "post-tool-use and stop stored the user message and the edit",
-            stop);
+        Effect(Equals(2L, await MessageAndEditCountAsync()), "stop kept the user message and the edit, each once", stop);
         Effect(
             Equals("ended", await repository.ScalarAsync($"SELECT status FROM sessions WHERE id = '{CaptureRepository.SessionId}';")),
             "stop ended the session",
@@ -165,6 +165,9 @@ public sealed class OfflineVerbProcessTests : IDisposable
 
     private Task<object?> SessionModelAsync() =>
         repository.ScalarAsync($"SELECT model FROM sessions WHERE id = '{CaptureRepository.SessionId}';");
+
+    private Task<object?> MessageAndEditCountAsync() =>
+        repository.ScalarAsync($"SELECT COUNT(*) FROM events WHERE session_id = '{CaptureRepository.SessionId}' AND kind IN ('user_msg', 'edit');");
 
     private Task<object?> CommitCountAsync(string sha) => repository.ScalarAsync($"SELECT COUNT(*) FROM commits WHERE sha = '{sha}';");
 
