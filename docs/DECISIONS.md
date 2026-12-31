@@ -6,6 +6,18 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-31 (approval writes the fix, agent's choices, branch `fix/approval-writes-fix`): W4-e-a
+
+The T3.9 follow-up of W4-e needed the choices below, where the documents are silent. The owner approved the branch on
+2026-12-31 after its independent review and accepted them.
+
+| # | Choice | Recorded in |
+|---|---|---|
+| (a) | (owner, 2026-12-31) Reordering the globs of `files` alone counts as a change and drops the stored fix | SPEC §7.7 (Edit) |
+| (b) | (owner, 2026-12-31) A dropped fix is cleared and kept nowhere; getting one back needs a new `tenet learn` run | Code (`SqliteRuleCandidateStore`) |
+| (c) | (owner, 2026-12-31) The fix is checked together with the stored rule in the pre-check of P3-9 (q): after `approved_by` and the id check, before the conflict check | SPEC §7.7 (`check.fix`) |
+| (d) | (owner, 2026-12-31) The tests use a fake rule tester for a fix that fails; approval with a fix through the real `RuleTester` is not tested end to end in this change | Tests (`RuleApprovalTests`) |
+
 ## Decided by the owner on 2026-12-15 (T4.5 agent's choices and review, branch `task/T4.5`): T4.5-a
 
 Building `tenet check` on W4-d T4.5 (1)-(9) and W4-f T4.5-1 … T4.5-3 needed the choices below, where the documents are
