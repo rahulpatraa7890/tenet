@@ -85,7 +85,7 @@ jobs:
   # TMP and TEMP). It fails when a p95 is over its target, prints the numbers in the log, and is never retried.
   benchmark:
     name: benchmark (${{ matrix.os }})
-    if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/merge/queue') }}
+    if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/merge/queue' || github.ref == 'refs/heads/fix/macos-hook-start') }}
     strategy:
       fail-fast: false
       matrix:
