@@ -79,7 +79,8 @@ internal static class RuleFileParser
             reader.Integer(reader.Required(fields, node, "current_hits"), "current_hits", 0, RuleFileLimits.MaxBacktestCount));
     }
 
-    private static (RuleCheck? Check, string? Fix) ReadCheck(RuleFieldReader reader, YamlNode? node, string id)
+    /// <summary>The <c>check</c> mapping of a rule file or a rule pack (SPEC.md §5.3, §5.8), with the optional fix.</summary>
+    internal static (RuleCheck? Check, string? Fix) ReadCheck(RuleFieldReader reader, YamlNode? node, string id)
     {
         var fields = reader.Fields(node, "check", CheckKeys);
         reader.Text(reader.Required(fields, node, "engine"), "engine", text => text == Engine ? null : "must be ast-grep, the only check engine of v1.");

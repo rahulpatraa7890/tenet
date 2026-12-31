@@ -155,13 +155,14 @@ public sealed class YamlRepoConfigTests : IDisposable
         Assert.Contains("user config", result.Error.Message, StringComparison.Ordinal);
     }
 
+    // The anchor is refused before any key is looked at (DECISIONS YAML-1).
     [Fact]
     public void FR19_ForbiddenKeyBehindAnAlias_IsRejected()
     {
         var result = Load("version: 1\nlearning: &settings\n  auto: true\nchecks: { <<: *settings, command: x }\n");
 
         AssertConfigError(result);
-        Assert.Contains("'command'", result.Error.Message, StringComparison.Ordinal);
+        Assert.Contains("line 2, column 11: an anchor is not allowed", result.Error.Message, StringComparison.Ordinal);
     }
 
     // R-ERR-5: an error message never echoes a value, which could be a secret pasted into the wrong file.
@@ -217,6 +218,50 @@ public sealed class YamlRepoConfigTests : IDisposable
     [InlineData("learning: &a {auto: *a}\n")]
     [InlineData("learning: &a {? *a : x}\n")]
     public void FR19_ConfigNodeThatHoldsItself_IsAConfigError(string yaml) => AssertConfigError(Load("version: 1\n" + yaml));
+
+    // DECISIONS YAML-1: 40 aliases that each double the one before, used as a key, take 2^40 steps to hash inside
+    // YamlStream.Load. The load runs beside a time limit, so a regression fails instead of never ending.
+    [Fact]
+    public async Task FR19_AliasBombUsedAsAKey_IsRefusedAtOnce()
+    {
+        var bomb = "version: 1\nz0: &z0 [x]\n"
+            + string.Concat(Enumerable.Range(1, 40).Select(n => $"z{n}: &z{n} [*z{n - 1},*z{n - 1}]\n"))
+            + "? *z40\n: x\n";
+
+        var load = Task.Run(() => Load(bomb), TestContext.Current.CancellationToken);
+        var finished = await Task.WhenAny(load, Task.Delay(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+
+        Assert.Same(load, finished);
+        var result = await load;
+        AssertConfigError(result);
+        Assert.Contains("line 2, column 5: an anchor is not allowed", result.Error.Message, StringComparison.Ordinal);
+    }
+
+    // DECISIONS YAML-1. The first case, an alias to the root, was an InvalidCastException from the deserializer.
+    [Theory]
+    [InlineData("&secret\nversion: 1\nlearning: *secret\n", "line 1, column 1: an anchor is not allowed")]
+    [InlineData("version: 1\nlearning: &secret\n  auto: true\n", "line 2, column 11: an anchor is not allowed")]
+    [InlineData("version: 1\nlearning:\n  auto: &secret true\n", "line 3, column 9: an anchor is not allowed")]
+    [InlineData("version: 1\nlearning:\n  &secret auto: true\n", "line 3, column 3: an anchor is not allowed")]
+    [InlineData("version: 1\nredaction:\n  extra_patterns: &secret [abc]\n", "line 3, column 19: an anchor is not allowed")]
+    [InlineData("version: 1\nlearning: *secret\n", "line 2, column 11: an alias is not allowed")]
+    public void FR19_AnchorOrAlias_IsAConfigError_AtItsPosition_WithoutItsName(string yaml, string problem)
+    {
+        var result = Load(yaml);
+
+        AssertConfigError(result);
+        Assert.Contains(problem, result.Error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret", result.Error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void QuotedTextThatLooksLikeAnAnchorOrAlias_IsPlainText()
+    {
+        var result = Load("version: 1 # &x *x\nredaction:\n  extra_patterns: ['&x', \"&y\", 'a&b*c']\n");
+
+        Assert.True(result.IsSuccess, result.IsSuccess ? null : result.Error.Message);
+        Assert.Equal(3, result.Value.Redaction.ExtraPatterns.Count());
+    }
 
     // The root mapping is level 1, so 31 more sequences reach the limit of 32 exactly. Both inputs are still config
     // errors (a list is not a section); only the second is stopped by the depth guard.

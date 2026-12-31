@@ -188,7 +188,7 @@ public sealed class CheckReportWriterTests
     }
 
     private static ReportedViolation Reported(long id, string ruleId, string file, int line, string message, RuleMode mode) =>
-        new(new FailureMessageItem(id, ruleId, Redactor.Redact(file), line, Redactor.Redact(message)), mode, null);
+        new(new FailureMessageItem(id, ruleId, Redactor.Redact(file), line, Redactor.Redact(message)), mode);
 
     private static async Task<(string Output, string Error)> WriteAsync(ICheckReportWriter writer, CheckReport report)
     {

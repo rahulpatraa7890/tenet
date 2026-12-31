@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Tenet.Agent.Learning;
 using Tenet.Agent.Llm;
@@ -8,13 +9,14 @@ using Tenet.Core.Redaction;
 using Tenet.Core.Repository;
 using Tenet.Core.Results;
 using Tenet.Core.Storage;
+using Tenet.Core.Text;
 using Tenet.Core.Time;
 
 namespace Tenet.Cli.Learn;
 
 /// <summary>
-/// Runs <c>tenet learn [--detach]</c> on the repository of the working directory and maps the outcome to the exit codes
-/// of SPEC.md §9 (DECISIONS P2-23, P2-32; R-PAT-5): 0 done, stopped at the call budget, learning off or already running;
+/// Runs <c>tenet learn [--detach]</c> and <c>tenet learn --rule</c> (SPEC.md §7.17) on the repository of the working
+/// directory and maps the outcome to the exit codes of SPEC.md §9 and §7.17 (DECISIONS P2-23, P2-32; R-PAT-5): 0 done, stopped at the call budget, learning off or already running;
 /// 1 a failed LLM, git or database step, refused corrections, a lost lease, or a background start that failed; 2 no
 /// Tenet repository here or a config error.
 /// A run that fails is also logged to the repository's log, since a background run has no output; no user config at all
@@ -27,9 +29,9 @@ internal sealed partial class LearnHandler
 
     private static readonly string[] LearnArguments = ["learn"];
 
-    // DECISIONS P3-11 (k): the line of tenet learn --rule until PLAN T3.11b adds the confirmation dialogue.
-    private const string RuleNeedsDialogue =
-        "tenet: learn --rule needs its confirmation dialogue, which comes with PLAN T3.11b; nothing was sent.";
+    // SPEC.md §7.17 step 1: the developer must confirm the examples, so --rule needs an interactive terminal.
+    private const string RuleNeedsTerminal =
+        "tenet: learn --rule needs an interactive terminal, because you confirm the examples there; nothing was sent.";
 
     private static readonly HashSet<ErrorCode> ConfigErrors =
         [ErrorCode.ConfigInvalid, ErrorCode.FileNotFound, ErrorCode.DatabaseNewerThanTenet];
@@ -41,6 +43,7 @@ internal sealed partial class LearnHandler
     private readonly AstGrepPaths astGrep;
     private readonly ILearnLlm llm;
     private readonly IDetachedTenetStarter starter;
+    private readonly LearnTerminal terminal;
 
     public LearnHandler(
         TextWriter output,
@@ -49,7 +52,8 @@ internal sealed partial class LearnHandler
         ConfigFolders configFolders,
         AstGrepPaths astGrep,
         ILearnLlm llm,
-        IDetachedTenetStarter starter)
+        IDetachedTenetStarter starter,
+        LearnTerminal terminal)
     {
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
@@ -58,6 +62,7 @@ internal sealed partial class LearnHandler
         ArgumentNullException.ThrowIfNull(astGrep);
         ArgumentNullException.ThrowIfNull(llm);
         ArgumentNullException.ThrowIfNull(starter);
+        ArgumentNullException.ThrowIfNull(terminal);
         this.output = output;
         this.error = error;
         this.workingDirectory = workingDirectory;
@@ -65,6 +70,7 @@ internal sealed partial class LearnHandler
         this.astGrep = astGrep;
         this.llm = llm;
         this.starter = starter;
+        this.terminal = terminal;
     }
 
     public async Task<int> RunAsync(bool detach, CancellationToken cancellationToken)
@@ -80,19 +86,52 @@ internal sealed partial class LearnHandler
     }
 
     /// <summary>
-    /// <c>tenet learn --rule</c> (SPEC.md §7.17; DECISIONS P3-11 (a), (k), (l)): the repository is found first; the
-    /// developer's confirmation dialogue comes with PLAN T3.11b, so until then the run stops here with exit 2, before any
-    /// config, database or LLM client is opened.
+    /// <c>tenet learn --rule</c> (SPEC.md §7.17; DECISIONS P3-11 (l), (m), (n)): the repository is found; the confirmation
+    /// needs an interactive terminal (exit 2 otherwise, before anything is opened or sent); <c>provider: none</c> is learning
+    /// off; the repository is opened and the arguments read (a refused argument is exit 2); then the run takes the lease,
+    /// calls C6, asks for the confirmation, generates, backtests and stores, and its outcome is printed.
     /// </summary>
-    public async Task<int> RunRuleAsync(CancellationToken cancellationToken)
+    public async Task<int> RunRuleAsync(string statement, string? bad, string? good, CancellationToken cancellationToken)
     {
-        if (await FindRepositoryAsync().ConfigureAwait(false) is null)
+        if (await FindRepositoryAsync().ConfigureAwait(false) is not { } repoRoot)
         {
             return VerbExitCode.UsageOrConfigError;
         }
 
-        await error.WriteLineAsync(RuleNeedsDialogue.AsMemory(), cancellationToken).ConfigureAwait(false);
-        return VerbExitCode.UsageOrConfigError;
+        if (!terminal.IsInteractive())
+        {
+            await error.WriteLineAsync(RuleNeedsTerminal.AsMemory(), cancellationToken).ConfigureAwait(false);
+            return VerbExitCode.UsageOrConfigError;
+        }
+
+        var llmConfig = await LlmConfigAsync(repoRoot).ConfigureAwait(false);
+        if (llmConfig.ExitCode is { } stopped)
+        {
+            return stopped;
+        }
+
+        var opened = await OpenAsync(repoRoot, cancellationToken).ConfigureAwait(false);
+        if (!opened.IsSuccess)
+        {
+            return await FailAsync(opened.Error, LogBeforeTheGraph(repoRoot)).ConfigureAwait(false);
+        }
+
+        using var graph = opened.Value;
+        var request = graph.ReadWordsRequest(statement, bad, good);
+        if (!request.IsSuccess)
+        {
+            await error.WriteLineAsync($"tenet: learn --rule: {TerminalText.Escape(request.Error.Message.ReplaceLineEndings(" "))}").ConfigureAwait(false);
+            return VerbExitCode.UsageOrConfigError;
+        }
+
+        var clients = await llm.CreateAsync(llmConfig.Config!, new LlmCallBudget(llmConfig.Config!.CallBudget), cancellationToken).ConfigureAwait(false);
+        if (!clients.IsSuccess)
+        {
+            return await FailAsync(clients.Error, failure => Failed(graph.CreateLogger<LearnHandler>(), failure.Message)).ConfigureAwait(false);
+        }
+
+        var run = await graph.Words(clients.Value, astGrep, terminal).RunAsync(request.Value, cancellationToken).ConfigureAwait(false);
+        return await ReportAsync(run).ConfigureAwait(false);
     }
 
     private async Task<string?> FindRepositoryAsync()
@@ -121,32 +160,20 @@ internal sealed partial class LearnHandler
 
     private async Task<int> LearnAsync(string repoRoot, CancellationToken cancellationToken)
     {
-        // DECISIONS P2-32 (c): provider none is checked first, before the database is opened or the lease taken.
-        var path = UserConfigPath.Resolve(configFolders);
-        var userConfig = path.IsSuccess ? new YamlUserConfig(path.Value).Load() : Result<UserConfig>.Failure(path.Error);
-        if (!userConfig.IsSuccess && userConfig.Error.Code != ErrorCode.FileNotFound)
+        var llmConfig = await LlmConfigAsync(repoRoot).ConfigureAwait(false);
+        if (llmConfig.ExitCode is { } stopped)
         {
-            return await FailAsync(userConfig.Error, LogBeforeTheGraph(repoRoot)).ConfigureAwait(false);
+            return stopped;
         }
 
-        // DECISIONS P2-32 (h): no user config at all is learning off, like provider none.
-        if (!userConfig.IsSuccess || userConfig.Value.Llm.Provider == LlmProvider.None)
-        {
-            await output.WriteLineAsync(LearnMessages.LearningOff).ConfigureAwait(false);
-            return VerbExitCode.Success;
-        }
-
-        var llmConfig = userConfig.Value.Llm;
-        var opened = await RepositoryGraph.OpenAsync(
-                repoRoot, SqliteConnectionFactory.DefaultBusyTimeout, new TimeoutProcessRunner(new SystemProcessRunner(), GitTimeout), CompositionRoot.Executables(), checkTracked: true, cancellationToken)
-            .ConfigureAwait(false);
+        var opened = await OpenAsync(repoRoot, cancellationToken).ConfigureAwait(false);
         if (!opened.IsSuccess)
         {
             return await FailAsync(opened.Error, LogBeforeTheGraph(repoRoot)).ConfigureAwait(false);
         }
 
         using var graph = opened.Value;
-        var clients = await llm.CreateAsync(llmConfig, new LlmCallBudget(llmConfig.CallBudget), cancellationToken).ConfigureAwait(false);
+        var clients = await llm.CreateAsync(llmConfig.Config!, new LlmCallBudget(llmConfig.Config!.CallBudget), cancellationToken).ConfigureAwait(false);
         if (!clients.IsSuccess)
         {
             return await FailAsync(clients.Error, failure => Failed(graph.CreateLogger<LearnHandler>(), failure.Message)).ConfigureAwait(false);
@@ -154,6 +181,71 @@ internal sealed partial class LearnHandler
 
         var run = await graph.Learn(clients.Value, astGrep).RunAsync(cancellationToken).ConfigureAwait(false);
         return await ReportAsync(run).ConfigureAwait(false);
+    }
+
+    // DECISIONS P2-32 (c), (h): provider none is checked first, before the database is opened or the lease taken; no user
+    // config at all is learning off, like provider none. The exit code is set when the run stops here.
+    private async Task<(LlmConfig? Config, int? ExitCode)> LlmConfigAsync(string repoRoot)
+    {
+        var path = UserConfigPath.Resolve(configFolders);
+        var userConfig = path.IsSuccess ? new YamlUserConfig(path.Value).Load() : Result<UserConfig>.Failure(path.Error);
+        if (!userConfig.IsSuccess && userConfig.Error.Code != ErrorCode.FileNotFound)
+        {
+            return (null, await FailAsync(userConfig.Error, LogBeforeTheGraph(repoRoot)).ConfigureAwait(false));
+        }
+
+        if (!userConfig.IsSuccess || userConfig.Value.Llm.Provider == LlmProvider.None)
+        {
+            await output.WriteLineAsync(LearnMessages.LearningOff).ConfigureAwait(false);
+            return (null, VerbExitCode.Success);
+        }
+
+        return (userConfig.Value.Llm, null);
+    }
+
+    private static Task<Result<RepositoryGraph>> OpenAsync(string repoRoot, CancellationToken cancellationToken) =>
+        RepositoryGraph.OpenAsync(
+            repoRoot,
+            SqliteConnectionFactory.DefaultBusyTimeout,
+            new TimeoutProcessRunner(new SystemProcessRunner(), GitTimeout),
+            CompositionRoot.Executables(),
+            checkTracked: true,
+            cancellationToken);
+
+    // SPEC.md §7.17, DECISIONS P3-11 (m): every outcome's line, then the cost line of a run that took the lease. Text from
+    // the model is escaped for the terminal.
+    private async Task<int> ReportAsync(WordsRuleRun run)
+    {
+        var exitCode = VerbExitCode.Success;
+        if (run.Outcome == WordsRuleOutcome.Failed)
+        {
+            exitCode = await FailAsync(run.Failure!).ConfigureAwait(false);
+        }
+        else if (run.Outcome == WordsRuleOutcome.NotExpressible)
+        {
+            await error.WriteLineAsync(
+                $"tenet: learn --rule: no check could be written for this rule ({TerminalText.Escape(run.Reason ?? string.Empty)}); nothing stored.").ConfigureAwait(false);
+            exitCode = VerbExitCode.NotDone;
+        }
+        else
+        {
+            await output.WriteLineAsync(run.Outcome switch
+            {
+                WordsRuleOutcome.Stored => string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"tenet: learn --rule: candidate {run.CandidateId} ({TerminalText.Escape(run.RuleId!)}) stored; review it with tenet review."),
+                WordsRuleOutcome.Cancelled => "tenet: learn --rule: cancelled; nothing stored.",
+                WordsRuleOutcome.BudgetUsedUp => "tenet: learn --rule: the LLM call budget was used up; nothing stored.",
+                _ => LearnMessages.AlreadyRunning,
+            }).ConfigureAwait(false);
+        }
+
+        if (run.TookLease)
+        {
+            await output.WriteLineAsync(LearnMessages.CostLine(run.Usage)).ConfigureAwait(false);
+        }
+
+        return exitCode;
     }
 
     // SPEC.md §9 "Run order and output": a run that did not fail prints its summary; every run that took the lease ends

@@ -33,8 +33,9 @@ public interface IRuleCandidateStore
     /// <summary>
     /// Replaces the edited fields of candidate <paramref name="id"/> (summary, rationale, globs, rule object, message) and its
     /// backtest evidence after a developer's edit in <c>tenet review</c> (SPEC.md §7.7; DECISIONS P3-9 (b), (v)), in one
-    /// transaction. False when no such candidate is stored. Fails with TransitionNotAllowed when the candidate is no longer proposed (nothing changes), and
-    /// with DatabaseBusy.
+    /// transaction; with a <c>DroppedFixReason</c> the stored fix is cleared and that reason stored (DECISIONS W4-e). False
+    /// when no such candidate is stored. Fails with TransitionNotAllowed when the candidate is no longer proposed (nothing
+    /// changes), and with DatabaseBusy.
     /// </summary>
     Task<Result<bool>> UpdateRuleAsync(long id, CandidateRuleUpdate update, CancellationToken cancellationToken);
 

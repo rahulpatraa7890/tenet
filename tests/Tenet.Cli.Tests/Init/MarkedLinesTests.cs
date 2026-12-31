@@ -171,9 +171,35 @@ public sealed class MarkedLinesTests
         Assert.Equal(existing, MarkedLines.RemoveExactLines(inserted, Line));
     }
 
+    // Owner decision 2026-12-18 (DECISIONS T4.13-a1): a CR right before the LF is part of the line break, so init's line
+    // in a hook script checked out with CRLF is still init's line. A CR anywhere else still makes the line differ (below).
+    [Theory]
+    [InlineData(Line + "\r\n", "")]
+    [InlineData("#!/bin/sh\r\n" + Line + "\r\nnpm test\r\n", "#!/bin/sh\r\nnpm test\r\n")]
+    [InlineData("#!/bin/sh\r\n" + Line + "\r\n" + Line + "\n", "#!/bin/sh\r\n")]
+    public void FR20_RemoveLine_TakesAnExactLineEndingInCrlf(string script, string expected)
+    {
+        Assert.Equal(expected, MarkedLines.RemoveExactLines(script, Line));
+    }
+
+    // doctor compares init's line checked out with CRLF as the LF line init wrote; nothing else changes.
+    [Theory]
+    [InlineData("#!/bin/sh\r\n" + Line + "\r\nnpm test\r\n", "#!/bin/sh\r\n" + Line + "\nnpm test\r\n")]
+    [InlineData("  " + Line + "\r\n", "  " + Line + "\r\n")]
+    [InlineData(Line + " \r\n", Line + " \r\n")]
+    [InlineData(Line + "\r", Line + "\r")]
+    [InlineData("x" + Line + "\r\n", "x" + Line + "\r\n")]
+    public void FR20_WithLfAfterExactLines_ChangesOnlyTheCrlfOfAnExactLine(string script, string expected)
+    {
+        Assert.Equal(expected, MarkedLines.WithLfAfterExactLines(script, Line));
+    }
+
     [Theory]
     [InlineData("  " + Line + "\n")]
-    [InlineData(Line + "\r\n")]
+    [InlineData(Line + " \r\n")]
+    [InlineData(Line + "\r\r\n")]
+    [InlineData("\r" + Line + "\n")]
+    [InlineData(Line + "\r")]
     [InlineData(Line + " \n")]
     [InlineData("tenet hook git pre-commit # tenet\n")]
     public void FR20_RemoveLine_KeepsALineThatDiffersInAnyByte(string script)
