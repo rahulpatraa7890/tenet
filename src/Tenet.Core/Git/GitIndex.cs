@@ -9,7 +9,7 @@ namespace Tenet.Core.Git;
 /// <see cref="GitClient"/> (<see cref="HardenedGit"/>, SPEC.md §7.13). The runner it is given carries the time limit
 /// (R-PERF-4); the repository root comes from Tenet, never from repository content.
 /// </summary>
-public sealed partial class GitIndex : IGitIndex, IGitIndexListing
+public sealed partial class GitIndex : IGitIndex, IGitIndexListing, IGitUntrackedFiles
 {
     // The index mode of a gitlink: a submodule's commit recorded in place of a folder.
     private const string GitlinkMode = "160000 ";
@@ -50,6 +50,31 @@ public sealed partial class GitIndex : IGitIndex, IGitIndexListing
                 safety.Value, "ls-files", ["-z", "--stage", "--", .. paths.Select(path => ":(literal,icase)" + path)], maxOutputBytes),
             cancellationToken).ConfigureAwait(false);
         return listed.IsSuccess ? Entries(listed.Value.StandardOutput) : Result<IReadOnlyList<GitIndexEntry>>.Failure(listed.Error);
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<IReadOnlyList<string>>> UntrackedAsync(CancellationToken cancellationToken)
+    {
+        var safety = await git.SafetyAsync(cancellationToken).ConfigureAwait(false);
+        if (!safety.IsSuccess)
+        {
+            return Result<IReadOnlyList<string>>.Failure(safety.Error);
+        }
+
+        // --exclude-standard reads .gitignore, .git/info/exclude and core.excludesFile only as patterns, never as a program.
+        var listed = await git.RunAsync(
+            GitCommandLine.Plain(safety.Value, "ls-files", ["-z", "--others", "--exclude-standard", "--"], GitOutputLimits.IndexListing),
+            cancellationToken).ConfigureAwait(false);
+        if (!listed.IsSuccess)
+        {
+            return Result<IReadOnlyList<string>>.Failure(listed.Error);
+        }
+
+        // A listing cut off before its last NUL is refused rather than read; a nested repository is listed as `<folder>/`.
+        var output = listed.Value.StandardOutput;
+        return output.Length > 0 && !output.EndsWith('\0')
+            ? Result<IReadOnlyList<string>>.Failure(new Error(ErrorCode.GitFailed, "git ls-files returned an untracked file list Tenet cannot read."))
+            : Result<IReadOnlyList<string>>.Success([.. output.Split('\0', StringSplitOptions.RemoveEmptyEntries).Where(path => !path.EndsWith('/'))]);
     }
 
     // Each NUL-ended record is "<mode> <object> <stage>\t<path>"; a gitlink (submodule) has mode 160000. The path is

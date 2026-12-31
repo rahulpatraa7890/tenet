@@ -1,3 +1,4 @@
+using Tenet.Checks.Runs;
 using Tenet.Core.Checks;
 using Tenet.Core.Domain;
 using Tenet.Core.Redaction;
@@ -8,7 +9,8 @@ namespace Tenet.Checks.HitFilters;
 /// <summary>
 /// Drops a hit on line N when line N−1 is a <c>tenet-ignore</c> comment for the hit's rule with a reason, and keeps the
 /// redacted reason, at most 500 characters (SPEC.md §7.8 step 3; DECISIONS W4-b, W4-c; R-SEC-1). A comment without a
-/// reason is not honoured: the hit stays and a notice says so. Each file is read once from the working tree through
+/// reason is not honoured: the hit stays and a notice says so. Each file is read once, from its staged content when it is
+/// checked from the index (DECISIONS W4-d T4.5 (8)), else from the working tree through
 /// <see cref="IGuardedFiles"/>, at most 1 MiB (R-SEC-16); a file that is missing, too large or unreadable keeps all its
 /// hits, with a warning.
 /// </summary>
@@ -35,7 +37,7 @@ public sealed class SuppressionFilter(IGuardedFiles files, IRedactor redactor) :
         {
             if (!linesByFile.TryGetValue(hit.File, out var lines))
             {
-                lines = ReadLines(context.RepositoryRoot, hit.File);
+                lines = CheckedFileLines.Read(files, context.RepositoryRoot, hit.File, context.StagedFiles);
                 linesByFile.Add(hit.File, lines);
                 if (lines is null)
                 {
@@ -83,18 +85,4 @@ public sealed class SuppressionFilter(IGuardedFiles files, IRedactor redactor) :
 
     private static string? LineAbove(string[]? lines, int line) =>
         lines is not null && line >= 2 && line - 2 < lines.Length ? lines[line - 2] : null;
-
-    // The file's lines without their line ends, or null when it cannot be read.
-    private string[]? ReadLines(string repositoryRoot, string file)
-    {
-        var path = Path.Combine(repositoryRoot, file.Replace('/', Path.DirectorySeparatorChar));
-        var text = files.ReadText(repositoryRoot, path, MaxFileBytes);
-        if (!text.IsSuccess || text.Value is null)
-        {
-            return null;
-        }
-
-        var body = text.Value.StartsWith('\uFEFF') ? text.Value[1..] : text.Value;
-        return [.. body.Split('\n').Select(line => line.TrimEnd('\r'))];
-    }
 }

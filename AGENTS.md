@@ -38,7 +38,7 @@ Breaking any of these makes the work unacceptable, whatever else it achieves. Fu
 11. **Fail open in hooks, fail closed in CI**, exactly as SPEC.md §4 says. Tenet must never break the user's AI tool.
 12. **Nothing is enforced without a developer's approval.** No code path approves a rule or raises its mode by itself. Tenet may demote a rule; it never promotes one.
 12a. **A repository is untrusted data** (RULES.md R-SEC-9 … R-SEC-15). Nothing read from a repo is ever used as a command, path to execute, URL or LLM setting. All git calls go through the hardened `GitClient`. Rule files are data only. LLM calls offer no tools. Only `tenet learn` touches the network.
-13. **Zero warnings, all tests green before every commit.** Never use `--no-verify`. Never push, force-push or rewrite history unless the owner asks.
+13. **Zero warnings, all tests green.** Before every commit: zero build warnings and the tests of every project the change touches green. Before review, merge or `main`: the full suite green in CI on all three operating systems (DECISIONS W-c). Never use `--no-verify`. Never push, force-push or rewrite history unless the owner asks.
 13a. **Branch and review** (RULES.md R-REV). From task T0.10 on, commit each task on its own branch `task/T<phase>.<n>`. It reaches `main` only after review by someone other than its author. Never review or merge your own work. Security-sensitive code (R-REV-4) needs the owner's review.
 13b. **Safe dependencies** (RULES.md R-DEP). No package with a known vulnerability, versions locked, no new dependency without a written reason. Never silence a vulnerability warning.
 13c. **Keep the public contract** (RULES.md R-VER). Do not change or remove a CLI verb, option, exit code, config key, file format or hook command without following the versioning rules. Update `CHANGELOG.md` with every change a user can see.
@@ -59,7 +59,7 @@ A task is done only when **all** of these are true:
 
 - [ ] Its "Done when" in PLAN.md holds.
 - [ ] New behaviour is covered by tests written first; requirement tests are named `FRnn_…`.
-- [ ] `dotnet build` and `dotnet test`: zero warnings, zero failures, nothing newly skipped.
+- [ ] `dotnet build`: zero warnings; tests of the touched projects green locally; full `dotnet test` green in CI on all three operating systems; zero failures, nothing newly skipped.
 - [ ] The architecture test passes.
 - [ ] AOT publish is warning-free (when the task added a package, a serialised type or a project).
 - [ ] No rule in RULES.md is broken; no change outside the task.

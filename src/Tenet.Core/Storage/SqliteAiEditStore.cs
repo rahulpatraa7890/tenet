@@ -4,8 +4,11 @@ using Tenet.Core.Results;
 
 namespace Tenet.Core.Storage;
 
-/// <summary>The <c>ai_edits</c> table behind <see cref="IAiEditStore"/> and <see cref="IAiEditMatchStore"/> (R-PAT-4).</summary>
-public sealed class SqliteAiEditStore : IAiEditStore, IAiEditMatchStore
+/// <summary>
+/// The <c>ai_edits</c> table behind <see cref="IAiEditStore"/>, <see cref="IAiEditMatchStore"/> and
+/// <see cref="IAiEditAttributionStore"/> (R-PAT-4).
+/// </summary>
+public sealed class SqliteAiEditStore : IAiEditStore, IAiEditMatchStore, IAiEditAttributionStore
 {
     // The unique key (session_id, line_offset, seq) makes a re-read line a no-op (SPEC.md §7.1 step 4). Also used by
     // SqliteCaptureBatchStore, so the ai_edits table is written by one statement.
@@ -36,6 +39,14 @@ public sealed class SqliteAiEditStore : IAiEditStore, IAiEditMatchStore
         WHERE a.file = $file AND a.ts < $before AND a.matched_commit_sha IS NULL
           AND e.kind = 'edit' AND json_valid(e.payload_json)
         ORDER BY a.session_id, a.line_offset, a.seq;
+        """;
+
+    // SPEC.md §7.9 Details (DECISIONS W4-f T5.1-1): any session, live or history. "=" on TEXT is a binary (ordinal)
+    // compare; times are fixed-width UTC "O" text, so they sort in time order, and the later stored wins a tie.
+    private const string SelectNewestByFile =
+        """
+        SELECT id, session_id, line_offset, seq, model, file, before_hash, after_text, ts, source
+        FROM ai_edits WHERE file = $file ORDER BY ts DESC, id DESC LIMIT $limit;
         """;
 
     private const string SelectWrittenBefore = "SELECT id, ts, after_text FROM ai_edits WHERE ts < $before ORDER BY id;";
@@ -106,6 +117,16 @@ public sealed class SqliteAiEditStore : IAiEditStore, IAiEditMatchStore
             [("$before", StoredTime.ToText(before))],
             reader => new AiWrittenText(reader.GetInt64(0), StoredTime.FromText(reader.GetString(1)), reader.GetString(2)),
             cancellationToken);
+
+    /// <inheritdoc />
+    public Task<Result<IReadOnlyList<AiEdit>>> ListNewestByFileAsync(string file, int limit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+
+        return SqliteStatements.ReadAsync(
+            connections, SelectNewestByFile, [("$file", file), ("$limit", limit)], Map, cancellationToken);
+    }
 
     /// <summary>Maps the first ten columns (id … source, in table order) of an <c>ai_edits</c> row.</summary>
     internal static AiEdit Map(SqliteDataReader reader) => new(

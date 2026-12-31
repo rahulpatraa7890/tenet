@@ -1,3 +1,4 @@
+using Tenet.Core.Checks;
 using Tenet.Core.Domain;
 
 namespace Tenet.Core.Storage;
@@ -45,6 +46,26 @@ internal static class ColumnValues
     public static readonly EnumColumn<CandidateExampleKind> CandidateExampleKind = new(
         (Domain.CandidateExampleKind.Invalid, "invalid"),
         (Domain.CandidateExampleKind.Valid, "valid"));
+
+    public static readonly EnumColumn<RuleMode> RuleMode = new(
+        (Domain.RuleMode.Off, RuleModes.ToText(Domain.RuleMode.Off)),
+        (Domain.RuleMode.Shadow, RuleModes.ToText(Domain.RuleMode.Shadow)),
+        (Domain.RuleMode.Warn, RuleModes.ToText(Domain.RuleMode.Warn)),
+        (Domain.RuleMode.Block, RuleModes.ToText(Domain.RuleMode.Block)));
+
+    public static readonly EnumColumn<ViolationSource> ViolationSource = new(
+        (Domain.ViolationSource.Hook, "hook"),
+        (Domain.ViolationSource.PreCommit, "pre-commit"),
+        (Domain.ViolationSource.Ci, "ci"),
+        (Domain.ViolationSource.Check, "check"));
+
+    public static readonly EnumColumn<ViolationStatus> ViolationStatus = new(
+        (Domain.ViolationStatus.Open, "open"),
+        (Domain.ViolationStatus.Fixed, "fixed"),
+        (Domain.ViolationStatus.Wrong, "wrong"),
+        (Domain.ViolationStatus.NotWanted, "not_wanted"),
+        (Domain.ViolationStatus.Suppressed, "suppressed"),
+        (Domain.ViolationStatus.Bypassed, "bypassed"));
 
     public static readonly EnumColumn<CandidateExampleSource> CandidateExampleSource = new(
         (Domain.CandidateExampleSource.Developer, "developer"),
