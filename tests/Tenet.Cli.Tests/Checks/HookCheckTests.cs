@@ -273,6 +273,30 @@ public sealed class HookCheckTests : IDisposable
         Assert.Equal(0L, await repository.ScalarAsync("SELECT COUNT(*) FROM rule_local_demotions;"));
     }
 
+    // Owner decision 2026-12-24 (DECISIONS T4.6-j): with a block result, post-tool-use does not start capture either (its
+    // SQLite writes could overrun the stop point and lose exit 2). Nothing is lost: the next hook of the session, an edit
+    // that is not blocked or stop, reads every skipped transcript line.
+    [Theory]
+    [InlineData("post-tool-use")]
+    [InlineData("stop")]
+    public async Task FR11_FR01_PostToolUse_ABlockResult_SkipsCapture_AndTheNextHookIngestsTheLines(string nextHook)
+    {
+        Rule("block");
+        Write("src/a.ts", "const a = 1;\nconsole.log(a);\n");
+        repository.WriteFixtureTranscript();
+
+        var blocked = repository.Hook("claude-code", "post-tool-use", Edit("src/a.ts", 2));
+
+        Assert.Equal((2, "", ModelMessage), blocked);
+        Assert.Equal(1L, await repository.ScalarAsync("SELECT COUNT(*) FROM violations;"));
+        Assert.Equal(0L, await repository.ScalarAsync("SELECT COUNT(*) FROM events;"));
+
+        var next = repository.Hook("claude-code", nextHook, nextHook == "stop" ? repository.Payload("Stop") : Edit("src/a.ts", 1));
+
+        Assert.Equal((0, "", ""), next);
+        Assert.Equal(7L, await repository.ScalarAsync("SELECT COUNT(*) FROM events;"));
+    }
+
     // The same at pre-commit: a blocked commit does not start rule health, and the block stays.
     [Fact]
     public async Task FR11_PreCommit_ABlockedCommit_SkipsRuleHealth()

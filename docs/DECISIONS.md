@@ -6,6 +6,14 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Decided by the owner on 2026-12-24 (review of the T4.6 fix round, branch `task/T4.6`): T4.6-j
+
+Answer to finding M1 of the independent review of 75fddff..8e32e11 (APPROVE WITH COMMENTS).
+
+| # | Decision | Reason | Recorded in |
+|---|---|---|---|
+| T4.6-j | (owner, 2026-12-24; review M1) In `post-tool-use`, **capture is skipped on a block result too** (extends T4.6-i, which named only rule health and the handoff; amends T4.6-2 for a block). The skip is logged; the next hook of the session that captures, at the latest `stop`, ingests the skipped transcript lines. A warn result and a failed check still capture | Capture writes to SQLite, which does not observe cancellation, so a locked database could overrun the 1,800 ms stop and turn the block into a fail-open exit | SPEC §3.3; code (`HookCompositionRoot`, `SkippedOnBlock`) |
+
 ## Decided by the owner on 2026-12-18 (T4.6 re-review, branch `task/T4.6`): T4.6-h, T4.6-i
 
 Answers to the independent re-review of 75fddff (APPROVE WITH COMMENTS, findings F1 … F5).

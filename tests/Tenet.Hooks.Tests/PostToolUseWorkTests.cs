@@ -93,25 +93,26 @@ public sealed class PostToolUseWorkTests
         Assert.Equal(["check", "capture"], order);
     }
 
-    // Owner decision 2026-12-18 (DECISIONS T4.6-i): SQLite does not observe cancellation (busy wait, synchronous statements),
-    // so with a block result rule health does not start at all; the skip is logged and exit 2 stays. The step here blocks
-    // its thread and ignores its token, as SQLite would.
+    // Owner decisions 2026-12-18 and 2026-12-24 (DECISIONS T4.6-i, T4.6-j): SQLite does not observe cancellation (busy wait,
+    // synchronous statements), so with a block result neither capture nor rule health starts at all; each skip is logged and
+    // exit 2 stays. The steps here block their thread and ignore their token, as SQLite would.
     [Fact]
-    public async Task FR11_ABlockResult_SkipsRuleHealth_AndLogsIt()
+    public async Task FR11_ABlockResult_SkipsCaptureAndRuleHealth_AndLogsIt()
     {
         var blocked = HookResponse.Violations("tenet: 1 rule broken\n", hasBlockModeViolation: true);
-        var health = new HookFollowUp("rule health", TimeSpan.FromMilliseconds(200), (_, _) =>
+        HookFollowUp Slow(string name, int minimumMs) => new(name, TimeSpan.FromMilliseconds(minimumMs), (_, _) =>
         {
-            order.Add("rule health");
+            order.Add(name);
             Thread.Sleep(TimeSpan.FromSeconds(5));
             return Task.FromResult(Result.Success());
         })
         { SkippedOnBlock = true };
 
-        var result = await Work(Check(blocked), Step("capture", 300), health).RunAsync(Request, Token);
+        var result = await Work(Check(blocked), Slow("capture", 300), Slow("rule health", 200)).RunAsync(Request, Token);
 
         Assert.Same(blocked, result.Value);
-        Assert.Equal(["check", "capture"], order);
+        Assert.Equal(["check"], order);
+        Assert.Contains(logger.Entries, entry => entry.Message.Contains("capture was skipped: the hook's result is a block", StringComparison.Ordinal));
         Assert.Contains(logger.Entries, entry => entry.Message.Contains("rule health was skipped: the hook's result is a block", StringComparison.Ordinal));
     }
 

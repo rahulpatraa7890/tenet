@@ -13,7 +13,8 @@ public sealed record HookFollowUp(string Name, TimeSpan MinimumTimeLeft, Func<Ho
     /// <summary>
     /// True for a step that does not start when the hook's result is a block (exit 2), because its work may not observe
     /// cancellation and could overrun the stop point, which would turn the block into a fail-open exit (owner decision
-    /// 2026-12-18, DECISIONS T4.6-i): rule health, and the handoff of T5.4.
+    /// 2026-12-18, DECISIONS T4.6-i): rule health, and the handoff of T5.4; and capture in <c>post-tool-use</c> (owner
+    /// decision 2026-12-24, T4.6-j).
     /// </summary>
     public bool SkippedOnBlock { get; init; }
 }

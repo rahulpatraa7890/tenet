@@ -5,7 +5,7 @@ namespace Tenet.Hooks;
 
 /// <summary>
 /// The one place that runs a step after a hook's check (SPEC.md §3.3, §7.12; DECISIONS W4-f T4.6-2, T4.10-1, T4.6-h,
-/// T4.6-i), in <c>post-tool-use</c> and <c>pre-commit</c>: a step marked <see cref="HookFollowUp.SkippedOnBlock"/> does not
+/// T4.6-i, T4.6-j), in <c>post-tool-use</c> and <c>pre-commit</c>: a step marked <see cref="HookFollowUp.SkippedOnBlock"/> does not
 /// start when the hook's result is a block; a step starts only when at least its minimum work time remains before the stop
 /// point, and is stopped this runner's margin before that point. A skip, a failure or an overrun is logged once, here, and
 /// never changes the hook's result.
@@ -76,6 +76,6 @@ public sealed partial class HookStepRunner
     private static partial void Stopped(ILogger logger, string step);
 
     [LoggerMessage(EventId = 151, Level = LogLevel.Information,
-        Message = "{Step} was skipped: the hook's result is a block, which a step that may overrun must not lose; it runs at the next check")]
+        Message = "{Step} was skipped: the hook's result is a block, which a step that may overrun must not lose; it runs at a later hook call or check")]
     private static partial void SkippedForBlock(ILogger logger, string step);
 }

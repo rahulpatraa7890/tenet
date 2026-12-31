@@ -310,7 +310,8 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   goes to the model on stderr with exit 2, without the `False alarm? tenet wrong` line. A `tenet-ignore` comment the
   same edit wrote is not honoured. Notices (such as a suppression with no reason) are logged, never shown to the model.
   A patch the hook cannot read runs no check and fails open (exit 1). Capture still runs after the check when at least
-  300 ms of the hook's time remain.
+  300 ms of the hook's time remain and the result is not a block; after a block violation it is skipped, so a slow
+  database cannot lose the block, and the session's next hook reads the skipped transcript lines.
 - `tenet hook git pre-commit` checks the staged lines of the staged files a rule matches, records violations with the
   source `pre-commit` and the model of the AI edit that wrote the line (`unknown` when none matches or the database
   cannot say), prints the message on stderr, and stops the commit (exit 1) on a block violation. When Claude Code runs
