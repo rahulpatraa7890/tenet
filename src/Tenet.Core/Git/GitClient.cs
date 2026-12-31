@@ -11,7 +11,7 @@ namespace Tenet.Core.Git;
 /// runs its commands with every flag of SPEC.md §7.13. The runner it is given carries the time limit (R-PERF-4); the
 /// repository root comes from Tenet, never from repository content. Questions about the index are <see cref="GitIndex"/>.
 /// </summary>
-public sealed class GitClient : IGitClient, IGitHistory
+public sealed class GitClient : IGitClient, IGitHistory, IGitChanges
 {
     // %x00 before each record: an empty field marks where the next commit starts, since a file name is never empty.
     private const string LogFormat = "--format=%x00%H%x00%cI%x00%an%x00%B";
@@ -262,6 +262,76 @@ public sealed class GitClient : IGitClient, IGitHistory
         DiffHunksAsync(["--cached", "--"], maxOutputBytes, cancellationToken);
 
     /// <inheritdoc />
+    public Task<Result<IReadOnlyList<DiffHunk>>> UnstagedDiffAsync(CancellationToken cancellationToken) =>
+        DiffHunksAsync(["--"], GitOutputLimits.Diff, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<Result<IReadOnlyList<DiffHunk>>> CommitDiffAsync(string? parent, string commit, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(commit);
+        var safety = await git.SafetyAsync(cancellationToken).ConfigureAwait(false);
+        if (!safety.IsSuccess)
+        {
+            return Result<IReadOnlyList<DiffHunk>>.Failure(safety.Error);
+        }
+
+        var diff = await git.RunAsync(
+            GitCommandLine.Diff(safety.Value, ["--unified=0", "--end-of-options", parent ?? safety.Value.EmptyTree, commit, "--"], GitOutputLimits.Diff),
+            cancellationToken).ConfigureAwait(false);
+        return diff.IsSuccess
+            ? Result<IReadOnlyList<DiffHunk>>.Success(UnifiedDiffParser.Parse(diff.Value.StandardOutput))
+            : Result<IReadOnlyList<DiffHunk>>.Failure(diff.Error);
+    }
+
+    /// <inheritdoc />
+    public Task<Result<bool>> CommitExistsAsync(string revision, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(revision);
+        return VerifyCommitAsync(revision, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<bool>> IsShallowAsync(CancellationToken cancellationToken)
+    {
+        var safety = await git.SafetyAsync(cancellationToken).ConfigureAwait(false);
+        if (!safety.IsSuccess)
+        {
+            return Result<bool>.Failure(safety.Error);
+        }
+
+        var run = await git.RunAsync(
+            GitCommandLine.Plain(safety.Value, "rev-parse", ["--is-shallow-repository"], GitOutputLimits.Small), cancellationToken).ConfigureAwait(false);
+        if (!run.IsSuccess)
+        {
+            return Result<bool>.Failure(run.Error);
+        }
+
+        return SingleLine(run.Value.StandardOutput) switch
+        {
+            "true" => Result<bool>.Success(true),
+            "false" => Result<bool>.Success(false),
+            _ => Result<bool>.Failure(new Error(ErrorCode.GitFailed, "git rev-parse --is-shallow-repository did not answer true or false.")),
+        };
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<string>> ShowStagedFileAsync(string path, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        var safety = await git.SafetyAsync(cancellationToken).ConfigureAwait(false);
+        if (!safety.IsSuccess)
+        {
+            return Result<string>.Failure(safety.Error);
+        }
+
+        // `:0:<path>` is the stage-0 entry of exactly that path; a bare `:<path>` would read a path such as `1:a` as stage 1.
+        var show = await git.RunAsync(
+            GitCommandLine.History(safety.Value, "show", ["--end-of-options", $":0:{path}", "--"], GitOutputLimits.StagedFile),
+            cancellationToken).ConfigureAwait(false);
+        return show.IsSuccess ? Result<string>.Success(show.Value.StandardOutput) : Result<string>.Failure(show.Error);
+    }
+
+    /// <inheritdoc />
     public async Task<Result<GitHooksLocation>> HooksLocationAsync(CancellationToken cancellationToken)
     {
         var safety = await git.SafetyAsync(cancellationToken).ConfigureAwait(false);
@@ -308,7 +378,11 @@ public sealed class GitClient : IGitClient, IGitHistory
     }
 
     /// <inheritdoc />
-    public async Task<Result<bool>> HasHeadCommitAsync(CancellationToken cancellationToken)
+    public Task<Result<bool>> HasHeadCommitAsync(CancellationToken cancellationToken) => VerifyCommitAsync("HEAD", cancellationToken);
+
+    // True when `revision` names a commit. --quiet: a revision that names none exits 1 with no message; any other exit code
+    // is a failure.
+    private async Task<Result<bool>> VerifyCommitAsync(string revision, CancellationToken cancellationToken)
     {
         var safety = await git.SafetyAsync(cancellationToken).ConfigureAwait(false);
         if (!safety.IsSuccess)
@@ -316,8 +390,7 @@ public sealed class GitClient : IGitClient, IGitHistory
             return Result<bool>.Failure(safety.Error);
         }
 
-        // --quiet: a HEAD that names no commit exits 1 with no message; any other exit code is a failure.
-        var query = GitCommandLine.Plain(safety.Value, "rev-parse", ["--verify", "--quiet", "--end-of-options", "HEAD^{commit}"], GitOutputLimits.Small);
+        var query = GitCommandLine.Plain(safety.Value, "rev-parse", ["--verify", "--quiet", "--end-of-options", revision + "^{commit}"], GitOutputLimits.Small);
         var run = await git.RunAnyExitAsync(query, cancellationToken).ConfigureAwait(false);
         if (!run.IsSuccess)
         {

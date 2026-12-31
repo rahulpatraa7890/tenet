@@ -8,6 +8,7 @@ using Tenet.Core.Results;
 using Tenet.Core.Storage;
 using Tenet.Core.Time;
 using Tenet.Hooks.Handoff;
+using Tenet.Hooks.Tests.Checks;
 
 namespace Tenet.Hooks.Tests.Handoff;
 
@@ -25,6 +26,7 @@ public sealed class HandoffUpdateTests
     private readonly FakeBuilder builder;
     private readonly FakeStore store;
     private readonly FakeWriter writer;
+    private readonly RecordingLogger<HandoffUpdate> logger = new();
 
     public HandoffUpdateTests()
     {
@@ -35,7 +37,7 @@ public sealed class HandoffUpdateTests
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private HandoffUpdate Update() => new(builder, store, writer, new FixedClock(Now), NullLogger<HandoffUpdate>.Instance);
+    private HandoffUpdate Update() => new(builder, store, writer, new FixedClock(Now), logger);
 
     [Fact]
     public async Task FR14_AnAgentHook_SavesItsOwnSession_ThenWritesTheFile()
@@ -181,6 +183,7 @@ public sealed class HandoffUpdateTests
 
         Assert.Same(response, result.Value);
         Assert.Equal(["capture"], calls);
+        Assert.Contains("the hook's result is a block", Assert.Single(logger.Entries).Message, StringComparison.Ordinal);
     }
 
     // A handoff stopped by a lowered checks.timeout_ms (an OperationCanceledException) is only logged: the capture's

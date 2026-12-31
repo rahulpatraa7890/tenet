@@ -5,8 +5,10 @@ using Tenet.Core.Processes;
 using Tenet.Core.Repository;
 using Tenet.Core.Results;
 using Tenet.Hooks;
+using Tenet.Hooks.Checks;
 using Tenet.Hooks.ClaudeCode;
 using Tenet.Hooks.Git;
+using Tenet.Hooks.Handoff;
 
 namespace Tenet.Cli;
 
@@ -30,6 +32,9 @@ internal static class HookCompositionRoot
     private static readonly TimeSpan WatchdogDeadline = TimeSpan.FromMilliseconds(1_900);
     private static readonly TimeSpan Shortest = TimeSpan.FromMilliseconds(1);
     private static readonly TimeSpan StopMargin = TimeSpan.FromMilliseconds(200);
+
+    // SPEC.md §3.3 (DECISIONS W4-f T4.6-2): capture after the check starts only with at least 300 ms of work time left.
+    private static readonly TimeSpan CaptureMinimumTimeLeft = TimeSpan.FromMilliseconds(300);
 
     // checks.timeout_ms at its default is the 2 s budget itself (SPEC.md §5.2).
     private const int DefaultTimeoutMs = 2_000;
@@ -65,7 +70,9 @@ internal static class HookCompositionRoot
             new TimeoutProcessRunner(new SystemProcessRunner(), MaximumHookTime),
             new PathExecutableLocator(new ProcessEnvironmentVariables()),
             startTimestamp,
-            new SystemProcessRunner());
+            new SystemProcessRunner(),
+            BundledAstGrep.Beside(AppContext.BaseDirectory),
+            new ProcessEnvironmentVariables());
         return Guard(() => RunAsync(args, openInput, output, error, workingDirectory, settings), WatchdogLimit(elapsed));
     }
 
@@ -74,7 +81,8 @@ internal static class HookCompositionRoot
     /// than a real hook's: tests of what a hook does pass generous limits, so their outcome does not depend on how loaded
     /// the machine is. <c>checks.timeout_ms</c> below its 2,000 ms default still lowers the budget, counted from this call.
     /// Git runs through <paramref name="gitRunner"/> when given (tests count its processes). A detached <c>tenet learn</c> is started
-    /// only through <paramref name="learnStarter"/>: without one (tests), none is started.
+    /// only through <paramref name="learnStarter"/>: without one (tests), none is started. Pre-commit reads
+    /// <c>TENET_BYPASS</c> and <c>CLAUDECODE</c> from <paramref name="environment"/>, else from the process.
     /// </summary>
     internal static int Run(
         IReadOnlyList<string> args,
@@ -85,7 +93,8 @@ internal static class HookCompositionRoot
         TextWriter error,
         Func<string> workingDirectory,
         IProcessRunner? gitRunner = null,
-        IDetachedTenetStarter? learnStarter = null)
+        IDetachedTenetStarter? learnStarter = null,
+        IEnvironmentVariables? environment = null)
     {
         var settings = new HookSettings(
             workBudget,
@@ -94,7 +103,9 @@ internal static class HookCompositionRoot
             gitRunner ?? new TimeoutProcessRunner(new SystemProcessRunner(), MaximumHookTime),
             new PathExecutableLocator(new ProcessEnvironmentVariables()),
             Stopwatch.GetTimestamp(),
-            learnStarter);
+            learnStarter,
+            BundledAstGrep.Beside(AppContext.BaseDirectory),
+            environment ?? new ProcessEnvironmentVariables());
         return Guard(() => RunAsync(args, openInput, output, error, workingDirectory, settings), watchdogLimit);
     }
 
@@ -115,8 +126,8 @@ internal static class HookCompositionRoot
     /// <summary>
     /// The work time left when <paramref name="elapsed"/> has passed since the budget's start (SPEC.md §3.3), counted to the
     /// point where Tenet stops its work: <paramref name="workStop"/> after the start, or <c>checks.timeout_ms</c> less
-    /// <see cref="StopMargin"/> when that is earlier. Zero when that point has passed. A later step of a hook (the handoff)
-    /// starts only when enough of it is left.
+    /// <see cref="StopMargin"/> when that is earlier. Zero when that point has passed. A later step of a hook (capture, the
+    /// handoff, rule health) starts only when enough of it is left.
     /// </summary>
     internal static TimeSpan WorkTimeLeft(TimeSpan workStop, int timeoutMs, TimeSpan elapsed)
     {
@@ -235,7 +246,7 @@ internal static class HookCompositionRoot
         try
         {
             TimeSpan TimeLeft() => WorkTimeLeft(settings.WorkStop, timeoutMs, Stopwatch.GetElapsedTime(settings.StartTimestamp));
-            return await Router(graph, settings.LearnStarter, TimeLeft).RunAsync(request, configured.Token).ConfigureAwait(false);
+            return await Router(graph, settings, TimeLeft).RunAsync(request, configured.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (configured.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
@@ -247,23 +258,49 @@ internal static class HookCompositionRoot
         ErrorCode.Timeout,
         FormattableString.Invariant($"it did not finish within checks.timeout_ms ({timeoutMs} ms); nothing more was done."));
 
-    // SPEC.md §3.1: each event's work; pre-commit checks come with the check runner (Phase 4). Post-tool-use and stop
-    // capture, then rewrite the handoff (§7.10; DECISIONS W4-f T5.4-1) when at least 300 ms of work time are left and the
-    // result is not a block (§3.3; DECISIONS T5.4-a6); a skip, a failure or a stop by the budget is only logged. T4.6
-    // moves the post-tool-use handoff into its step list after the checks. Stop and post-commit then start `tenet learn`
-    // detached when learning.auto is on (DECISIONS P2-32 (e)); without a starter (tests) they do not.
-    private static HookEventRouter Router(RepositoryGraph graph, IDetachedTenetStarter? learnStarter, Func<TimeSpan> timeLeft)
+    // SPEC.md §3.1: each event's work. Post-tool-use checks the edit first, then captures and then rewrites the handoff
+    // (§7.10), each when at least 300 ms of work time remain (SPEC.md §3.3; DECISIONS W4-f T4.6-2), and evaluates rule
+    // health last when at least 200 ms remain (T4.10-1). None of them starts when the result is a block (T4.6-i, T4.6-j,
+    // T5.4-r2); the next hook of the session ingests the lines capture left. All these steps go through one HookStepRunner.
+    // Stop captures, then rewrites the handoff when at least 300 ms remain (T5.4-a6). A skip or a failure of the handoff is
+    // only logged; a stop by the budget keeps the capture's result only when it comes from a lowered checks.timeout_ms:
+    // with the default, HookEntryPoint's 1,800 ms race returns fail-open and `tenet learn` does not start. Pre-commit checks
+    // the staged selection of tenet check --staged, then evaluates rule health the same way (T4.6-h, T4.6-i). Stop and
+    // post-commit then start `tenet learn` detached when learning.auto is on (DECISIONS P2-32 (e)); without a starter
+    // (tests) they do not.
+    private static HookEventRouter Router(RepositoryGraph graph, HookSettings settings, Func<TimeSpan> timeLeft)
     {
         var handoff = graph.Handoff();
-        HookWork postToolUse = handoff.After(graph.Session.RunAsync, timeLeft);
         HookWork stop = handoff.After(graph.Session.RunAsync, timeLeft);
         HookWork postCommit = graph.PostCommit.RunAsync;
-        if (learnStarter is not null)
+        if (settings.LearnStarter is { } learnStarter)
         {
             var learn = graph.LearnStart(learnStarter);
             stop = learn.After(stop);
             postCommit = learn.After(postCommit);
         }
+
+        // The checks are built only for the event that runs them; the rules a check touched go to rule health, run last.
+        HookWork postToolUse = (request, cancellationToken) =>
+        {
+            var touched = new TouchedRules();
+            var steps = graph.StepRunner(timeLeft);
+            return new PostToolUseWork(
+                    graph.EditCheck(settings.AstGrep, MaximumHookTime, touched).RunAsync,
+                    [
+                        new HookFollowUp("capture", CaptureMinimumTimeLeft, (step, token) => CaptureOnlyAsync(graph, step, token))
+                        {
+                            SkippedOnBlock = true,
+                        },
+                        new HookFollowUp("handoff", HandoffUpdate.MinimumTimeLeft, handoff.RunAsync) { SkippedOnBlock = true },
+                        graph.HealthStep(steps).FollowUp(touched),
+                    ],
+                    steps)
+                .RunAsync(request, cancellationToken);
+        };
+        HookWork preCommit = (request, cancellationToken) =>
+            graph.PreCommit(settings.AstGrep, MaximumHookTime, settings.Environment, graph.HealthStep(graph.StepRunner(timeLeft)))
+                .RunAsync(request, cancellationToken);
 
         return new HookEventRouter(new Dictionary<HookEvent, HookWork>
         {
@@ -271,8 +308,15 @@ internal static class HookCompositionRoot
             [HookEvent.ModelSwitch] = graph.Session.RunAsync,
             [HookEvent.PostToolUse] = postToolUse,
             [HookEvent.Stop] = stop,
+            [HookEvent.PreCommit] = preCommit,
             [HookEvent.PostCommit] = postCommit,
         });
+    }
+
+    private static async Task<Result> CaptureOnlyAsync(RepositoryGraph graph, HookRequest request, CancellationToken cancellationToken)
+    {
+        var captured = await graph.Session.RunAsync(request, cancellationToken).ConfigureAwait(false);
+        return captured.IsSuccess ? Result.Success() : Result.Failure(captured.Error);
     }
 
     private static async Task<int> WriteAsync(HookOutput result, TextWriter output, TextWriter error)

@@ -44,7 +44,6 @@ internal sealed class LocalHttpServer : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await stop.CancelAsync();
-        listener.Stop();
         try
         {
             await loop;
@@ -53,6 +52,8 @@ internal sealed class LocalHttpServer : IAsyncDisposable
         {
         }
 
+        // Only after the loop has ended: an accept on a stopped listener throws "Not listening".
+        listener.Stop();
         stop.Dispose();
     }
 

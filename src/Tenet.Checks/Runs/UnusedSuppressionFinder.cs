@@ -23,7 +23,7 @@ internal sealed class UnusedSuppressionFinder(IGuardedFiles files)
         var notices = new List<HitFilterNotice>();
         foreach (var file in scanned)
         {
-            if (WorkingTreeLines.Read(files, repositoryRoot, file) is not { } lines)
+            if (CheckedFileLines.Read(files, repositoryRoot, file) is not { } lines)
             {
                 notices.Add(new HitFilterNotice(file, 0, $"could not read {file} to look for unused tenet-ignore comments"));
                 continue;

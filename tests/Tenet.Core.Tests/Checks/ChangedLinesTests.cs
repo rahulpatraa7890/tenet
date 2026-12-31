@@ -79,4 +79,31 @@ public sealed class ChangedLinesTests
         Assert.True(lines.Contains("src/a.ts", 11));
         Assert.False(lines.Contains("src/a.ts", 5));
     }
+
+    // SPEC.md §7.8 step 3, hooks (DECISIONS W4-d T4.6 (1)): the changed lines of one edit are the lines it wrote, in that
+    // file only.
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(3, true)]
+    [InlineData(4, true)]
+    [InlineData(5, false)]
+    public void FR10_AnEdit_ChangesOnlyTheLinesItWrote(int line, bool changed)
+    {
+        var lines = ChangedLines.OfEdit("src/a.ts", [3, 4]);
+
+        Assert.Equal(changed, lines.Contains("src/a.ts", line));
+        Assert.False(lines.Contains("src/b.ts", 3));
+    }
+
+    // A Write that creates a file wrote all of it (DECISIONS W4-d T4.6 (1)).
+    [Theory]
+    [InlineData(1)]
+    [InlineData(10_000)]
+    public void FR10_AWholeFileEdit_ChangesEveryLineOfThatFileOnly(int line)
+    {
+        var lines = ChangedLines.OfWholeFile("src/a.ts");
+
+        Assert.True(lines.Contains("src/a.ts", line));
+        Assert.False(lines.Contains("src/b.ts", line));
+    }
 }

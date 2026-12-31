@@ -1,16 +1,16 @@
-using Tenet.Core.Git;
 using Tenet.Core.Results;
 
-namespace Tenet.Agent.Backtests;
+namespace Tenet.Core.Git;
 
 /// <summary>
-/// The tracked files of a backtest's current hits, read in pages (SPEC.md §7.6, §7.13; DECISIONS P3-6 (t)). The whole
-/// index is asked for first; a listing over a page's limit is asked for again folder by folder, from the folders of the
-/// working tree: each subfolder as its own page, and the folder's own files in batches of literal paths. A batch still
-/// over the limit, or more than <see cref="BacktestLimits.MaxTrackedFiles"/> files, makes the listing incomplete, never a
-/// failure; the files listed so far are kept. Folder names only ever become literal pathspecs (R-SEC-9).
+/// The tracked files of the repository, read in pages of at most <c>pageBytes</c> of git output: a backtest's current hits
+/// (SPEC.md §7.6, §7.13; DECISIONS P3-6 (t)) and the files of <c>tenet check --all</c> (DECISIONS W4-d T4.5 (3)). The
+/// whole index is asked for first; a listing over a page's limit is asked for again folder by folder, from the folders of
+/// the working tree: each subfolder as its own page, and the folder's own files in batches of literal paths. A batch still
+/// over the limit, or more than <c>maxEntries</c> files, makes the listing incomplete, never a failure; the files listed
+/// so far are kept. Folder names only ever become literal pathspecs (R-SEC-9).
 /// </summary>
-internal sealed class TrackedFileListing(IGitIndexListing index, string repoRoot, BacktestLimits limits)
+public sealed class TrackedFileListing(IGitIndexListing index, string repoRoot, int pageBytes, int maxEntries)
 {
     // The most characters of literal paths in one git call: Windows limits a command line to 32,767 characters.
     private const int PathBudget = 16_000;
@@ -21,11 +21,11 @@ internal sealed class TrackedFileListing(IGitIndexListing index, string repoRoot
     /// <summary>The index entries, each path once, and whether every tracked file was listed.</summary>
     public async Task<Result<TrackedFiles>> ListAsync(CancellationToken cancellationToken)
     {
-        var listed = new Listed(limits.MaxTrackedFiles);
+        var listed = new Listed(maxEntries);
         var folders = new Queue<string>(["."]);
         while (folders.TryDequeue(out var folder))
         {
-            var page = await index.ListAsync([folder], limits.IndexPageBytes, cancellationToken).ConfigureAwait(false);
+            var page = await index.ListAsync([folder], pageBytes, cancellationToken).ConfigureAwait(false);
             if (page.IsSuccess)
             {
                 if (!listed.Add(page.Value))
@@ -58,7 +58,7 @@ internal sealed class TrackedFileListing(IGitIndexListing index, string repoRoot
 
             foreach (var batch in Batches(directory.EnumerateFiles("*", OneFolder).Select(file => Child(folder, file.Name))))
             {
-                var files = await index.ListAsync(batch, limits.IndexPageBytes, cancellationToken).ConfigureAwait(false);
+                var files = await index.ListAsync(batch, pageBytes, cancellationToken).ConfigureAwait(false);
                 if (files.IsSuccess)
                 {
                     if (!listed.Add(files.Value))
@@ -144,6 +144,3 @@ internal sealed class TrackedFileListing(IGitIndexListing index, string repoRoot
         public void MarkIncomplete() => Complete = false;
     }
 }
-
-/// <summary>The tracked files listed, and whether that is every one of them.</summary>
-internal sealed record TrackedFiles(IReadOnlyList<GitIndexEntry> Entries, bool Complete);
