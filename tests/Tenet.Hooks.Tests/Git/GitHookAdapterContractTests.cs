@@ -19,6 +19,9 @@ public sealed class GitHookAdapterContractTests : IHookAdapterContractTests
     // SPEC.md §4.2: pre-commit reports violations; post-commit runs after the commit and reports nothing.
     protected override IReadOnlySet<HookEvent> ReportingEvents { get; } = new HashSet<HookEvent> { HookEvent.PreCommit };
 
+    // git hooks deny no tool call; a pre-commit block is a violation exit, not a denial (SPEC.md §4.2).
+    protected override IReadOnlySet<HookEvent> DenyingEvents { get; } = new HashSet<HookEvent>();
+
     // SPEC.md §4.2: the message is always shown; only a block-mode violation stops the commit.
     protected override int ExpectedViolationExitCode(bool block) => block ? 1 : 0;
 

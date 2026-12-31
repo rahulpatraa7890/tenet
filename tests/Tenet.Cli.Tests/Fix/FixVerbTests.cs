@@ -319,6 +319,7 @@ public sealed partial class FixVerbTests : IDisposable
         Run("check", "--staged");
         Run("check", "--all");
         repository.Hook("claude-code", "session-start", repository.FixturePayload("SessionStart.json"));
+        repository.Hook("claude-code", "pre-tool-use", repository.FixturePayload("PreToolUse.json"));
         repository.Hook("claude-code", "post-tool-use", repository.FixturePayload("PostToolUse.json", payload =>
         {
             payload["tool_name"] = "Edit";

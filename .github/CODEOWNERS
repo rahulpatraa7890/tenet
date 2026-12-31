@@ -37,8 +37,9 @@
 /src/Tenet.Agent/Prompts/         @rahulpatraa7890
 /src/Tenet.Core/Llm/              @rahulpatraa7890
 
-# R-REV-4: release and CI workflows, review setup
+# R-REV-4: release and CI workflows, review setup, and the GitHub Action (SPEC.md §7.23; its scripts are in .github/)
 /.github/                         @rahulpatraa7890
+/action.yml                       @rahulpatraa7890
 
 # R-DEP: build supply chain (versions, lock files, SDK pin, audit settings, bundled ast-grep)
 /Directory.Build.props            @rahulpatraa7890

@@ -24,6 +24,9 @@ public abstract class IHookAdapterContractTests
     /// <summary>The events at which the tool shows violations (SPEC.md §4.2); at every other event they are not shown.</summary>
     protected abstract IReadOnlySet<HookEvent> ReportingEvents { get; }
 
+    /// <summary>The events at which the tool can deny the tool call about to run (SPEC.md §3.2); none for most tools.</summary>
+    protected abstract IReadOnlySet<HookEvent> DenyingEvents { get; }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -100,6 +103,37 @@ public abstract class IHookAdapterContractTests
             Assert.Equal(new HookOutput(0, "", ""), output);
         }
     }
+
+    // SPEC.md §3.2, §7.16: a denial is written only where the tool can deny a tool call; anywhere else it never blocks.
+    [Fact]
+    public async Task Denial_AtAnEventThatCannotDeny_ExitsZero_WithNoOutput()
+    {
+        var others = Events.Where(pair => !DenyingEvents.Contains(pair.Value)).Select(pair => pair.Key).ToList();
+
+        foreach (var request in await RequestsAsync(others))
+        {
+            Assert.Equal(new HookOutput(0, "", ""), CreateAdapter().WriteResponse(request, HookResponse.Deny("tenet: do not skip hooks.")));
+        }
+    }
+
+    // A denial never uses the tool's "tell the model" exit code for violations, and never fails: it is a normal answer.
+    [Fact]
+    public async Task Denial_AtADenyingEvent_ExitsZero_WithTheReasonOnStdout()
+    {
+        var words = Events.Where(pair => DenyingEvents.Contains(pair.Value)).Select(pair => pair.Key).ToList();
+
+        foreach (var request in await RequestsAsync(words))
+        {
+            var output = CreateAdapter().WriteResponse(request, HookResponse.Deny("tenet: do not skip hooks."));
+
+            Assert.Equal(0, output.ExitCode);
+            Assert.Contains("tenet: do not skip hooks.", output.StandardOutput, StringComparison.Ordinal);
+            Assert.Equal("", output.StandardError);
+        }
+    }
+
+    [Fact]
+    public void DenyingEvents_AreSomeOfTheAdaptersEvents() => Assert.All(DenyingEvents, denying => Assert.Contains(denying, Events.Values));
 
     [Fact]
     public void ReportingEvents_AreSomeOfTheAdaptersEvents()

@@ -33,6 +33,9 @@ public enum InstalledItem
     /// <summary>The <c>PostModelSwitch</c> list of <c>.claude/settings.json</c>.</summary>
     ClaudePostModelSwitchList,
 
+    /// <summary>The <c>PreToolUse</c> list of <c>.claude/settings.json</c>.</summary>
+    ClaudePreToolUseList,
+
     /// <summary>The <c>PostToolUse</c> list of <c>.claude/settings.json</c>.</summary>
     ClaudePostToolUseList,
 

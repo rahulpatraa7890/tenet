@@ -42,7 +42,7 @@ public sealed partial class HookCommandTests : IAsyncLifetime
             .Where(line => line.Length > 0 && !line.StartsWith("#!", StringComparison.Ordinal))
             .ToList();
 
-        Assert.Equal(4, commands.Count);
+        Assert.Equal(5, commands.Count);
         Assert.All(commands, command => Assert.Matches(FixedCommand(), command));
         // R-SEC-15 (2026-11-26): in a shell hook script, the pre-commit line adds only `|| exit $?`.
         Assert.Equal(["tenet hook git pre-commit || exit $? # tenet", "tenet hook git post-commit # tenet"], scriptLines);

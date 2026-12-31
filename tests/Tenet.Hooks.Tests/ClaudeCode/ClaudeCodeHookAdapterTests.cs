@@ -340,6 +340,152 @@ public sealed class ClaudeCodeHookAdapterTests
         Assert.Equal(new HookOutput(0, "", ""), notesOnly);
     }
 
+    // The real PreToolUse payload of spike T0.8: a Bash call whose command skips hooks (SPEC.md §3.1, §7.16).
+    [Fact]
+    public async Task FR21_RealPreToolUsePayload_YieldsTheShellCommand()
+    {
+        using var payload = ClaudeCodePayloads.Fixture("PreToolUse.json");
+
+        var request = await ReadRequestAsync("pre-tool-use", payload);
+
+        Assert.Equal(
+            new AgentHookRequest(HookEvent.PreToolUse, ClaudeCodeHookFixtures.Cwd, AiTool.ClaudeCode, FixtureSessionId, FixtureTranscript, Model: null)
+            {
+                ShellCommand = "git add notes.txt && git commit --no-verify -m test",
+            },
+            request);
+    }
+
+    // DECISIONS T4.7-3: the PowerShell tool's command, marked as PowerShell text.
+    [Fact]
+    public async Task FR21_APowerShellCall_YieldsTheShellCommand_AsPowerShell()
+    {
+        using var payload = WithFields("\"tool_name\":\"PowerShell\",\"tool_input\":{\"command\":\"git commit -n\"}");
+
+        var request = await ReadRequestAsync("pre-tool-use", payload);
+
+        Assert.Equal(("git commit -n", ShellSyntax.PowerShell), (request.ShellCommand, request.ShellSyntax));
+    }
+
+    // Only a Bash or PowerShell call carries a shell command; any other tool, or a command of another kind, gives none (no failure).
+    [Theory]
+    [InlineData("\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"a.ts\",\"command\":\"git commit -n\"}")]
+    [InlineData("\"tool_name\":\"powershell\",\"tool_input\":{\"command\":\"git commit -n\"}")]
+    [InlineData("\"tool_name\":\"PowerShell\",\"tool_input\":{\"command\":42}")]
+    [InlineData("\"tool_name\":\"bash\",\"tool_input\":{\"command\":\"git commit -n\"}")]
+    [InlineData("\"tool_input\":{\"command\":\"git commit -n\"}")]
+    [InlineData("\"tool_name\":\"Bash\"")]
+    [InlineData("\"tool_name\":\"Bash\",\"tool_input\":\"git commit -n\"")]
+    [InlineData("\"tool_name\":\"Bash\",\"tool_input\":{\"command\":42}")]
+    [InlineData("\"tool_name\":\"Bash\",\"tool_input\":{\"command\":null}")]
+    [InlineData("\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"\"}")]
+    [InlineData("\"tool_name\":7,\"tool_input\":{\"command\":\"git commit -n\"}")]
+    public async Task PreToolUse_WithoutAShellToolCommand_HasNoShellCommand(string fields)
+    {
+        using var payload = WithFields(fields);
+
+        var request = await ReadRequestAsync("pre-tool-use", payload);
+
+        Assert.Null(request.ShellCommand);
+    }
+
+    // The command is read only at PreToolUse; the other events never carry one.
+    [Theory]
+    [InlineData("post-tool-use")]
+    [InlineData("session-start")]
+    [InlineData("stop")]
+    public async Task ShellCommand_IsReadOnlyAtPreToolUse(string hookEvent)
+    {
+        using var payload = WithFields("\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git commit -n\"}");
+
+        var request = await ReadRequestAsync(hookEvent, payload);
+
+        Assert.Null(request.ShellCommand);
+    }
+
+    // SPEC.md §3.2: PreToolUse denies a tool call with exit 0 and the JSON deny response on stdout; the reason reaches the model.
+    [Fact]
+    public async Task FR21_Denial_AtPreToolUse_IsTheJsonDenyResponse_WithExitZero()
+    {
+        var output = await WriteAsync("pre-tool-use", HookResponse.Deny("tenet: do not skip hooks. Fix the reported violations, or ask the developer."));
+
+        Assert.Equal(0, output.ExitCode);
+        Assert.Equal("", output.StandardError);
+        Assert.Equal(
+            "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\","
+            + "\"permissionDecisionReason\":\"tenet: do not skip hooks. Fix the reported violations, or ask the developer.\"}}\n",
+            output.StandardOutput);
+    }
+
+    // A denial and notes for the developer are kept apart: the notes neither replace the denial nor reach the model.
+    [Fact]
+    public async Task FR21_Denial_WithDeveloperNotes_IsStillOnlyTheDenial()
+    {
+        var denial = HookResponse.Deny("tenet: do not skip hooks.");
+
+        var output = await WriteAsync("pre-tool-use", denial.WithDeveloperNotes("tenet: a note\n"));
+
+        Assert.Equal(await WriteAsync("pre-tool-use", denial), output);
+        Assert.Contains("\"deny\"", output.StandardOutput, StringComparison.Ordinal);
+    }
+
+    // Each event carries only what its work reads (SPEC.md §3.1): an edit about to run is not a checked edit.
+    [Fact]
+    public async Task PreToolUse_OfAnEdit_CarriesNoEditAndNoShellCommand()
+    {
+        using var payload = WithFields("\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"a.ts\",\"content\":\"x\"}");
+
+        var request = await ReadRequestAsync("pre-tool-use", payload);
+
+        Assert.Null(request.Edit);
+        Assert.Null(request.ShellCommand);
+    }
+
+    // The reason is JSON-escaped, so it can never end the string or add a member to the response.
+    [Fact]
+    public async Task Denial_Reason_IsEscapedInTheJson()
+    {
+        const string Reason = "tenet: \"quoted\", back\\slash,\nnew line, \u001b[31m and \u2028";
+
+        var output = await WriteAsync("pre-tool-use", HookResponse.Deny(Reason));
+
+        using var json = System.Text.Json.JsonDocument.Parse(output.StandardOutput);
+        var specific = json.RootElement.GetProperty("hookSpecificOutput");
+        Assert.Equal(Reason, specific.GetProperty("permissionDecisionReason").GetString());
+        Assert.Equal(3, specific.EnumerateObject().Count());
+        Assert.Single(json.RootElement.EnumerateObject());
+    }
+
+    // A denial only exists at PreToolUse; at any other event it would mean nothing to Claude Code, so nothing is written.
+    [Theory]
+    [InlineData("post-tool-use")]
+    [InlineData("session-start")]
+    [InlineData("model-switch")]
+    [InlineData("stop")]
+    public async Task Denial_AtAnotherEvent_ExitsZero_WithNoOutput(string hookEvent)
+    {
+        var output = await WriteAsync(hookEvent, HookResponse.Deny("tenet: do not skip hooks."));
+
+        Assert.Equal(new HookOutput(0, "", ""), output);
+    }
+
+    // SPEC.md §4.2: PreToolUse reports no violations (exit 2 there would deny the tool call).
+    [Fact]
+    public async Task Violations_AtPreToolUse_ExitZero_WithNoOutput()
+    {
+        var output = await WriteAsync("pre-tool-use", HookResponse.Violations("tenet: 1 rule broken\n", hasBlockModeViolation: true));
+
+        Assert.Equal(new HookOutput(0, "", ""), output);
+    }
+
+    private static async Task<HookOutput> WriteAsync(string hookEvent, HookResponse response)
+    {
+        using var payload = ClaudeCodePayloads.Minimal();
+        var adapter = new ClaudeCodeHookAdapter();
+        var request = (await adapter.ReadRequestAsync(hookEvent, payload, ProcessFolder, Token)).Value;
+        return adapter.WriteResponse(request, response);
+    }
+
     private static Stream WithFields(string fields) =>
         ClaudeCodePayloads.FromText(ClaudeCodePayloads.MinimalJson[..^1] + "," + fields + "}");
 

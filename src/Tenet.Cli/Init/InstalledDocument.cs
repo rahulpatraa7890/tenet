@@ -29,6 +29,8 @@ internal sealed class InstalledDocument
 
     public bool ClaudePostModelSwitchList { get; set; }
 
+    public bool ClaudePreToolUseList { get; set; }
+
     public bool ClaudePostToolUseList { get; set; }
 
     public bool ClaudeStopList { get; set; }

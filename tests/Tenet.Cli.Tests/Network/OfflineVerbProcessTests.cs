@@ -11,7 +11,7 @@ using static Tenet.Cli.Tests.Capture.SyntheticTranscript;
 namespace Tenet.Cli.Tests.Network;
 
 /// <summary>
-/// The runtime half of the network test (SPEC.md §7.23; DECISIONS W4-f T4.14-1 … T4.14-7; FR-19, R-SEC-14): the native
+/// The runtime half of the network test (SPEC.md §7.23; DECISIONS W4-f T4.14-1 … T4.14-7, T4.7-11; FR-19, R-SEC-14): the native
 /// AOT <c>tenet</c> (<see cref="HookProcessExecutable"/>) runs every offline verb that exists under <see cref="ConnectTrace"/>
 /// (strace on connect, sendto, sendmsg, sendmmsg and io_uring_setup), on one throw-away repository that has a transcript,
 /// a rule candidate, an approved rule and a file that breaks it, so each verb does its real work: git, the bundled
@@ -22,10 +22,10 @@ namespace Tenet.Cli.Tests.Network;
 /// </summary>
 /// <remarks>
 /// Covered: <c>init</c>, <c>sync --history</c>, <c>review</c> (with a scripted <c>$EDITOR</c>), <c>check</c> and
-/// <c>check --ci</c>, the Claude Code hooks (session-start, model-switch, post-tool-use, stop), the git hooks (pre-commit,
-/// post-commit), <c>doctor</c>, <c>backtest</c>, <c>rule test</c>, <c>fix</c>, <c>rule export</c>, <c>rule import</c>,
-/// <c>profiles</c>, <c>profiles --scorecard</c>, <c>wrong</c>, <c>rule mode</c>, plain <c>sync</c> and, last,
-/// <c>uninstall</c>. T5.4 adds <c>handoff</c> (DECISIONS T4.14-7). <c>learning.auto</c> is off, so no hook starts
+/// <c>check --ci</c>, the Claude Code hooks (session-start, model-switch, pre-tool-use, post-tool-use, stop), the git
+/// hooks (pre-commit, post-commit), <c>doctor</c>, <c>backtest</c>, <c>rule test</c>, <c>fix</c>, <c>rule export</c>,
+/// <c>rule import</c>, <c>profiles</c>, <c>profiles --scorecard</c>, <c>wrong</c>, <c>rule mode</c>, plain <c>sync</c>
+/// and, last, <c>uninstall</c>. T5.4 adds <c>handoff</c> (DECISIONS T4.14-7). <c>learning.auto</c> is off, so no hook starts
 /// <c>tenet learn</c>, the one verb allowed to use the network (R-SEC-14).
 /// </remarks>
 [Trait("Category", NetworkProcessCollection.Category)]
@@ -101,6 +101,14 @@ public sealed class OfflineVerbProcessTests : IDisposable
         Effect(Equals(SyntheticTranscript.Model, await SessionModelAsync()), "session-start registered the session with the transcript's model", sessionStart);
         var modelSwitch = Expect("hook model-switch", await Hook("model-switch", repository.Payload("PostModelSwitch", ",\"to_model\":\"claude-opus-5-5\"")), 0);
         Effect(Equals("claude-opus-5-5", await SessionModelAsync()), "model-switch stored the new model", modelSwitch);
+
+        // The recorded call of `git commit --no-verify`: the bypass guard denies it, with exit 0 (SPEC.md §3.2, §7.16).
+        var preToolUse = Expect("hook pre-tool-use", await Hook("pre-tool-use", repository.FixturePayload("PreToolUse.json")), 0);
+        Effect(
+            preToolUse.Stdout.Contains("\"permissionDecision\":\"deny\"", StringComparison.Ordinal)
+                && preToolUse.Stdout.Contains("do not skip hooks", StringComparison.Ordinal),
+            "pre-tool-use denied the command that skips hooks",
+            preToolUse);
 
         // Capture runs after the check, when enough of the hook's time is left (SPEC.md §3.3). No rule covers this file, so
         // no check engine starts and the edit must be stored by this call.

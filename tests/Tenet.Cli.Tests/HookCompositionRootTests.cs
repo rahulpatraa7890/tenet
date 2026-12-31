@@ -36,6 +36,7 @@ public sealed class HookCompositionRootTests
 
     [Theory]
     [InlineData("session-start", "SessionStart.json")]
+    [InlineData("pre-tool-use", "PreToolUse.json")]
     [InlineData("post-tool-use", "PostToolUse.json")]
     [InlineData("stop", "Stop.json")]
     public void ClaudeCodeEvent_WithARealPayload_ExitsZero_WithNoOutput(string hookEvent, string fixture)

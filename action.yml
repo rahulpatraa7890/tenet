@@ -1,0 +1,34 @@
+# GitHub Action: runs `tenet check --changed --ci --format github` on the last commit of a checkout (SPEC.md §7.23).
+# How to use it, and the `fetch-depth: 2` it needs: README.md, "Use in GitHub Actions".
+# An input reaches a script only through `env:`; an expression inside `run:` would let its text run as code.
+name: Tenet check
+description: Checks the last commit against the project's approved Tenet rules and fails on a block-mode violation.
+
+inputs:
+  version:
+    description: The Tenet release to run, for example 0.1.0. Its archive is checked against the release's SHA-256 file before it runs.
+    required: false
+  tenet-path:
+    description: For Tenet's own tests, instead of version. The path of a locally built release archive, which is run without a checksum.
+    required: false
+
+runs:
+  using: composite
+  steps:
+    - name: Check the clone depth
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/.github/scripts/action-clone-depth.sh"
+
+    - name: Install Tenet
+      id: install
+      shell: bash
+      env:
+        TENET_VERSION: ${{ inputs.version }}
+        TENET_ARCHIVE: ${{ inputs.tenet-path }}
+      run: bash "$GITHUB_ACTION_PATH/.github/scripts/action-install.sh"
+
+    - name: Run tenet check
+      shell: bash
+      env:
+        TENET: ${{ steps.install.outputs.tenet }}
+      run: '"$TENET" check --changed --ci --format github'

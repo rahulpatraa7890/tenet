@@ -42,6 +42,56 @@ After the second review (`reviews/T5.6-round2.md`, REQUEST CHANGES) the owner de
 
 **Owed:** a scorecard test with a damaged `rule_local_demotions` row (review C5), once `fix/unreadable-demotion` is merged.
 
+## Decided by the owner on 2026-12-24 and 2026-12-31 (T4.7 re-review and round 3, branch `task/T4.7`): T4.7-3 … T4.7-11
+
+The T4.7 re-review of `0e55618` (2026-12-24) found that Windows' PowerShell tool was not guarded and that the word reader
+misread ordinary commands in both directions; the round 3 review of `f6bf1ab` (2026-12-31) approved the rework with
+comments. The owner decided the points below. The owner also approved merging T4.7 after the `$'…'` fix, the merge of
+the queue, an independent review of that merge's resolution and a green CI (2026-12-31).
+
+| # | Decision | Reason | Recorded in |
+|---|---|---|---|
+| T4.7-3 | (owner, 2026-12-24) The guard also covers Claude Code's `PowerShell` tool: `init` writes the PreToolUse matcher `Bash\|PowerShell\|Edit\|Write`, and the adapter reads `PowerShell` commands too. Amends W4-f T4.16-2 and T4.7-2. PowerShell text has its own reader | Where the PowerShell tool is on, Windows commands go through it, and a hook that matches only `Bash` never runs. Changing the matcher after the first install would mean hand edits in every repository | SPEC §3.1, §7.16, §12 (FR-21); PLAN T4.7, T4.16 |
+| T4.7-4 | (owner, 2026-12-31) A better but small reader: `$(…)` and backquotes, quoted and unquoted, redirections (also `&>` and leading ones) and here-documents; PowerShell's encoded-command test looks only at PowerShell's own options; `cmd /c` keeps its arguments apart | Normal commits with a here-document message were denied, and real bypasses passed | SPEC §7.16 |
+| T4.7-5 | (owner, 2026-12-31) Also denied: `LEFTHOOK=0`, and `git config` writing a value to `core.hooksPath`; reading the value or listing the config stays allowed | The same class as T4.7-1, and cheap to find | SPEC §7.16, §12 (FR-21) |
+| T4.7-6 | (owner, 2026-12-31) The developer-only `tenet` verbs get their own message: `tenet: only the developer runs this command. Ask them.` | "Do not skip hooks" named neither the cause nor a remedy | SPEC §7.16 |
+| T4.7-7 | (owner, 2026-12-31) Also denied: `LEFTHOOK=false`, `git config --unset core.hooksPath`, and `--no-verify` on `git merge`, `git rebase` and `git am`. Read by the agent as the same decision, because they are the same action in another spelling: `--unset-all` and the newer `git config unset`, git's short form `-n` at `git am`, and the abbreviations git accepts. `-n` at `merge` and `rebase` is `--no-stat` and stays allowed | They skip or switch off the same hooks as the forms already denied | SPEC §7.16, §12 (FR-21) |
+| T4.7-8 | (owner, 2026-12-31) bash's `$'…'` quoting is read (round 3, M1). Added by the agent, not an owner decision, being one-line changes: `return` and `.` (PowerShell), `coproc` and `builtin` (bash) before a command, and a here-document that ends at `EOF )` inside `$(…)` (from L1 and L3) | A commit message with `\'` in it could be denied, and an option after one was missed | SPEC §7.16 |
+| T4.7-9 | (owner, 2026-12-31) The reading rules in SPEC §7.16 are approved, with the remaining rare misses and rare wrong denials of round 3 (L1, L2, L4) listed there | The guard is a speed bump; CI is the backstop | SPEC §7.16 |
+| T4.7-10 | (owner, 2026-12-31) No log of denials in v1 | The guard then keeps writing nothing, and opens no database or log | SPEC §7.16 |
+| T4.7-11 | (agent, 2026-12-31) The network harness of T4.14 also runs `tenet hook claude-code pre-tool-use`, with the recorded `git commit --no-verify` call; its checked effect is the denial | R-SEC-14 covers every hook, and T4.14 was built before this one existed | SPEC §7.23 |
+
+**Not built, for the owner to decide if wanted** (listed as known gaps in SPEC §7.16): `git pull --no-verify`, which
+passes the option on to the merge, and `git config --remove-section core` or `--rename-section`, which remove
+`core.hooksPath` with its whole section.
+
+## Decided by the owner on 2026-12-18 (T4.7 bypass guard rework, branch `task/T4.7`): T4.7-1, T4.7-2
+
+The T4.7 review (2026-12-18) found the branch older than W4-f T4.16-2 and T4.6-1 and listed hook-skipping forms the
+guard did not find. The owner decided the points below; the exact matching rules the agent wrote for them are in SPEC
+§7.16 and wait for the owner's review of the branch (R-REV-4).
+
+| # | Decision | Reason | Recorded in |
+|---|---|---|---|
+| T4.7-1 | (owner, 2026-12-18) The bypass guard also denies hook skipping without `--no-verify`: `bash -c` / `sh -c` and similar shell wrappers whose inner command would be denied, `git -c core.hooksPath=…` (and `--config-env`, and the `GIT_CONFIG_*` variables setting `core.hooksPath`), and `HUSKY=0`. A form that cannot be read reliably is denied (a wrapper nested more than 4 deep, PowerShell `-EncodedCommand`). The forms still not found are listed in SPEC §7.16; CI stays the backstop | These skip the same hooks as `--no-verify` and are cheap to find in the command text | SPEC §7.16, §12 (FR-21) |
+| T4.7-2 | (owner, 2026-12-18) The denial of `tenet wrong`, `tenet rule mode`, `tenet review` and `tenet fix` (W4-f T4.6-1) is built in T4.7 itself, not in a follow-up; with it, T4.7 writes the `Bash\|Edit\|Write` matcher (W4-f T4.16-2) | The agent-facing pre-commit output of T4.6 must not ship before the model is kept from marking its own violations | SPEC §7.16; PLAN T4.7 |
+
+## Decided by the owner on 2026-12-31 (GitHub Action, agent's choices and review, branch `task/T4.11`): T4.11-a1 … T4.11-a5
+
+Building the action on T4.11-1 … T4.11-4 and T4.5-1 needed the choices below, where the documents are silent. The owner
+accepted a1 … a4 and approved the merge on 2026-12-31, after the independent review of 61ac6dd; a5 answers that review's
+findings A5 and A6 and is the agent's choice. T4.11 stays unticked: PLAN gives it no "Done when", so SPEC §7.23 decides,
+and its test on a real pull request, which the owner runs or approves (T4.11-4), has not been run. No release exists, so
+the download has run only against a fake release folder.
+
+| # | Choice | Reason | Recorded in |
+|---|---|---|---|
+| T4.11-a1 | (owner, 2026-12-31) The published SHA-256 file is `SHA256SUMS` in the `sha256sum` format; this also settles T6.3-a (branch `task/T6.3`). The action needs exactly one line for its archive; none, two or another format stops it | §7.23 says "the published SHA-256 file (T6.3)" without a name or format | SPEC §7.23 |
+| T4.11-a2 | (owner, 2026-12-31) The download address is fixed in the action: `https://github.com/rahulpatraa7890/tenet/releases/download/v<version>/`, the tag form of T6.1-3. A fork's copy of the action therefore still downloads this repository's releases | An address taken from the environment could be redirected | SPEC §7.23 |
+| T4.11-a3 | (owner, 2026-12-31) `tenet-path` names a release archive (`tenet-<version>-<rid>.tar.gz`, `.zip` on Windows) and is unpacked without a checksum. Neither input, or both, is an error. A wrong input exits 2; everything else that stops the action before the check exits 3, as `tenet check` would (SPEC §4). The value of an input that is refused is not printed | §7.23 gives the inputs, not their errors; printed text could add a workflow command to the log | SPEC §7.23 |
+| T4.11-a4 | (owner, 2026-12-31) CI also runs the action itself (`uses: ./`, with the job's own AOT build packed as an archive and passed as `tenet-path`) on the three `build and test` runners; `action.yml` is added to CODEOWNERS | Only a runner proves that GitHub accepts the action file; R-REV-4 | `.github/workflows/ci.yml`, `.github/CODEOWNERS` |
+| T4.11-a5 | (agent, 2026-12-31, review A5 and A6) Each try of a download may take 30 s to connect and 300 s in all; curl retries up to 3 times and starts no retry after 300 s; then exit 3. A `tenet-path` that starts with `-` is read as a path, so it gets the normal exit 2. A command that fails unexpectedly in the install step (such as no temporary folder) also gets an annotation and exit 3 | A stalled download would hold the job until GitHub's own limit (6 hours by default); §4 gives exit 1 to violations | SPEC §7.23 |
+
 ## T4.14 after the merges of T4.6, T4.15, T3.13 and T5.2 (2026-12-31, agent's choices, branch `task/T4.14`): T4.14-6, T4.14-7
 
 T4.14-2, T4.14-5 and T4.15-a12 say what the merges must add to the harness; these are the details they leave open. Tests
@@ -384,7 +434,7 @@ this entry. 63 decisions are recorded here.
 | T4.15-5 | (owner, 2026-12-15) `--dry-run` prints a unified `-U0` diff per file (escaped); a real run prints `fixed <file>: <n> change(s) (<rule ids>)` then `tenet: fix: <f> file(s) changed.`; nothing to fix: `tenet: fix: nothing to fix.`, exit 0 | The output was unspecified | SPEC §7.19 (Details) |
 | **T4.16** | **Pre-edit warnings** | | |
 | T4.16-1 | (owner, 2026-12-15) The agent may run the [verify] with headless `claude -p`; confirmed when the redacted transcript shows the note in the model's context; otherwise stop (S-11) | As W4-d T4.6 (1) allowed for `Edit` captures | SPEC §7.22 step 4; PLAN T4.16 |
-| T4.16-2 | (owner, 2026-12-15) (a) T4.7 writes the PreToolUse matcher `Bash\|Edit\|Write` from the start, the edit branch returning nothing until T4.16 | Avoids a "differs" entry on installs made between T4.7 and T4.16 | SPEC §3.1; PLAN T4.7, T4.16 |
+| T4.16-2 | (owner, 2026-12-15) (a) T4.7 writes the PreToolUse matcher `Bash\|Edit\|Write` from the start, the edit branch returning nothing until T4.16 (amended 2026-12-24 by T4.7-3: `Bash\|PowerShell\|Edit\|Write`) | Avoids a "differs" entry on installs made between T4.7 and T4.16 | SPEC §3.1; PLAN T4.7, T4.16 |
 | T4.16-3 | (owner, 2026-12-15) The normal 2 s budget with fail open and no ast-grep run; 100 ms is process start only; effective mode reads demotions read-only, a database error means file modes | Loading 500 rules and demotions may not fit 100 ms | SPEC §3.3, §7.22 step 3, §10 FR-27 |
 | T4.16-4 | (owner, 2026-12-15) Rules by id; whole entries up to 10 rules and 2,000 chars, then `; … and <n> more`; path escaped like `doctor`; summary redacted; outside the repository or a link gives no output; `Edit` and `Write` only | The note is model-facing text | SPEC §7.22 step 5 |
 | **T5.1** | **Model attribution** | | |
