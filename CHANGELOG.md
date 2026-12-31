@@ -408,6 +408,12 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   git when a hook or verb started git, because the system looked in the current folder, the repository, before PATH.
   Tenet now looks for git only in the folders PATH lists (empty and relative entries are skipped; on Windows only
   `git.exe` counts) and starts it by its full path. When git is not found there, it is reported as not found, as before.
+- `tenet review` passed the value of `EDITOR` to the system as it was, so with a bare name such as `EDITOR=vim` a
+  `vim.exe` (Windows) or executable `vim` (Linux, macOS) in the current folder, usually the repository, could run in
+  place of the editor. Tenet now looks for a bare name only in the folders PATH lists (on Windows only `<name>.exe`
+  counts, so an editor that is a `.cmd` file is not found by name) and starts it by its full path. A full path in
+  `EDITOR` is started as given; a relative path such as `./vim` is refused. When the editor is not found, edit says so
+  and changes nothing.
 - LLM requests (from T2.5, used by `tenet learn` from T2.8) offer the model no tools, send only redacted text inside
   escaped `<data>` sections (tag look-alikes such as fullwidth `＜`, zero-width characters and Cyrillic or Greek
   letters are escaped too), take API keys only from environment variables, follow no redirect, read at most 1 MiB of
