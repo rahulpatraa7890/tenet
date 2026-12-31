@@ -187,6 +187,29 @@ public sealed class YamlUserConfigTests : IDisposable
         Assert.Contains("larger than 65536 bytes", result.Error.Message, StringComparison.Ordinal);
     }
 
+    // DECISIONS YAML-2: the user config is read by the same code as the repo config and follows the same rule.
+    [Theory]
+    [InlineData("&secret\nversion: 1\nllm: *secret\n", "line 1, column 1: an anchor is not allowed")]
+    [InlineData("version: 1\nllm: &secret\n  provider: none\n", "line 2, column 6: an anchor is not allowed")]
+    [InlineData("version: 1\nllm: *secret\n", "line 2, column 6: an alias is not allowed")]
+    public void AnchorOrAlias_IsAConfigError_AtItsPosition_WithoutItsName(string yaml, string problem)
+    {
+        var result = Load(yaml);
+
+        AssertConfigError(result);
+        Assert.Contains(problem, result.Error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret", result.Error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void QuotedTextThatLooksLikeAnAnchorOrAlias_IsPlainText()
+    {
+        var llm = Load("version: 1\nllm:\n  small_model: '&x'\n  strong_model: \"*x\"\n").Value.Llm;
+
+        Assert.Equal("&x", llm.SmallModel);
+        Assert.Equal("*x", llm.StrongModel);
+    }
+
     [Theory]
     [InlineData("llm:\n  modle: x\n")]
     [InlineData("learning:\n  auto: true\n")]

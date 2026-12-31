@@ -74,6 +74,8 @@ public sealed class UninstallHostileTests : IAsyncLifetime
     [InlineData("version: 1\ngit_pre_commit: true\npath: /etc/passwd\n")]
     [InlineData("- git_pre_commit\n")]
     [InlineData("version: 1\ngit_pre_commit: [true]\n")]
+    [InlineData("&a\nversion: *a\n")]
+    [InlineData("version: 1\ngit_pre_commit: &a true\n")]
     public async Task FR20_RecordTenetDidNotWrite_IsRefusedAndNoFileIsDeleted(string record)
     {
         await InitRun.RunAsync(repository);

@@ -139,6 +139,18 @@ T5.2-13 answers finding F1 of the independent review of `task/T5.2`.
 | T5.2-12 | (owner, 2026-12-18) T5.2 does not accept `--scorecard`, so the parser refuses it (exit 2); T5.6 adds it | No placeholder (R-SCOPE, no dead code); as W4-f T4.14-2 | SPEC §7.9 (Details); PLAN T5.6 |
 | T5.2-13 | (owner, 2026-12-18) A false-alarm mark (`wrong`, `not_wanted`, `suppressed`, `bypassed`) on any warn or block row of a (rule, file, `content_hash`) group in the window excludes that break from **every** model's profile, whatever the marked row's model (`unknown` included): the same grouping rule health uses. Resolves the wording of W4-f T4.10-2 ("the same grouping for profiles") against T5.2-2 ("distinct (model, rule, file, `content_hash`)"): breaks are still counted per model, the false-alarm test is per (rule, file, `content_hash`) | A `tenet wrong` on a pre-commit or `check` row attributed `unknown` left the hook row of the same break counted against its model; one mark should clear the break everywhere, as it does for health | SPEC §7.9 (Details) |
 
+## Decided by the owner on 2026-12-31 (YAML anchors and aliases, branch `fix/config-yaml-aliases`): YAML-1, YAML-2
+
+The review of the YamlDotNet 18.1.2 update (9bddbc8) found two problems that the update does not fix. An 876-character
+`.tenet/config.yml` whose aliases double at each step, used as a key, keeps `tenet check` busy without end (hashing the
+key walks every shared alias again, 2^40 steps). An alias to the root, in `config.yml` or `installed.yml`, is an
+internal error (`InvalidCastException`, exit 3) instead of a config error.
+
+| # | Decision | Reason | Recorded in |
+|---|---|---|---|
+| YAML-1 | (owner, 2026-12-31) A YAML anchor or alias anywhere in `.tenet/config.yml` or `.tenet/installed.yml` is refused, as in rule files (P3-1), in the flat pass over the parser events before the tree is built. In `config.yml` it is a config error (exit 2); `installed.yml` is then not a record Tenet wrote. The message gives line and column, never the name or a value. Explicit tags are not part of the decision and are handled as before. This can reject a config accepted before, so it is a breaking change of the config format (R-VER-2), allowed before 1.0 in a minor version (R-VER-3); no version has been released yet, so there is no deprecation period (R-VER-4) | A repository is untrusted (hard rule 12a); no config needs aliases | SPEC §5.2, §7.11; CHANGELOG |
+| YAML-2 | (owner, 2026-12-31) The user config refuses anchors and aliases too. It is read by the same `ConfigYamlFile`, and SPEC §5.2 already gives both config files the same limits. The alternative, still accepting them in the user config, needs a separate switch in the shared reader and keeps the endless run and the internal error there | One rule for every config file is the simplest behaviour | SPEC §5.1 (by reference), §5.2; CHANGELOG |
+
 ## Decided by the owner on 2026-12-15 (T4.5 agent's choices and review, branch `task/T4.5`): T4.5-a
 
 Building `tenet check` on W4-d T4.5 (1)-(9) and W4-f T4.5-1 … T4.5-3 needed the choices below, where the documents are

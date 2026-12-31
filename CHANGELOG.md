@@ -383,6 +383,10 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   candidate id; `2024-2` and `v2` are still ids. A rule file `2024.yml` is now reported and not loaded, such a rule is
   not saved, `tenet rule test 2024` exits 2, and a pack name or `learned_from` `source_rule` of only digits is refused
   (the messages say "not only digits").
+- **Breaking:** a `.tenet/config.yml` or user config that uses a YAML anchor (`&name`) or alias (`*name`) is now a
+  config error (exit 2) that gives the line and column. Write the value out in each place instead; a value that starts
+  with `&` or `*` is still allowed in quotes. A `.tenet/installed.yml` with an anchor or alias, which Tenet never
+  writes, is reported as not Tenet's record.
 
 ### Fixed
 
@@ -415,8 +419,11 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
 
 ### Security
 
-- YamlDotNet is updated to 18.1.2 (GHSA-r5w3-c3gf-w53h, high). Before, a small `.tenet/config.yml` with a YAML node
+- YamlDotNet is updated to 18.1.2 (GHSA-r5w3-c3gf-w53h, high). Before, a small `.tenet/config.yml` with a YAML key
   that contains itself could crash a command such as `tenet check` with a stack overflow; now it is a config error.
+- A `.tenet/config.yml` under 1 KB whose YAML aliases multiply each other could make `tenet check` run without end, and
+  an alias to the whole file, there or in `.tenet/installed.yml`, ended in an internal error. Anchors and aliases are
+  now refused before the file is loaded (see Changed).
 - A `git.exe` (Windows) or executable `git` (Linux, macOS) committed at the root of a repository could run in place of
   git when a hook or verb started git, because the system looked in the current folder, the repository, before PATH.
   Tenet now looks for git only in the folders PATH lists (empty and relative entries are skipped; on Windows only

@@ -341,6 +341,18 @@ public sealed class CheckVerbTests : IDisposable
         Assert.Equal(2, Check().ExitCode);
     }
 
+    // DECISIONS YAML-1: an alias to the root was an internal error, exit 3.
+    [Fact]
+    public void ARepoConfigWithAnAlias_IsAConfigError_ExitTwo()
+    {
+        Write(".tenet/config.yml", "&r\nversion: 1\nlearning: *r\n");
+
+        var (exitCode, _, stderr) = Check();
+
+        Assert.Equal(2, exitCode);
+        Assert.Contains("line 1, column 1: an anchor is not allowed", stderr, StringComparison.Ordinal);
+    }
+
     // A broken rule file is a config error, and the rules that load are still checked (W4-d T4.5 (6)).
     [Fact]
     public void ABrokenRuleFile_IsAConfigError_ExitTwo_AndTheOtherRulesStillRun()
