@@ -69,6 +69,26 @@ rule's own words, and nothing else. **Proposal for the owner (not yet in SPEC):*
 (§5.5) should say that violations reported by Tenet hooks are this project's own rules, so a model reading the
 project instructions can trust them. This needs a test in Phase 4 with a real rule message.
 
+## T4.6 live capture (2026-12-15)
+
+Made by the T4.6 agent as W4-d T4.6 (1) asked, with a headless `claude -p` run (Claude Code 2.1.347, Haiku) in a
+throw-away project whose PostToolUse hook wrote each payload to a file. The redacted payloads are in
+`docs/spikes/payloads/claude-code/` (`PostToolUse-Edit.json`, `PostToolUse-Edit-replace-all.json`,
+`PostToolUse-Write-update.json`, `PostToolUse-Write-create-2.1.347.json`), the first three also in
+`tests/fixtures/claude-code-hooks/`.
+
+| Item | Live capture |
+|---|---|
+| `Edit` | `tool_response.structuredPatch`: hunks of `oldStart`, `oldLines`, `newStart`, `newLines`, `lines`; no `type` |
+| Hunk context | each hunk **includes up to 3 unchanged context lines** on each side (` ` lines); `newStart`/`newLines` cover them. The lines the edit wrote are only the `+` lines |
+| `replace_all` | one hunk: the `-` lines, then the `+` lines |
+| `Write` | `type: "create"` with an empty `structuredPatch`, or `type: "update"` with a patch as for `Edit` |
+| Model in PostToolUse | **new**: a `model` field (`claude-haiku-5-5`) and `context_window` on PreToolUse and PostToolUse. SPEC §3.2 said there is none; Tenet keeps the session's stored model (W4-f T4.6-2) |
+| `CLAUDECODE` in a git hook | **set to `1`** in the environment of a pre-commit hook run by `git commit` from the agent's Bash tool, in the headless run (`CLAUDE_CODE_ENTRYPOINT=sdk-cli`) and in an interactive session (`cli`). Confirms W4-f T4.6-1 (b) |
+
+Consequence for T4.6: the changed lines of an edit are its `+` lines, not the `newStart`/`newLines` range, or a
+`tenet-ignore` on an unchanged context line would wrongly not be honoured (SPEC §7.8 Details; DECISIONS T4.6-a).
+
 ## Cursor results (documentation only)
 
 | Item | Cursor docs |

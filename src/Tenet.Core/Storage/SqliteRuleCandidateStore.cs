@@ -56,7 +56,9 @@ public sealed class SqliteRuleCandidateStore : IRuleCandidateStore
         """
         UPDATE rule_candidates
         SET summary = $summary, rationale = $rationale, files_json = $files_json, check_body = $check_body, message = $message,
-            backtest_json = $backtest_json
+            backtest_json = $backtest_json,
+            fix = CASE WHEN $dropped_fix_reason IS NULL THEN fix END,
+            fix_rejected_reason = COALESCE($dropped_fix_reason, fix_rejected_reason)
         WHERE id = $id;
         """;
 
@@ -175,6 +177,7 @@ public sealed class SqliteRuleCandidateStore : IRuleCandidateStore
                 ("$check_body", update.CheckBody.Value),
                 ("$message", update.Message.Value),
                 ("$backtest_json", update.BacktestJson.Value),
+                ("$dropped_fix_reason", update.DroppedFixReason?.Value),
                 ("$id", id),
             ],
             new Error(

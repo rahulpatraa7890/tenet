@@ -37,17 +37,26 @@ public sealed class AstGrepFixApplier : IFixApplier
     /// <inheritdoc />
     public async Task<Result<string>> ApplyToSnippetAsync(RuleCheck rule, string fix, string snippet, CancellationToken cancellationToken)
     {
+        var replacements = await FindReplacementsAsync(rule, fix, snippet, cancellationToken).ConfigureAwait(false);
+        return replacements.IsSuccess
+            ? Result<string>.Success(Apply(Utf8.GetBytes(snippet), replacements.Value))
+            : Result<string>.Failure(replacements.Error);
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<IReadOnlyList<FixReplacement>>> FindReplacementsAsync(RuleCheck rule, string fix, string snippet, CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(rule);
         ArgumentNullException.ThrowIfNull(fix);
         ArgumentNullException.ThrowIfNull(snippet);
         if (HasLoneSurrogate(snippet))
         {
-            return Result<string>.Failure(new Error(ErrorCode.CheckEngineFailed, "The code to fix is not valid Unicode text: it cannot be written as UTF-8."));
+            return Result<IReadOnlyList<FixReplacement>>.Failure(new Error(ErrorCode.CheckEngineFailed, "The code to fix is not valid Unicode text: it cannot be written as UTF-8."));
         }
 
         if (Utf8.GetByteCount(snippet) > ICheckEngine.MaxSnippetBytes)
         {
-            return Result<string>.Failure(new Error(
+            return Result<IReadOnlyList<FixReplacement>>.Failure(new Error(
                 ErrorCode.CheckEngineFailed, FormattableString.Invariant($"The code to fix is larger than {ICheckEngine.MaxSnippetBytes} bytes.")));
         }
 
@@ -55,21 +64,18 @@ public sealed class AstGrepFixApplier : IFixApplier
         string[] arguments = [.. AstGrepScan.Arguments(paths.Config, AstGrepInlineRules.Line(rule, fix)), Stdin];
         if (AstGrepCommandLine.Length(paths.Binary, arguments) > AstGrepCommandLine.Budget)
         {
-            return Result<string>.Failure(new Error(
+            return Result<IReadOnlyList<FixReplacement>>.Failure(new Error(
                 ErrorCode.RuleInvalid,
                 FormattableString.Invariant($"Rule '{rule.RuleId}' with its fix is too large to pass to ast-grep: at most {AstGrepCommandLine.Budget} characters in all.")));
         }
 
         var input = Utf8.GetBytes(snippet);
         var request = new ProcessRequest(paths.Binary, arguments, AstGrepScan.MaxOutputBytes, StandardInput: input);
-        var replacements = await AstGrepScan.RunAsync(
+        return await AstGrepScan.RunAsync(
             runner, request, output => AstGrepReplacementAdapter.Read(output, rule.RuleId, input), cancellationToken).ConfigureAwait(false);
-        return replacements.IsSuccess
-            ? Result<string>.Success(Apply(input, replacements.Value))
-            : Result<string>.Failure(replacements.Error);
     }
 
-    private static string Apply(byte[] input, IReadOnlyList<AstGrepReplacement> replacements)
+    private static string Apply(byte[] input, IReadOnlyList<FixReplacement> replacements)
     {
         var result = new StringBuilder(input.Length);
         var copied = 0;

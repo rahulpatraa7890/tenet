@@ -160,13 +160,15 @@ internal sealed class HookScripts(GuardedFiles files, GuardedDeletions deletions
         }
 
         // Where init puts the line: the script without it, given to init's own insertion, must give the script back.
-        // Anywhere later, an earlier `exit` or `exec` (or a failing command under `set -e`) would skip Tenet.
-        var withoutTenet = MarkedLines.RemoveTrimmedLines(text, line);
+        // Anywhere later, an earlier `exit` or `exec` (or a failing command under `set -e`) would skip Tenet. Init's line
+        // checked out with CRLF is compared as the LF line init wrote (SPEC.md §7.11, owner decision 2026-12-18).
+        var written = MarkedLines.WithLfAfterExactLines(text, line);
+        var withoutTenet = MarkedLines.RemoveTrimmedLines(written, line);
         var placed = afterHuskyLoader
             ? MarkedLines.InsertAfterHuskyLoaderLine(withoutTenet, line)
             : MarkedLines.InsertAfterInterpreterLine(withoutTenet, line);
         var after = afterHuskyLoader ? "the #! line (or husky's loader line)" : "the #! line (or at the top when there is none)";
-        return placed == text
+        return placed == written
             ? DiagnosticResult.Ok($"{displayPath} runs `{command}`.")
             : DiagnosticResult.Fail(
                 $"{displayPath} runs `{command}`, but not once and right after {after}, so commands before it can skip Tenet.",

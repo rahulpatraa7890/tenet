@@ -12,7 +12,10 @@ namespace Tenet.Core.Checks;
 public sealed record RuleDemotionNotice(string RuleId, RuleMode DemotedTo, int FalseAlarms, int Reported)
 {
     /// <summary><c>tenet: rule &lt;id&gt; demoted locally to &lt;mode&gt; (false alarms &lt;f&gt;/&lt;r&gt;); see tenet review</c>.</summary>
-    public string Text => string.Create(
+    public string Text => $"tenet: {Message}";
+
+    /// <summary><see cref="Text"/> without its <c>tenet: </c> prefix, for an output that adds the prefix itself (pre-commit's notes).</summary>
+    public string Message => string.Create(
         CultureInfo.InvariantCulture,
-        $"tenet: rule {RuleId} demoted locally to {RuleModes.ToText(DemotedTo)} (false alarms {FalseAlarms}/{Reported}); see tenet review");
+        $"rule {RuleId} demoted locally to {RuleModes.ToText(DemotedTo)} (false alarms {FalseAlarms}/{Reported}); see tenet review");
 }

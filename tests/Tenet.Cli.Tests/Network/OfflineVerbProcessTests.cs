@@ -11,7 +11,7 @@ using static Tenet.Cli.Tests.Capture.SyntheticTranscript;
 namespace Tenet.Cli.Tests.Network;
 
 /// <summary>
-/// The runtime half of the network test (SPEC.md §7.23; DECISIONS W4-f T4.14-1 … T4.14-5; FR-19, R-SEC-14): the native
+/// The runtime half of the network test (SPEC.md §7.23; DECISIONS W4-f T4.14-1 … T4.14-6; FR-19, R-SEC-14): the native
 /// AOT <c>tenet</c> (<see cref="HookProcessExecutable"/>) runs every offline verb that exists under <see cref="ConnectTrace"/>
 /// (strace on connect, sendto, sendmsg, sendmmsg and io_uring_setup), on one throw-away repository that has a transcript,
 /// a rule candidate, an approved rule and a file that breaks it, so each verb does its real work: git, the bundled
@@ -23,9 +23,9 @@ namespace Tenet.Cli.Tests.Network;
 /// <remarks>
 /// Covered: <c>init</c>, <c>sync --history</c>, <c>review</c> (with a scripted <c>$EDITOR</c>), <c>check</c> and
 /// <c>check --ci</c>, the Claude Code hooks (session-start, model-switch, post-tool-use, stop), the git hooks (pre-commit,
-/// post-commit), <c>doctor</c>, <c>backtest</c>, <c>rule test</c>, <c>wrong</c>, <c>rule mode</c>, plain <c>sync</c> and,
-/// last, <c>uninstall</c>. <c>rule export</c>, <c>rule import</c>, <c>fix</c> and <c>profiles --scorecard</c> are added by
-/// T3.13, T4.15 and T5.6 (DECISIONS W4-f T4.14-2). <c>learning.auto</c> is off, so no hook starts <c>tenet learn</c>, the
+/// post-commit), <c>doctor</c>, <c>backtest</c>, <c>rule test</c>, <c>fix</c>, <c>wrong</c>, <c>rule mode</c>, plain
+/// <c>sync</c> and, last, <c>uninstall</c>. <c>rule export</c>, <c>rule import</c> and <c>profiles --scorecard</c> are added by
+/// T3.13 and T5.6 (DECISIONS W4-f T4.14-2). <c>learning.auto</c> is off, so no hook starts <c>tenet learn</c>, the
 /// one verb allowed to use the network (R-SEC-14).
 /// </remarks>
 [Trait("Category", NetworkProcessCollection.Category)]
@@ -33,6 +33,7 @@ namespace Tenet.Cli.Tests.Network;
 public sealed class OfflineVerbProcessTests : IDisposable
 {
     private const string RuleId = "no-console";
+    private const string Violation = "[" + RuleId + "] src/app.ts:1";
     private const string HistorySession = "5f1d7c2a-0b3e-4a6f-9c8d-1e2f3a4b5c6d";
 
     private readonly CaptureRepository repository = CaptureRepository.Create("version: 1\nlearning:\n  auto: false\n");
@@ -88,7 +89,7 @@ public sealed class OfflineVerbProcessTests : IDisposable
         var app = Path.Combine(repository.Root, "src", "app.ts");
         File.WriteAllText(app, "console.log(1);\n");
         var check = Expect("check", await Tenet("", "check"), 0);
-        Assert.Contains("[" + RuleId + "] src/app.ts:1", check.Stdout + check.Stderr, StringComparison.Ordinal);
+        Assert.Contains(Violation, check.Stdout + check.Stderr, StringComparison.Ordinal);
         var ci = Expect("check --ci", await Tenet("", "check", "--all", "--ci", "--format", "json"), 0);
         Assert.Contains(RuleId, ci.Stdout, StringComparison.Ordinal);
 
@@ -103,8 +104,17 @@ public sealed class OfflineVerbProcessTests : IDisposable
 
         File.AppendAllText(repository.TranscriptPath, Write(app, "console.log(1);\n", 3));
 
-        // T4.6 makes post-tool-use report the broken rule to the model with exit 2; until then it exits 0.
-        var postToolUse = Expect("hook post-tool-use", await Hook("post-tool-use", repository.Payload("PostToolUse", ",\"tool_name\":\"Write\"")), 0, 2);
+        // The check needs the edited file, so this is the recorded payload of a Write that created a file, moved to app.ts;
+        // the broken rule goes to the model with exit 2 (SPEC.md §4.2).
+        var written = repository.FixturePayload("PostToolUse.json", payload =>
+        {
+            payload["tool_input"]!["file_path"] = app;
+            payload["tool_input"]!["content"] = "console.log(1);\n";
+            payload["tool_response"]!["filePath"] = app;
+            payload["tool_response"]!["content"] = "console.log(1);\n";
+        });
+        var postToolUse = Expect("hook post-tool-use", await Hook("post-tool-use", written), 2);
+        Effect(postToolUse.Stderr.Contains(Violation, StringComparison.Ordinal), "post-tool-use named the broken rule", postToolUse);
         Effect(Equals(2L, await MessageAndEditCountAsync()), "post-tool-use stored the edit", postToolUse);
         File.AppendAllText(repository.TranscriptPath, Reply("Done.", 4));
         var stop = Expect("hook stop", await Hook("stop", repository.Payload("Stop", ",\"stop_hook_active\":false")), 0);
@@ -114,10 +124,10 @@ public sealed class OfflineVerbProcessTests : IDisposable
             "stop ended the session",
             stop);
 
-        // T4.6 adds the checks to pre-commit; until then its whole work is to start, find the repository and say nothing.
+        // The rule is in warn mode, so pre-commit shows the violation and lets the commit go on (SPEC.md §4.2).
         repository.Git("add", "--", "src/app.ts");
         var preCommit = Expect("hook pre-commit", await Tenet("", "hook", "git", "pre-commit"), 0);
-        Effect(preCommit.Stdout.Length == 0 && preCommit.Stderr.Length == 0, "pre-commit said nothing", preCommit);
+        Effect(preCommit.Stderr.Contains(Violation, StringComparison.Ordinal), "pre-commit named the broken rule", preCommit);
 
         var logged = CommitWithoutHooks("src/app.ts", "log the total");
         Assert.Equal(0L, await CommitCountAsync(logged));
@@ -134,6 +144,13 @@ public sealed class OfflineVerbProcessTests : IDisposable
 
         var ruleTest = Expect("rule test", await Tenet("", "rule", "test", RuleId), 0);
         Effect(ruleTest.Stdout.Contains("1 passed, 0 failed", StringComparison.Ordinal), "rule test ran the rule's test file", ruleTest);
+
+        // app.ts is committed, so the new file has the only changed lines, and app.ts keeps the hit used above and below.
+        var total = Path.Combine(repository.Root, "src", "total.ts");
+        File.WriteAllText(total, "console.log(2);\n");
+        var fix = Expect("fix", await Tenet("", "fix"), 0);
+        Effect(Equals("logger.info(2);\n", File.ReadAllText(total)), "fix wrote the rule's fix to the changed file", fix);
+        Effect(Equals("console.log(1);\n", File.ReadAllText(app)), "fix left the unchanged file alone", fix);
 
         // The violation plain `check` recorded above (the rule starts in warn mode), marked a false alarm.
         var violation = await repository.ScalarAsync($"SELECT id FROM violations WHERE rule_id = '{RuleId}' AND source = 'check' AND mode = 'warn' AND status = 'open';");
@@ -204,7 +221,7 @@ public sealed class OfflineVerbProcessTests : IDisposable
         return path;
     }
 
-    // A words candidate with one example of each kind and readable evidence, as ReviewVerbTests seeds it.
+    // A words candidate with a fix, one example of each kind and readable evidence, as ReviewVerbTests seeds it.
     private async Task AddCandidateAsync()
     {
         var connections = repository.Connections;
@@ -216,8 +233,8 @@ public sealed class OfflineVerbProcessTests : IDisposable
             redactor.Redact("Logs go through the logger."),
             "typescript",
             [redactor.Redact("src/**/*.ts")],
-            redactor.Redact("""{"pattern":"console.log($$$)"}"""),
-            null,
+            redactor.Redact("""{"pattern":"console.log($$$ARGS)"}"""),
+            redactor.Redact("logger.info($$$ARGS)"),
             null,
             redactor.Redact("Use the logger."));
         var evidence = BacktestEvidenceJson.Serialize(BacktestEvidence.Create(new BacktestWindow(3, 500, false, 0, 0), [], []), redactor);
