@@ -1,0 +1,73 @@
+diff --git a/src/Tenet.Cli/DiagMarks.cs b/src/Tenet.Cli/DiagMarks.cs
+new file mode 100644
+index 0000000..b683689
+--- /dev/null
++++ b/src/Tenet.Cli/DiagMarks.cs
+@@ -0,0 +1,14 @@
++using System.Diagnostics;
++
++namespace Tenet.Cli;
++
++internal static class DiagMarks
++{
++    public static readonly long[] At = new long[6];
++
++    public static void Print()
++    {
++        At[5] = Stopwatch.GetTimestamp();
++        Console.Error.Write("MARKS " + string.Join(' ', At) + "\n");
++    }
++}
+diff --git a/src/Tenet.Cli/HookCompositionRoot.cs b/src/Tenet.Cli/HookCompositionRoot.cs
+index 75d123d..c740abb 100644
+--- a/src/Tenet.Cli/HookCompositionRoot.cs
++++ b/src/Tenet.Cli/HookCompositionRoot.cs
+@@ -161,6 +161,7 @@ internal static class HookCompositionRoot
+         Func<string> workingDirectory,
+         HookSettings settings)
+     {
++        DiagMarks.At[1] = Stopwatch.GetTimestamp();
+         var registry = new HookAdapterRegistry([new ClaudeCodeHookAdapter(), new GitHookAdapter()]);
+         var usage = $"usage: tenet hook <{string.Join('|', registry.Tools)}> <event>";
+ 
+@@ -200,6 +201,7 @@ internal static class HookCompositionRoot
+     /// </summary>
+     private static async Task<Result<HookResponse>> CaptureAsync(HookRequest request, HookSettings settings, CancellationToken cancellationToken)
+     {
++        DiagMarks.At[2] = Stopwatch.GetTimestamp();
+         if (TenetFolder.FindRepositoryRoot(request.WorkingDirectory) is not { } repoRoot)
+         {
+             return Result<HookResponse>.Success(HookResponse.Nothing);
+@@ -310,10 +312,12 @@ internal static class HookCompositionRoot
+     {
+         try
+         {
++            DiagMarks.At[3] = Stopwatch.GetTimestamp();
+             await output.WriteAsync(result.StandardOutput).ConfigureAwait(false);
+             await output.FlushAsync().ConfigureAwait(false);
+             await error.WriteAsync(result.StandardError).ConfigureAwait(false);
+             await error.FlushAsync().ConfigureAwait(false);
++            DiagMarks.At[4] = Stopwatch.GetTimestamp();
+         }
+         catch (IOException)
+         {
+diff --git a/src/Tenet.Cli/Program.cs b/src/Tenet.Cli/Program.cs
+index df69956..1caeb47 100644
+--- a/src/Tenet.Cli/Program.cs
++++ b/src/Tenet.Cli/Program.cs
+@@ -3,11 +3,14 @@ using Tenet.Cli;
+ 
+ // The hook budget counts from here (SPEC.md §3.3), so this stays the first statement of the program.
+ var started = Stopwatch.GetTimestamp();
++DiagMarks.At[0] = started;
+ 
+ // A hook call takes the slim graph, so it starts fast (R-PAT-11, R-PERF-1); every other verb takes the full one.
+ if (HookCompositionRoot.Handles(args))
+ {
+-    return HookCompositionRoot.Run(args, started, Console.OpenStandardInput, Console.Out, Console.Error, () => Environment.CurrentDirectory);
++    var code = HookCompositionRoot.Run(args, started, Console.OpenStandardInput, Console.Out, Console.Error, () => Environment.CurrentDirectory);
++    DiagMarks.Print();
++    return code;
+ }
+ 
+ return CompositionRoot.Run(args, CliEnvironment.FromProcess());
