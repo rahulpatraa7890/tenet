@@ -9,7 +9,7 @@ namespace Tenet.Cli.Tests.Profiles;
 public sealed class ScorecardRenderingTests
 {
     private const string Basis =
-        "Compared only on AI edits that a warn or block rule covers; sub-agent edits and edits no rule could check can distort this.";
+        "Compared only on AI edits that a warn or block rule covers; rules added or changed in this time, different kinds of files and sub-agent edits can distort this.";
 
     private const string NoRanking = "Models are often used for different tasks, so no overall ranking is given.";
 

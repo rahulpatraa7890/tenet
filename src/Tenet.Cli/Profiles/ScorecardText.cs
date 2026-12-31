@@ -38,7 +38,7 @@ internal static class ScorecardText
             lines.Add(string.Empty);
             lines.AddRange(scorecard.Comparisons.Select(Sentence));
             lines.Add(
-                "Compared only on AI edits that a warn or block rule covers; sub-agent edits and edits no rule could check can distort this.");
+                "Compared only on AI edits that a warn or block rule covers; rules added or changed in this time, different kinds of files and sub-agent edits can distort this.");
         }
 
         lines.Add(string.Empty);
