@@ -1,4 +1,6 @@
+using System.Collections;
 using System.Diagnostics;
+using System.Runtime.Versioning;
 
 namespace Tenet.Cli.Tests.Benchmark;
 
@@ -22,8 +24,11 @@ internal sealed class TimedTenet(string executable, string emptyConfigFolder)
             UseShellExecute = false,
             WorkingDirectory = workingDirectory,
         };
-        startInfo.Environment["APPDATA"] = emptyConfigFolder;
-        startInfo.Environment["XDG_CONFIG_HOME"] = emptyConfigFolder;
+        foreach (var (name, value) in ConfigFolders())
+        {
+            startInfo.Environment[name] = value;
+        }
+
         foreach (var arg in args)
         {
             startInfo.ArgumentList.Add(arg);
@@ -52,6 +57,26 @@ internal sealed class TimedTenet(string executable, string emptyConfigFolder)
             throw;
         }
     }
+
+    /// <summary>The same run started by <see cref="PosixSpawnLauncher"/>, for the hook start on macOS (SPEC.md §7.23).</summary>
+    [SupportedOSPlatform("macos")]
+    public TimedRun RunSpawned(string[] args, byte[] stdin, string workingDirectory, CancellationToken cancellationToken)
+    {
+        var environment = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (DictionaryEntry variable in Environment.GetEnvironmentVariables())
+        {
+            environment[(string)variable.Key] = (string?)variable.Value ?? "";
+        }
+
+        foreach (var (name, value) in ConfigFolders())
+        {
+            environment[name] = value;
+        }
+
+        return new PosixSpawnLauncher(ProcessTimeout).Run(executable, args, environment, stdin, workingDirectory, cancellationToken);
+    }
+
+    private (string Name, string Value)[] ConfigFolders() => [("APPDATA", emptyConfigFolder), ("XDG_CONFIG_HOME", emptyConfigFolder)];
 }
 
 /// <summary>One timed run: exit code, output and wall-clock time.</summary>

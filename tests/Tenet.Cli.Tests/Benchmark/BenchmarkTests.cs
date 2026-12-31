@@ -1,4 +1,3 @@
-using System.Text;
 using static Tenet.Cli.Tests.Capture.SyntheticTranscript;
 
 namespace Tenet.Cli.Tests.Benchmark;
@@ -18,7 +17,6 @@ public sealed class BenchmarkTests(BenchmarkRepository benchmark) : IClassFixtur
     private const int WarmUpRuns = 2;
     private const int TimedRuns = 20;
     private static readonly TimeSpan CheckTarget = TimeSpan.FromSeconds(2);
-    private static readonly TimeSpan HookStartTarget = TimeSpan.FromMilliseconds(100);
 
     private readonly string emptyFolder = Directory.CreateTempSubdirectory("tenet-tests-benchmark-").FullName;
 
@@ -73,42 +71,19 @@ public sealed class BenchmarkTests(BenchmarkRepository benchmark) : IClassFixtur
     }
 
     // R-PERF-1: the hook starts in under 100 ms. A call in a folder with no .tenet does nothing and exits 0 at once
-    // (SPEC.md §3), so its whole run is the start.
+    // (SPEC.md §3), so its whole run is the start. On macOS
+    // tenet is started with posix_spawn (HookStart; DECISIONS W4-f T4.12-2).
     [Fact]
     public async Task HookStart_InAFolderWithNoTenet_HasAP95Under100Milliseconds()
     {
-        var tenet = Tenet();
-        var payload = Encoding.UTF8.GetBytes(
-            "{\"session_id\":\"8506cba0-dc2b-4887-9581-6f49ac931a35\",\"transcript_path\":" + Json(Path.Combine(emptyFolder, "t.jsonl"))
-            + ",\"cwd\":" + Json(emptyFolder) + ",\"hook_event_name\":\"PostToolUse\",\"tool_name\":\"Write\"}");
-
-        var timings = await MeasureAsync(async () =>
-        {
-            var run = await tenet.RunAsync(["hook", "claude-code", "post-tool-use"], payload, emptyFolder, Token);
-            Assert.Equal((0, "", ""), (run.ExitCode, run.Stdout, run.Stderr));
-            return run.Elapsed;
-        });
+        var timings = await new HookStart(HookProcessExecutable.FullPath(), emptyFolder).MeasureAsync(Token);
 
         Report("hook start (no .tenet)", timings);
-        Assert.True(timings.P95 < HookStartTarget, $"hook start: {timings.Summary}; the target is a p95 under 100 ms.");
+        HookStart.AssertUnderTarget(timings);
         Assert.False(Directory.Exists(Path.Combine(emptyFolder, ".tenet")));
     }
 
-    private static async Task<Timings> MeasureAsync(Func<Task<TimeSpan>> run)
-    {
-        for (var i = 0; i < WarmUpRuns; i++)
-        {
-            await run();
-        }
-
-        var runs = new List<TimeSpan>();
-        for (var i = 0; i < TimedRuns; i++)
-        {
-            runs.Add(await run());
-        }
-
-        return new Timings(runs);
-    }
+    private static Task<Timings> MeasureAsync(Func<Task<TimeSpan>> run) => Timings.MeasureAsync(WarmUpRuns, TimedRuns, run);
 
     private static void Report(string what, Timings timings) =>
         TestContext.Current.TestOutputHelper?.WriteLine($"benchmark: {what} on {System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier}: {timings.Summary}");

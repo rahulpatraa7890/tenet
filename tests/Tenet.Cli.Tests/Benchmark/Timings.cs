@@ -17,6 +17,23 @@ internal sealed class Timings
         sorted = [.. runs.Order()];
     }
 
+    /// <summary>Calls <paramref name="run"/> for the warm-up runs, whose times are dropped, then for the timed runs.</summary>
+    public static async Task<Timings> MeasureAsync(int warmUpRuns, int timedRuns, Func<Task<TimeSpan>> run)
+    {
+        for (var i = 0; i < warmUpRuns; i++)
+        {
+            await run();
+        }
+
+        var runs = new List<TimeSpan>();
+        for (var i = 0; i < timedRuns; i++)
+        {
+            runs.Add(await run());
+        }
+
+        return new Timings(runs);
+    }
+
     /// <summary>The nearest-rank 95th percentile: the run at rank ⌈0.95·n⌉ from the fastest.</summary>
     public TimeSpan P95 => sorted[(int)Math.Ceiling(0.95 * sorted.Count) - 1];
 
