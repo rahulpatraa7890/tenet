@@ -45,6 +45,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The action below compares the last commit with the one before it.
+          fetch-depth: 2
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
@@ -70,6 +73,29 @@ jobs:
           TENET_HOOK_TEST_EXE: ${{ github.workspace }}/artifacts/publish/${{ matrix.rid }}/tenet${{ runner.os == 'Windows' && '.exe' || '' }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
+      # The GitHub Action itself (action.yml, SPEC.md §7.23), with the AOT build above packed as a release archive. This
+      # repository has no .tenet folder, so the step makes one without rules: a clean check is expected.
+      - id: pack
+        shell: bash
+        env:
+          RID: ${{ matrix.rid }}
+        run: |
+          name="tenet-$("artifacts/publish/$RID/tenet" --version | tr -d '\r')-$RID"
+          mkdir -p .tenet "artifacts/action/$name"
+          echo 'version: 1' > .tenet/config.yml
+          cp -R "artifacts/publish/$RID/." "artifacts/action/$name/"
+          cd artifacts/action
+          if [ "$RUNNER_OS" = Windows ]; then
+            archive=$name.zip
+            7z a -tzip "$archive" "$name" > /dev/null
+          else
+            archive=$name.tar.gz
+            tar -czf "$archive" "$name"
+          fi
+          echo "archive=artifacts/action/$archive" >> "$GITHUB_OUTPUT"
+      - uses: ./
+        with:
+          tenet-path: ${{ steps.pack.outputs.archive }}
 
   # Native AOT does not cross-compile between operating systems, so each RID builds on a matching runner.
   # glibc builds use the oldest supported Ubuntu image; musl builds run in an Alpine SDK container whose SDK version

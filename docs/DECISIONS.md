@@ -6,6 +6,19 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
+## Branch `task/T4.11` (GitHub Action): T4.11-a1 … T4.11-a4
+
+Proposed on 2026-12-31, waiting for the owner. Building the action on T4.11-1 … T4.11-4 and T4.5-1 needed the choices
+below, where the documents are silent. T4.11 stays unticked: no release exists, so the download from GitHub Releases
+has run only against a fake release folder, and the test on a real pull request is the owner's (T4.11-4).
+
+| # | Proposal | Reason | Would be recorded in |
+|---|---|---|---|
+| T4.11-a1 | The published SHA-256 file is `SHA256SUMS` in the `sha256sum` format, as T6.3-a proposes on branch `task/T6.3` (also not decided yet). The action needs exactly one line for its archive; none, two or another format stops it. If the owner names the file differently, only `.github/scripts/action-install.sh`, its tests and README change | §7.23 says "the published SHA-256 file (T6.3)" without a name or format | SPEC §7.23 |
+| T4.11-a2 | The download address is fixed in the action: `https://github.com/rahulpatraa7890/tenet/releases/download/v<version>/`, the tag form of T6.1-3. A fork's copy of the action therefore still downloads this repository's releases | An address taken from the environment could be redirected | SPEC §7.23 |
+| T4.11-a3 | `tenet-path` names a release archive (`tenet-<version>-<rid>.tar.gz`, `.zip` on Windows) and is unpacked without a checksum. Neither input, or both, is an error. A wrong input exits 2; everything else that stops the action before the check exits 3, as `tenet check` would (SPEC §4). The value of an input that is refused is not printed | §7.23 gives the inputs, not their errors; printed text could add a workflow command to the log | SPEC §7.23 |
+| T4.11-a4 | CI also runs the action itself (`uses: ./`, with the job's own AOT build packed as an archive and passed as `tenet-path`) on the three `build and test` runners; `action.yml` is added to CODEOWNERS | Only a runner proves that GitHub accepts the action file; R-REV-4 | `.github/workflows/ci.yml`, `.github/CODEOWNERS` |
+
 ## Decided by the owner on 2026-12-15 (T4.5 agent's choices and review, branch `task/T4.5`): T4.5-a
 
 Building `tenet check` on W4-d T4.5 (1)-(9) and W4-f T4.5-1 … T4.5-3 needed the choices below, where the documents are
