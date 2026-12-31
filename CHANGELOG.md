@@ -151,9 +151,16 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   is started only when the running program is `tenet` itself (not `dotnet`), and without git's per-hook variables
   (`GIT_INDEX_FILE`, `GIT_DIR` and the like).
 - `tenet learn` accepts `--rule "<statement>"` with `--bad <file>` and `--good <file>` (each at most once). `--bad` or
-  `--good` without `--rule`, and `--rule` with `--detach`, are usage errors (exit 2). Until the confirmation dialogue
-  arrives, `tenet learn --rule` prints `tenet: learn --rule needs its confirmation dialogue, which comes with PLAN
-  T3.11b; nothing was sent.` and exits 2 before opening anything or calling the LLM.
+  `--good` without `--rule`, and `--rule` with `--detach`, are usage errors (exit 2). `tenet learn --rule` turns a
+  rule stated in words into a rule candidate: it needs an interactive terminal (otherwise `tenet: learn --rule needs
+  an interactive terminal, because you confirm the examples there; nothing was sent.`, exit 2), asks the LLM for
+  examples of code that breaks and follows the rule, shows them and asks `[c]onfirm these examples, [e]dit them in
+  $EDITOR, or [q] cancel?` (the end of input cancels). An edit opens the examples as YAML (`language`, `files`,
+  `invalid`, `valid`) in `$EDITOR`. Only after `c` does it write and validate the check, backtest it and store the
+  candidate (`tenet: learn --rule: candidate <id> (<rule-id>) stored; review it with tenet review.`); a cancel stores
+  nothing (exit 0). A fix the LLM offers with the check is kept only if it turns every invalid example into one of the
+  valid examples (whitespace aside), still parses, no longer matches and breaks no approved rule; otherwise the
+  candidate keeps the reason. Nothing is enforced before `tenet review` approves the candidate.
 - The Claude Code Stop hook and the git post-commit hook start `tenet learn` in the background when `learning.auto` is
   on (the default) and the hook's own work succeeded. The background run never holds the hook's output open, so the
   AI tool and git do not wait for it; a start that fails, or a hook already out of time, is logged and the hook goes
