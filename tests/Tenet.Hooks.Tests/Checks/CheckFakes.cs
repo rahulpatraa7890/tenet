@@ -56,8 +56,7 @@ internal sealed class FakeRunner : ICheckRunner
 
     public static ReportedViolation Reported(long id, string ruleId, string file, int line, RuleMode mode) => new(
         new FailureMessageItem(id, ruleId, Redactor.Create([]).Value.Redact(file), line, Redactor.Create([]).Value.Redact("Use a repository.")),
-        mode,
-        null);
+        mode);
 }
 
 /// <summary>Sessions held in memory; only <see cref="GetAsync"/> is used by the checks.</summary>

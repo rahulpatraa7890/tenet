@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Tenet.Agent.Backtests;
 using Tenet.Agent.Corrections.NoiseFilters;
 using Tenet.Checks.AstGrep;
+using Tenet.Checks.Fixes;
 using Tenet.Checks.FailureMessages;
 using Tenet.Checks.Health;
 using Tenet.Checks.HitFilters;
@@ -12,6 +13,7 @@ using Tenet.Checks.Runs;
 using Tenet.Checks.Targets;
 using Tenet.Cli.Backtest;
 using Tenet.Cli.Check;
+using Tenet.Cli.Fix;
 using Tenet.Cli.Doctor;
 using Tenet.Cli.Init;
 using Tenet.Cli.Learn;
@@ -129,6 +131,13 @@ internal static class CompositionRoot
             CheckRepoConfig,
             (repositoryRoot, ci, token) => OpenCheckAsync(repositoryRoot, ci, environment.AstGrep, token),
             CheckWriters(),
+            environment.AstGrep).RunAsync(options, cancellationToken)));
+        root.Subcommands.Add(FixCommand.Create((options, cancellationToken) => new FixHandler(
+            environment.Output,
+            environment.Error,
+            () => environment.WorkingDirectory,
+            CheckRepoConfig,
+            (repositoryRoot, token) => OpenFixAsync(repositoryRoot, environment.AstGrep, token),
             environment.AstGrep).RunAsync(options, cancellationToken)));
         root.Subcommands.Add(WrongCommand.Create((id, reason, cancellationToken) =>
             new WrongHandler(environment.Output, environment.Error, () => environment.WorkingDirectory, OpenWrongAsync, EvaluateHealthAfterWrongAsync)
@@ -526,6 +535,62 @@ internal static class CompositionRoot
             repositoryRoot,
             config.Value.Checks.ChangedLinesOnly);
         return Result<CheckGraph>.Success(new CheckGraph(service, loggers));
+    }
+
+    /// <summary>
+    /// The objects of <c>tenet fix</c> for the repository at <paramref name="repositoryRoot"/> (SPEC.md §7.19; DECISIONS W4-f
+    /// T4.15-3, T4.15-4): its database, opened and migrated, read for local demotions and <c>wrong</c> marks only (hits found
+    /// by <c>tenet fix</c> are not stored); the hardened git client for the changed lines; the ast-grep at
+    /// <paramref name="astGrep"/>, each run limited to 30 s; the hit filters; and the file writer, which writes only through
+    /// <see cref="GuardedFiles"/>. Only this verb builds a <see cref="FileFixer"/>: no hook and no CI run applies a fix.
+    /// Any failure here is exit 3. No LLM (R-SEC-14).
+    /// </summary>
+    internal static async Task<Result<FixGraph>> OpenFixAsync(string repositoryRoot, AstGrepPaths astGrep, CancellationToken cancellationToken)
+    {
+        var config = new YamlRepoConfig(repositoryRoot).Load();
+        if (!config.IsSuccess)
+        {
+            return Result<FixGraph>.Failure(config.Error);
+        }
+
+        var redactor = Redactor.Create(config.Value.Redaction.ExtraPatterns);
+        if (!redactor.IsSuccess)
+        {
+            return Result<FixGraph>.Failure(redactor.Error);
+        }
+
+        var clock = new SystemClock();
+        var gitRunner = GitRunner();
+        var executables = Executables();
+        var database = await RepositoryDatabase.OpenAsync(
+            repositoryRoot, SqliteConnectionFactory.DefaultBusyTimeout, gitRunner, executables, checkTracked: false, clock, cancellationToken).ConfigureAwait(false);
+        if (!database.IsSuccess)
+        {
+            return Result<FixGraph>.Failure(database.Error);
+        }
+
+        var connections = database.Value;
+        var loggers = CreateLoggerFactory(repositoryRoot, redactor.Value, clock);
+        var files = new GuardedFiles();
+        var git = new GitClient(gitRunner, executables, repositoryRoot);
+        var index = new GitIndex(gitRunner, executables, repositoryRoot);
+        var astGrepRunner = new TimeoutProcessRunner(new SystemProcessRunner(), AstGrepTimeout);
+        var finder = new FixHitFinder(
+            new AstGrepCheckEngine(astGrepRunner, astGrep),
+            CreateHitFilterChain(redactor.Value),
+            new SqliteRuleHealthStore(connections),
+            new SqliteViolationStore(connections),
+            files,
+            redactor.Value,
+            loggers.CreateLogger<FixHitFinder>());
+        var service = new FixService(
+            new YamlRuleFileStore(repositoryRoot, files),
+            new CheckTargetSelector(git, git, index, index, repositoryRoot),
+            finder,
+            new FileFixer(files, new AstGrepFixApplier(astGrepRunner, astGrep), repositoryRoot),
+            repositoryRoot,
+            config.Value.Checks.ChangedLinesOnly);
+        return Result<FixGraph>.Success(new FixGraph(service, loggers));
     }
 
     // The output formats of tenet check, picked by --format (R-PAT-3).
