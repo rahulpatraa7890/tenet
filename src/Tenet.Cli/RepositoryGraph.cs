@@ -270,7 +270,7 @@ internal sealed class RepositoryGraph : IDisposable
             terminal.Input,
             terminal.Output,
             new WordsExamplesEditing(
-                new ExternalTextEditor(repoRoot, terminal.Variables, terminal.Editor, files, new GuardedDeletions()), new WordsExamplesDocument(), redactor));
+                new ExternalTextEditor(repoRoot, terminal.Variables, executables, terminal.Editor, files, new GuardedDeletions()), new WordsExamplesDocument(), redactor));
         return new WordsRuleService(
             lease,
             new LlmRuleExampleWriter(runner, parser, redactor, learning.MaxCorrectionLines),
@@ -297,14 +297,14 @@ internal sealed class RepositoryGraph : IDisposable
     /// <summary>
     /// <c>tenet review</c> of the repository (SPEC.md §7.7; DECISIONS P3-9): the rule files, the ast-grep at
     /// <paramref name="astGrep"/> (each run limited to <paramref name="astGrepTimeout"/>), the hardened git client for
-    /// <c>user.name</c>, the database, the AGENTS.md block writer, <c>$EDITOR</c> read from <paramref name="variables"/> and
-    /// run through <paramref name="interactive"/>, and the backtester of an edited rule with the limits of <c>tenet backtest</c>
+    /// <c>user.name</c>, the database, the AGENTS.md block writer, <c>$EDITOR</c> read from <paramref name="variables"/>,
+    /// found by the graph's executable locator (DECISIONS G4-b) and run through <paramref name="interactive"/>, and the backtester of an edited rule with the limits of <c>tenet backtest</c>
     /// (each git call and ast-grep run limited to <paramref name="backtestTimeout"/>; P3-9 (v)). No LLM.
     /// </summary>
     public ReviewService Review(
         AstGrepPaths astGrep, TimeSpan astGrepTimeout, TimeSpan backtestTimeout, IEnvironmentVariables variables, IInteractiveProcessRunner interactive)
     {
-        var (repoRoot, connections, redactor, git, _, _, clock) = parts;
+        var (repoRoot, connections, redactor, git, _, executables, clock) = parts;
         var files = new GuardedFiles();
         var ruleFiles = new YamlRuleFileStore(repoRoot, files);
         var astGrepRunner = new TimeoutProcessRunner(new SystemProcessRunner(), astGrepTimeout);
@@ -326,7 +326,7 @@ internal sealed class RepositoryGraph : IDisposable
         var editing = new CandidateEditing(
             candidates,
             materials,
-            new ExternalTextEditor(repoRoot, variables, interactive, files, new GuardedDeletions()),
+            new ExternalTextEditor(repoRoot, variables, executables, interactive, files, new GuardedDeletions()),
             new CandidateEditDocument(),
             new RuleValidationLadder(parser, engine),
             conflicts,
