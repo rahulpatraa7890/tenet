@@ -411,6 +411,7 @@ public sealed class DoctorTests : IAsyncLifetime
     [InlineData("#!/bin/sh\nnpm test\n" + PreCommitLine + "\n")]
     [InlineData(PreCommitLine + "\n#!/bin/sh\n")]
     [InlineData("#!/bin/sh\n" + PreCommitLine + "\n" + PreCommitLine + "\n")]
+    [InlineData("#!/bin/sh\r\nnpm test\r\n" + PreCommitLine + "\r\n")]
     public async Task FR20_TenetsLineNotWhereInitPutsIt_Fails(string script)
     {
         await InitAsync();
@@ -423,12 +424,14 @@ public sealed class DoctorTests : IAsyncLifetime
         Assert.Contains("right after", run.Check("git-hooks").Text, StringComparison.Ordinal);
     }
 
-    // Where init puts the line in an existing script, with or without #!, a byte order mark or CRLF line ends.
+    // Where init puts the line in an existing script, with or without #!, a byte order mark or CRLF line ends; init's
+    // line itself checked out with CRLF too (owner decision 2026-12-18, DECISIONS T4.13-a1).
     [Theory]
     [InlineData("#!/bin/sh\n" + PreCommitLine + "\nnpm test\nexit 0\n")]
     [InlineData(PreCommitLine + "\nnpm test\n")]
     [InlineData("﻿#!/bin/bash\r\n" + PreCommitLine + "\nnpm test\r\n")]
     [InlineData("#!/bin/sh\n" + PreCommitLine)]
+    [InlineData("#!/bin/sh\r\n" + PreCommitLine + "\r\nnpm test\r\n")]
     public async Task FR20_TenetsLineWhereInitPutsIt_IsOk(string script)
     {
         await InitAsync();

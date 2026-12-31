@@ -137,8 +137,11 @@ public sealed class ClaudeCodeHookAdapter : IHookAdapter
         var transcriptPath = TextOf(root, "transcript_path");
         var model = modelField is null ? null : TextOf(root, modelField);
 
+        // Only PostToolUse checks an edit (SPEC.md §3.1); the other events never carry one.
+        var edit = hookEvent == HookEvent.PostToolUse ? ClaudeCodeEditReader.Read(root) : null;
+
         return Result<HookRequest>.Success(
-            new AgentHookRequest(hookEvent, cwd, AiTool.ClaudeCode, sessionId, transcriptPath, model));
+            new AgentHookRequest(hookEvent, cwd, AiTool.ClaudeCode, sessionId, transcriptPath, model, edit));
     }
 
     /// <summary>The text of a string property, or null when it is absent, not a string, blank or cannot be decoded.</summary>

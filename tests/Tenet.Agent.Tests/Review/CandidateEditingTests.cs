@@ -60,6 +60,52 @@ public sealed class CandidateEditingTests
         Assert.Equal(["conflicts", "backtest", "update"], fakes.Log);
     }
 
+    // DECISIONS W4-e: an edit that changes the rule or the globs drops the stored fix, which was validated against the old
+    // rule, and stores the reason "the rule was edited".
+    [Theory]
+    [InlineData("""s|r|src/routes/**/*.ts|{"pattern":"db.query"}|m""")]
+    [InlineData("""s|r|src/**/*.ts|{"pattern":"db.query($$$)"}|m""")]
+    [InlineData("""s|r|src/routes/**/*.ts,lib/*.ts|{"pattern":"db.query($$$)"}|m""")]
+    public async Task FR24_AnEditOfTheRuleOrTheFiles_DropsTheStoredFix_WithItsReason(string edit)
+    {
+        fakes.Candidates.Stored[1] = Learned() with { Fix = "orders.list()" };
+        fakes.Editor.Edit = _ => Result<string>.Success(edit);
+
+        Assert.Equal(ReviewOutcomeKind.Edited, (await Editing().EditAsync(1, Token)).Value.Kind);
+
+        Assert.Equal("the rule was edited", Assert.Single(fakes.Candidates.Updates).Update.DroppedFixReason?.Value);
+        Assert.Equal(((string?)null, "the rule was edited"), (fakes.Candidates.Stored[1].Fix, fakes.Candidates.Stored[1].FixRejectedReason));
+    }
+
+    // An edit of only the summary, rationale or message keeps the fix; the rule object is compared as a JSON tree, so a
+    // change of spacing alone is no change.
+    [Theory]
+    [InlineData("""New summary.|New rationale.|src/routes/**/*.ts|{"pattern":"db.query($$$)"}|New message.""")]
+    [InlineData("""s|r|src/routes/**/*.ts|{ "pattern" : "db.query($$$)" }|m""")]
+    public async Task FR24_AnEditOfOtherFields_KeepsTheStoredFix(string edit)
+    {
+        fakes.Candidates.Stored[1] = Learned() with { Fix = "orders.list()" };
+        fakes.Editor.Edit = _ => Result<string>.Success(edit);
+
+        Assert.Equal(ReviewOutcomeKind.Edited, (await Editing().EditAsync(1, Token)).Value.Kind);
+
+        Assert.Null(Assert.Single(fakes.Candidates.Updates).Update.DroppedFixReason);
+        Assert.Equal("orders.list()", fakes.Candidates.Stored[1].Fix);
+    }
+
+    // A candidate with no stored fix has none to drop: its fix_rejected_reason from generation stays as it was.
+    [Fact]
+    public async Task FR24_AnEditOfTheRule_OfACandidateWithoutAFix_KeepsItsFixRejectedReason()
+    {
+        fakes.Candidates.Stored[1] = Learned() with { FixRejectedReason = "The fix does not turn before_1 into after_1." };
+        fakes.Editor.Edit = _ => Result<string>.Success("""s|r|src/routes/**/*.ts|{"pattern":"db.query"}|m""");
+
+        await Editing().EditAsync(1, Token);
+
+        Assert.Null(Assert.Single(fakes.Candidates.Updates).Update.DroppedFixReason);
+        Assert.Equal("The fix does not turn before_1 into after_1.", fakes.Candidates.Stored[1].FixRejectedReason);
+    }
+
     // A rule that fails the ladder or conflicts is not backtested.
     [Fact]
     public async Task FR08_AnEditThatIsRefused_IsNotBacktested()
