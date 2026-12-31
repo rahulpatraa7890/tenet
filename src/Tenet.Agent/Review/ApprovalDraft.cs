@@ -12,7 +12,8 @@ namespace Tenet.Agent.Review;
 /// The checks made before any step of an approval runs, in the decided order, and the rule file the approval would write
 /// (SPEC.md §7.7; DECISIONS P3-9 (c), (d), (e), (o), (q)): <c>approved_by</c> from git's <c>user.name</c>; no rule file
 /// with the candidate's id, loaded or not; backtest evidence that reads; an invalid example; a stored rule that parses as
-/// a rule file's check. A refusal is in Tenet's own words; a git failure is the result's failure.
+/// a rule file's check, with its stored fix, which the rule file gets as <c>check.fix</c> (DECISIONS W4-e). A refusal is in
+/// Tenet's own words; a git failure is the result's failure.
 /// </summary>
 public sealed class ApprovalDraft
 {
@@ -71,7 +72,8 @@ public sealed class ApprovalDraft
         }
 
         var check = parser.Parse(new CandidateRuleText(
-            candidate.RuleId, candidate.Summary, candidate.Rationale, candidate.Language, candidate.Files, candidate.CheckBody, candidate.Message));
+            candidate.RuleId, candidate.Summary, candidate.Rationale, candidate.Language, candidate.Files, candidate.CheckBody, candidate.Message,
+            candidate.Fix));
         if (!check.IsSuccess)
         {
             return Refused("approval refused: the stored rule does not load as a rule file's check: " + check.Error.Message);
@@ -88,7 +90,7 @@ public sealed class ApprovalDraft
                 approvedBy,
                 DateOnly.FromDateTime(clock.UtcNow.UtcDateTime),
                 check.Value,
-                Fix: null,
+                candidate.Fix,
                 candidate.Message),
             null));
     }
