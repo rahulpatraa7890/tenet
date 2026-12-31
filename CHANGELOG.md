@@ -395,9 +395,11 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   invalid repo config or a database that is refused (tracked by git, a link, nested or newer than Tenet); exit 1 for
   a busy database or another database failure.
 - `tenet profiles --scorecard [--format text|json]` shows, per model, the breaks per 100 AI edits over the last
-  `rules.health_window_days` days with an exact 95 % interval, for all rules and for each rule that loads now. Only AI
-  edits captured live by the hooks count, not those read by `--history`. Under a rule, only AI edits to files its globs
-  match count, and only AI edits and breaks since its `approved_at`. A row with fewer than 50 AI edits says `not enough
+  `rules.health_window_days` days with an exact 95 % interval, for all rules and for each rule that loads now. It
+  counts only AI edits captured live since Tenet first saw their session (not those read by `--history`) and only
+  violations a hook recorded right after an AI edit (not those only pre-commit or `tenet check` saw), so its breaks can
+  be fewer than those of plain `tenet profiles`. A rule in `off` or `shadow` mode has no row; its past breaks stay in
+  the totals. Under a rule, only AI edits to files its globs match count, and only AI edits and breaks since its `approved_at`. A row with fewer than 50 AI edits says `not enough
   data`. Two models are compared only when both have at least 50 AI edits: one breaks rules less often only when the
   intervals do not overlap, otherwise the difference is not clear. Models are never ranked overall. `--format json` prints
   JSON version 1: `{"version":1,"window_days":n,"models":[<row>],"rules":[{"rule_id","models":[<row>]}],

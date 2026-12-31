@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Tenet.Cli.Profiles;
 using Tenet.Cli.Tests.Capture;
+using Tenet.Cli.Tests.Doctor;
 using Tenet.Cli.Tests.Learn;
 using Tenet.Core.Capture;
 using Tenet.Core.Config;
@@ -39,8 +40,9 @@ public sealed class ScorecardVerbTests : IDisposable
     }
 
     // SPEC.md §10 FR-26. opus has 100 live edits since the approval and 50 from before it; the 500 history edits count
-    // nowhere. Its breaks of no-db: one seen by a hook and a check, one at the first instant of the approval day, one the
-    // tick before it (in the total only, T5.6-a5) and one marked wrong (none). Intervals: 3 breaks 0.6187-8.7673,
+    // nowhere. Its breaks of no-db: one seen by a hook and later a check, one at the first instant of the approval day, one the
+    // tick before it (in the total only, T5.6-a5) one marked wrong (none) and two only pre-commit
+    // or a check saw (none, T5.6-b1). Intervals: 3 breaks 0.6187-8.7673,
     // 2 breaks 0.2422-7.2247, 20 breaks 12.2165-30.8884, 0 breaks 0-3.6889.
     [Fact]
     public async Task FR26_Text_FromTheDatabase_HasTheExpectedNumbers()
@@ -84,6 +86,60 @@ public sealed class ScorecardVerbTests : IDisposable
         Assert.Equal("no-db", rule.GetProperty("rule_id").GetString());
         Assert.Equal([("haiku", 49, 0), ("opus", 100, 2), ("sonnet", 100, 0)], Rows(rule));
         Assert.Equal("first_breaks_less_often", Assert.Single(root.GetProperty("comparisons").EnumerateArray()).GetProperty("result").GetString());
+    }
+
+    // The review's example (T5.6-b1): 60 clean live edits each, and a 200-day-old imported sonnet edit that wrote 40 lines
+    // the rule matches. `check --all` records those lines today, under sonnet; they say nothing about the live edits.
+    [Fact]
+    public async Task FR26_OldImportedCode_FoundByCheckAll_IsNoBreak_AndGivesNoComparisonClaim()
+    {
+        WriteRule();
+        var now = DateTimeOffset.UtcNow;
+        await AddEditsAsync("opus", 60, now.AddHours(-1));
+        await AddEditsAsync("sonnet", 60, now.AddHours(-1));
+        var old = string.Concat(Enumerable.Range(0, 40).Select(i => string.Create(CultureInfo.InvariantCulture, $"db.query({i});\n")));
+        Directory.CreateDirectory(Path.Combine(repository.Root, "src"));
+        File.WriteAllText(Path.Combine(repository.Root, "src", "old.ts"), old);
+        Assert.True((await new SqliteAiEditStore(repository.Connections).AddAsync(
+            new NewAiEdit(
+                CaptureRepository.SessionId, 9_999, 0, redactor.Redact("sonnet"), redactor.Redact("src/old.ts"), null, redactor.Redact(old),
+                now.AddDays(-200), AiEditSource.History),
+            Token)).Value);
+
+        Assert.Equal(0, Cli("check", "--all").ExitCode);
+        Assert.Equal(40L, await repository.ScalarAsync("SELECT COUNT(*) FROM violations WHERE source = 'check' AND model = 'sonnet' AND mode = 'warn';"));
+        var (exitCode, stdout, _) = Cli("profiles", "--scorecard");
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains("\n  sonnet  edits 60  breaks 0  rate 0.00  ", stdout, StringComparison.Ordinal);
+        Assert.Contains("\ndifference between opus and sonnet is not clear\n", stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("less often", stdout, StringComparison.Ordinal);
+    }
+
+    // T5.6-b2: the mode in force counts, so a local demotion takes the row away as the rule file's own mode does. The
+    // rule's past breaks stay in the total.
+    [Theory]
+    [InlineData("off", null, false)]
+    [InlineData("shadow", null, false)]
+    [InlineData("warn", RuleMode.Shadow, false)]
+    [InlineData("block", RuleMode.Warn, true)]
+    [InlineData("shadow", RuleMode.Warn, false)]
+    public async Task FR26_ARuleWhoseModeInForceIsOffOrShadow_HasNoRow_ItsBreaksStayInTheTotal(string mode, RuleMode? demotedTo, bool hasRow)
+    {
+        WriteRule(mode);
+        await AddEditsAsync("opus", 60, Now.AddDays(-1));
+        await RecordAsync("opus", "no-db", Now.AddDays(-1));
+        if (demotedTo is { } demoted)
+        {
+            Assert.True((await new SqliteRuleHealthStore(repository.Connections).DemoteAsync(
+                new RuleLocalDemotion("no-db", demoted, 0.5, 10, Now), Token)).Value);
+        }
+
+        var (exitCode, stdout, stderr) = await ScorecardAsync(null, ProfilesFormat.Text);
+
+        Assert.Equal((0, ""), (exitCode, stderr));
+        Assert.Contains("all rules\n  opus  edits 60  breaks 1  rate 1.67  ", stdout, StringComparison.Ordinal);
+        Assert.Equal(hasRow, stdout.Contains("rule no-db", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -173,6 +229,8 @@ public sealed class ScorecardVerbTests : IDisposable
         var twice = new string('a', 64);
         await RecordAsync("opus", "no-db", Now.AddDays(-2), contentHash: twice, source: ViolationSource.Hook);
         await RecordAsync("opus", "no-db", Now.AddDays(-1), contentHash: twice, source: ViolationSource.Check);
+        await RecordAsync("opus", "no-db", Now.AddDays(-1), source: ViolationSource.Check);
+        await RecordAsync("opus", "no-db", Now.AddDays(-1), source: ViolationSource.PreCommit);
         await RecordAsync("opus", "no-db", Approved);
         await RecordAsync("opus", "no-db", Approved.AddTicks(-1));
         await RecordAsync("opus", "no-db", Now.AddDays(-1), ViolationStatus.Wrong);
@@ -184,14 +242,14 @@ public sealed class ScorecardVerbTests : IDisposable
 
     private string RulePath(string id) => Path.Combine(repository.Root, ".tenet", "rules", id + ".yml");
 
-    private void WriteRule()
+    private void WriteRule(string mode = "warn")
     {
         Directory.CreateDirectory(Path.GetDirectoryName(RulePath("no-db"))!);
-        File.WriteAllText(RulePath("no-db"), """
+        File.WriteAllText(RulePath("no-db"), $"""
             id: no-db
             summary: No database calls in src.
             rationale: Queries go through the store.
-            mode: warn
+            mode: {mode}
             learned_from:
               - kind: words
                 by: you
@@ -229,7 +287,10 @@ public sealed class ScorecardVerbTests : IDisposable
         using var stdout = new StringWriter { NewLine = "\n" };
         using var stderr = new StringWriter { NewLine = "\n" };
         var folders = new ConfigFolders(OperatingSystem.IsWindows(), configFolder, configFolder, configFolder);
-        var environment = new CliEnvironment(stdout, stderr, repository.Root, folders, new ClaudeHome(repository.ClaudeFolder, null));
+        var environment = new CliEnvironment(stdout, stderr, repository.Root, folders, new ClaudeHome(repository.ClaudeFolder, null))
+        {
+            AstGrep = DoctorRun.PinnedAstGrep,
+        };
         var exitCode = CompositionRoot.Run(arguments, environment, new ScriptedLearnLlm(), new RecordingStarter());
         return (exitCode, stdout.ToString(), stderr.ToString());
     }
@@ -244,7 +305,7 @@ public sealed class ScorecardVerbTests : IDisposable
         await using var command = connection.CreateCommand();
         command.CommandText =
             """
-            INSERT OR IGNORE INTO sessions (id, tool, model, started_at) VALUES ($session, 'claude-code', 'm', $ts);
+            INSERT OR IGNORE INTO sessions (id, tool, model, started_at) VALUES ($session, 'claude-code', 'm', '2026-01-01T00:00:00.0000000+00:00');
             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < $count)
             INSERT INTO ai_edits (session_id, line_offset, seq, model, file, after_text, ts, source)
             SELECT $session, $line, i, $model, 'src/a.ts', 'x', $ts, $source FROM n;
@@ -260,7 +321,7 @@ public sealed class ScorecardVerbTests : IDisposable
 
     private async Task RecordAsync(
         string model, string ruleId, DateTimeOffset at, ViolationStatus status = ViolationStatus.Open, string? contentHash = null,
-        ViolationSource source = ViolationSource.Check)
+        ViolationSource source = ViolationSource.Hook)
     {
         await MigrateAsync();
         var store = new SqliteViolationStore(repository.Connections);

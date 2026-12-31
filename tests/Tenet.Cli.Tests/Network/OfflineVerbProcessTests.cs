@@ -24,8 +24,8 @@ namespace Tenet.Cli.Tests.Network;
 /// Covered: <c>init</c>, <c>sync --history</c>, <c>review</c> (with a scripted <c>$EDITOR</c>), <c>check</c> and
 /// <c>check --ci</c>, the Claude Code hooks (session-start, model-switch, post-tool-use, stop), the git hooks (pre-commit,
 /// post-commit), <c>doctor</c>, <c>backtest</c>, <c>rule test</c>, <c>fix</c>, <c>rule export</c>, <c>rule import</c>,
-/// <c>profiles</c>, <c>wrong</c>, <c>rule mode</c>, plain <c>sync</c> and, last, <c>uninstall</c>. T5.4 adds <c>handoff</c>
-/// and T5.6 adds <c>profiles --scorecard</c> (DECISIONS T4.14-7). <c>learning.auto</c> is off, so no hook starts
+/// <c>profiles</c>, <c>profiles --scorecard</c>, <c>wrong</c>, <c>rule mode</c>, plain <c>sync</c> and, last,
+/// <c>uninstall</c>. T5.4 adds <c>handoff</c> (DECISIONS T4.14-7). <c>learning.auto</c> is off, so no hook starts
 /// <c>tenet learn</c>, the one verb allowed to use the network (R-SEC-14).
 /// </remarks>
 [Trait("Category", NetworkProcessCollection.Category)]
@@ -166,6 +166,13 @@ public sealed class OfflineVerbProcessTests : IDisposable
         // Before wrong: a false-alarm mark takes the break out of the profile (SPEC.md §7.9).
         var profiles = Expect("profiles", await Tenet("", "profiles"), 0);
         Effect(Regex.IsMatch(profiles.Stdout, @"(?m)^claude-\S+\r?\n  " + RuleId + @"  breaks 1  fixes 0  last "), "profiles printed the rule's row under the model", profiles);
+
+        // One break too: the one post-tool-use recorded, as the rows of check and pre-commit do not count (T5.6-b1).
+        var scorecard = Expect("profiles --scorecard", await Tenet("", "profiles", "--scorecard"), 0);
+        Effect(
+            Regex.IsMatch(scorecard.Stdout, @"(?m)^all rules\r?\n(?:  .*\n)*?  claude-\S+  edits \d+  breaks 1  not enough data\r?$"),
+            "profiles --scorecard printed the model's total with the hook's break",
+            scorecard);
 
         // The violation plain `check` recorded above (the rule starts in warn mode), marked a false alarm.
         var violation = await repository.ScalarAsync($"SELECT id FROM violations WHERE rule_id = '{RuleId}' AND source = 'check' AND mode = 'warn' AND status = 'open';");

@@ -505,7 +505,10 @@ internal static class CompositionRoot
             repositoryRoot,
             clock,
             (connections, windowDays) => new ModelScorecardService(
-                connections is null ? null : new ScorecardStores(new SqliteModelEditCountStore(connections), new SqliteModelProfileStore(connections)),
+                connections is null
+                    ? null
+                    : new ScorecardStores(
+                        new SqliteModelEditCountStore(connections), new SqliteModelProfileStore(connections), new SqliteRuleHealthStore(connections)),
                 new YamlRuleFileStore(repositoryRoot, new GuardedFiles()),
                 new ModelScorecard(),
                 clock,

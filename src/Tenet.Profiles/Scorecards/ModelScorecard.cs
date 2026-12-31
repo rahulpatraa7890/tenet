@@ -21,6 +21,7 @@ public sealed class ModelScorecard : IModelScorecard
         return new Scorecard(input.WindowDays, models, RuleRows(input), Comparisons(models));
     }
 
+    // A rule in off or shadow mode records no break, so a row of 0 breaks would mislead (T5.6-b2).
     private static List<RuleScorecard> RuleRows(ScorecardInput input)
     {
         var editsByFile = input.Edits.ToLookup(edit => edit.File, StringComparer.Ordinal);
@@ -28,6 +29,7 @@ public sealed class ModelScorecard : IModelScorecard
         return
         [
             .. input.Rules
+                .Where(rule => rule.Mode >= RuleMode.Warn)
                 .OrderBy(rule => rule.Id, StringComparer.Ordinal)
                 .Select(rule => new RuleScorecard(rule.Id, Rows(
                     EditsUnder(rule, editsByFile),

@@ -4,7 +4,7 @@ using Tenet.Core.Storage;
 namespace Tenet.Core.Tests.Storage;
 
 // FR-26, SPEC.md §7.21: the scorecard counts AI edits captured live (`ai_edits.source = live`) in the window, of models
-// with a known name; edits read by `--history` are not counted. Against a real temp-file database.
+// with a known name, made since Tenet first saw their session; edits read by `--history` are not counted. Against a real temp-file database.
 public sealed class SqliteModelEditCountStoreTests : IAsyncLifetime
 {
     private const int WindowDays = 30;
@@ -22,7 +22,7 @@ public sealed class SqliteModelEditCountStoreTests : IAsyncLifetime
         edits = new SqliteAiEditStore(database.Connections);
         store = new SqliteModelEditCountStore(database.Connections);
         Assert.True((await new SqliteSessionStore(database.Connections).AddAsync(
-            new NewSession(TestKeys.Session1, AiTool.ClaudeCode, database.Redact("m"), null, Now), Token)).IsSuccess);
+            new NewSession(TestKeys.Session1, AiTool.ClaudeCode, database.Redact("m"), null, Now.AddDays(-60)), Token)).IsSuccess);
     }
 
     public ValueTask DisposeAsync()
@@ -55,6 +55,20 @@ public sealed class SqliteModelEditCountStoreTests : IAsyncLifetime
             (await store.ListLiveAsync(Now, WindowDays, Token)).Value);
     }
 
+    // T5.6-b3: Tenet was set up in the middle of session 2, so its first hook read the earlier edits as live too; no hook
+    // could check those.
+    [Fact]
+    public async Task FR26_EditsFromBeforeTenetSawTheirSession_AreNotCounted()
+    {
+        Assert.True((await new SqliteSessionStore(database.Connections).AddAsync(
+            new NewSession(TestKeys.Session2, AiTool.ClaudeCode, database.Redact("m"), null, Now.AddHours(-1)), Token)).IsSuccess);
+        await AddAsync("opus", Now.AddHours(-1).AddTicks(-1), session: TestKeys.Session2);
+        await AddAsync("opus", Now.AddHours(-1), session: TestKeys.Session2);
+        await AddAsync("opus", Now.AddHours(-2));
+
+        Assert.Equal([new ModelEditCount("opus", "src/a.ts", Today, 2)], (await store.ListLiveAsync(Now, WindowDays, Token)).Value);
+    }
+
     // The day is the UTC day, so "at or after 00:00 UTC of approved_at" (T5.6-2) can be decided on it.
     [Fact]
     public async Task FR26_Edits_AreCountedPerModelFileAndUtcDay_InOrdinalOrder()
@@ -83,8 +97,9 @@ public sealed class SqliteModelEditCountStoreTests : IAsyncLifetime
 
     private static CancellationToken Token => StoreDatabase.Token;
 
-    private async Task AddAsync(string model, DateTimeOffset at, string file = "src/a.ts", AiEditSource source = AiEditSource.Live) =>
+    private async Task AddAsync(
+        string model, DateTimeOffset at, string file = "src/a.ts", AiEditSource source = AiEditSource.Live, string session = TestKeys.Session1) =>
         Assert.True((await edits.AddAsync(
-            new NewAiEdit(TestKeys.Session1, line++, 0, database.Redact(model), database.Redact(file), null, database.Redact("x"), at, source),
+            new NewAiEdit(session, line++, 0, database.Redact(model), database.Redact(file), null, database.Redact("x"), at, source),
             Token)).Value);
 }

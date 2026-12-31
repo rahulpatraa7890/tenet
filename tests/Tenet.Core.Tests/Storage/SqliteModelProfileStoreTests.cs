@@ -170,29 +170,49 @@ public sealed class SqliteModelProfileStoreTests : IAsyncLifetime
     // FR-26, SPEC.md §7.21 (T5.6-a5): the scorecard's breaks are the profile's, split by the UTC day each was last seen. A
     // break with rows before and after midnight counts once, on the day of its newest row.
     [Fact]
-    public async Task FR26_BreaksByDay_AreTheProfilesBreaks_OnTheDayTheyWereLastSeen()
+    public async Task FR26_BreaksByDay_AreTheHooksBreaks_OnTheDayAHookLastSawThem()
     {
         var midnight = new DateTimeOffset(2026, 12, 10, 0, 0, 0, TimeSpan.Zero);
-        await AddAsync("opus", "no-db", RuleMode.Warn, ViolationStatus.Open, midnight.AddTicks(-1));
-        await AddAsync("opus", "no-db", RuleMode.Warn, ViolationStatus.Open, midnight);
+        await AddAsync("opus", "no-db", RuleMode.Warn, ViolationStatus.Open, midnight.AddTicks(-1), source: ViolationSource.Hook);
+        await AddAsync("opus", "no-db", RuleMode.Warn, ViolationStatus.Open, midnight, source: ViolationSource.Hook);
         await AddAsync("opus", "no-db", RuleMode.Warn, ViolationStatus.Open, midnight.AddHours(-1), TestKeys.ContentHash, ViolationSource.Hook);
         await AddAsync("opus", "no-db", RuleMode.Warn, ViolationStatus.Open, midnight.AddHours(1), TestKeys.ContentHash, ViolationSource.Check);
-        await AddAsync("Opus", "no-db", RuleMode.Block, ViolationStatus.Fixed, midnight);
-        await AddAsync("opus", "no-db", RuleMode.Warn, ViolationStatus.Wrong, midnight);
-        await AddAsync("opus", "no-db", RuleMode.Shadow, ViolationStatus.Open, midnight);
-        await AddAsync(ModelName.Unknown, "no-db", RuleMode.Warn, ViolationStatus.Open, midnight);
+        await AddAsync("Opus", "no-db", RuleMode.Block, ViolationStatus.Fixed, midnight, source: ViolationSource.Hook);
+        await AddAsync("opus", "no-db", RuleMode.Warn, ViolationStatus.Wrong, midnight, source: ViolationSource.Hook);
+        await AddAsync("opus", "no-db", RuleMode.Shadow, ViolationStatus.Open, midnight, source: ViolationSource.Hook);
+        await AddAsync(ModelName.Unknown, "no-db", RuleMode.Warn, ViolationStatus.Open, midnight, source: ViolationSource.Hook);
 
         var byDay = await store.ListByDayAsync(Now, WindowDays, Token);
-        var profiles = await store.ListAsync(Now, WindowDays, Token);
 
         Assert.Equal(
             [
                 new ModelRuleBreaks("Opus", "no-db", new DateOnly(2026, 12, 10), 1),
-                new ModelRuleBreaks("opus", "no-db", new DateOnly(2026, 12, 9), 1),
-                new ModelRuleBreaks("opus", "no-db", new DateOnly(2026, 12, 10), 2),
+                new ModelRuleBreaks("opus", "no-db", new DateOnly(2026, 12, 9), 2),
+                new ModelRuleBreaks("opus", "no-db", new DateOnly(2026, 12, 10), 1),
             ],
             byDay.Value);
-        Assert.Equal([1, 3], profiles.Value.Select(profile => profile.Breaks));
+    }
+
+    // T5.6-b1: only the scorecard leaves out what no hook recorded; the profile keeps counting every source.
+    [Fact]
+    public async Task FR26_BreaksNoHookRecorded_AreNotTheScorecards_ButStayInTheProfile()
+    {
+        foreach (var source in new[] { ViolationSource.PreCommit, ViolationSource.Ci, ViolationSource.Check })
+        {
+            await AddAsync("opus", "no-db", RuleMode.Warn, ViolationStatus.Open, source: source);
+        }
+
+        Assert.Empty((await store.ListByDayAsync(Now, WindowDays, Token)).Value);
+        Assert.Equal([3], (await store.ListAsync(Now, WindowDays, Token)).Value.Select(profile => profile.Breaks));
+    }
+
+    [Fact]
+    public async Task FR26_AFalseAlarmMark_OnAnotherSourcesRow_RemovesTheHooksBreak()
+    {
+        await AddAsync("opus", "no-db", RuleMode.Warn, ViolationStatus.Open, contentHash: TestKeys.ContentHash, source: ViolationSource.Hook);
+        await AddAsync("opus", "no-db", RuleMode.Warn, ViolationStatus.Wrong, contentHash: TestKeys.ContentHash, source: ViolationSource.Check);
+
+        Assert.Empty((await store.ListByDayAsync(Now, WindowDays, Token)).Value);
     }
 
     [Fact]

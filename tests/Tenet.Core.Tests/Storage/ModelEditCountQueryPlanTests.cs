@@ -4,7 +4,7 @@ using Tenet.Core.Storage;
 namespace Tenet.Core.Tests.Storage;
 
 // Index note (SPEC.md §7.21): no index of ai_edits holds its time, source or model, so the scorecard's count reads the
-// table once and groups in a temporary b-tree. Measured outside the suite on 100,000 rows of 2 KB text (one developer
+// table once, looks up each row's session by its primary key and groups in a temporary b-tree. Measured outside the suite on 100,000 rows of 2 KB text (one developer
 // machine): about 1.2 s, against 0.1 s with a covering index (source, ts, model, file). Such an index would need a new
 // migration and an owner decision (DECISIONS T5.6-a6). The plan is asserted, not a wall-clock limit, because CI machines are noisy.
 public sealed class ModelEditCountQueryPlanTests
@@ -23,7 +23,7 @@ public sealed class ModelEditCountQueryPlanTests
         var counted = await new SqliteModelEditCountStore(database.Connections)
             .ListLiveAsync(new DateTimeOffset(2026, 12, 14, 12, 0, 0, TimeSpan.Zero), 30, Token);
 
-        Assert.Equal(["SCAN ai_edits", "USE TEMP B-TREE FOR GROUP BY"], plan);
+        Assert.Equal(["SCAN e", "SEARCH s USING INDEX sqlite_autoindex_sessions_1 (id=?)", "USE TEMP B-TREE FOR GROUP BY"], plan);
         // Of 60 days 0 … 30 are in the window; one row in seven is history and one model in four unknown.
         Assert.Equal(ExpectedLiveKnownInWindow(), counted.Value.Sum(count => count.Edits));
     }
@@ -53,7 +53,7 @@ public sealed class ModelEditCountQueryPlanTests
     private static async Task FillAsync(StoreDatabase database)
     {
         await database.ExecuteAsync(
-            $"INSERT INTO sessions (id, tool, model, started_at) VALUES ('{TestKeys.Session1}', 'claude-code', 'm', '2026-12-14T12:00:00.0000000+00:00');");
+            $"INSERT INTO sessions (id, tool, model, started_at) VALUES ('{TestKeys.Session1}', 'claude-code', 'm', '2026-01-01T00:00:00.0000000+00:00');");
         await database.ExecuteAsync(
             $"""
             WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < {Rows - 1})

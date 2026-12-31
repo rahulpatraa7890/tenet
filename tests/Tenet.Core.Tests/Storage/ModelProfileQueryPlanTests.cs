@@ -21,19 +21,19 @@ public sealed class ModelProfileQueryPlanTests
 
     [Fact]
     public Task FR13_TheProfileQuery_On100kRows_WalksTheHealthGroupsIndex_WithoutATableSort() =>
-        AssertWalksTheHealthGroupsIndexAsync(SqliteModelProfileStore.ProfileQuery);
+        AssertWalksTheHealthGroupsIndexAsync(SqliteModelProfileStore.ProfileQuery, null);
 
     // The scorecard's breaks (SPEC.md §7.21) share the profile query's rows, so they are read the same way.
     [Fact]
     public Task FR26_TheBreaksByDayQuery_On100kRows_WalksTheHealthGroupsIndex_WithoutATableSort() =>
-        AssertWalksTheHealthGroupsIndexAsync(SqliteModelProfileStore.BreaksByDayQuery);
+        AssertWalksTheHealthGroupsIndexAsync(SqliteModelProfileStore.BreaksByDayQuery, "hook");
 
-    private static async Task AssertWalksTheHealthGroupsIndexAsync(string query)
+    private static async Task AssertWalksTheHealthGroupsIndexAsync(string query, string? source)
     {
         using var database = await StoreDatabase.CreateAsync();
         await FillAsync(database);
 
-        var plan = await PlanAsync(database, query);
+        var plan = await PlanAsync(database, query, source);
 
         Assert.Contains(plan, step => step.StartsWith("SCAN v USING INDEX violations_health_groups", StringComparison.Ordinal));
         Assert.Contains(plan, step => step.StartsWith("SEARCH m USING COVERING INDEX violations_health_groups", StringComparison.Ordinal));
@@ -43,7 +43,7 @@ public sealed class ModelProfileQueryPlanTests
         Assert.DoesNotContain(plan, step => step.StartsWith("USE TEMP B-TREE FOR ORDER BY", StringComparison.Ordinal));
     }
 
-    private static async Task<List<string>> PlanAsync(StoreDatabase database, string query)
+    private static async Task<List<string>> PlanAsync(StoreDatabase database, string query, string? source)
     {
         var plan = new List<string>();
         await using var connection = await database.Connections.OpenAsync(Token);
@@ -51,6 +51,7 @@ public sealed class ModelProfileQueryPlanTests
         command.CommandText = "EXPLAIN QUERY PLAN " + query;
         command.Parameters.AddWithValue("$since", "2026-11-14T12:00:00.0000000+00:00");
         command.Parameters.AddWithValue("$unknown", ModelName.Unknown);
+        command.Parameters.AddWithValue("$source", (object?)source ?? DBNull.Value);
         await using var reader = await command.ExecuteReaderAsync(Token);
         while (await reader.ReadAsync(Token))
         {

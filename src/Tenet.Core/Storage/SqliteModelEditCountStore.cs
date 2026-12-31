@@ -15,10 +15,11 @@ public sealed class SqliteModelEditCountStore : IModelEditCountStore
     // Internal so a test can check its query plan (index note in ModelEditCountQueryPlanTests).
     internal const string CountQuery =
         """
-        SELECT model, file, substr(ts, 1, 10) AS day, COUNT(*)
-        FROM ai_edits
-        WHERE source = $source AND ts >= $since AND model <> $unknown
-        GROUP BY model, file, day;
+        SELECT e.model, e.file, substr(e.ts, 1, 10) AS day, COUNT(*)
+        FROM ai_edits AS e
+        JOIN sessions AS s ON s.id = e.session_id
+        WHERE e.source = $source AND e.ts >= $since AND e.model <> $unknown AND e.ts >= s.started_at
+        GROUP BY e.model, e.file, day;
         """;
 
     private readonly ISqliteConnectionFactory connections;

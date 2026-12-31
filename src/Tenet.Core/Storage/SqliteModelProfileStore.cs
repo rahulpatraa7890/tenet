@@ -6,17 +6,17 @@ namespace Tenet.Core.Storage;
 
 /// <summary>
 /// The model profile query over <c>violations</c> behind <see cref="IModelProfileStore"/> and
-/// <see cref="IModelBreakStore"/> (R-PAT-4; ARCHITECTURE.md §5;
-/// DECISIONS W4-f T5.2-1). Stored times are UTC "O" text, so text order is time order.
+/// <see cref="IModelBreakStore"/> (R-PAT-4; ARCHITECTURE.md §5; DECISIONS W4-f T5.2-1). Stored times are UTC "O" text, so text order is time order.
 /// </summary>
 public sealed class SqliteModelProfileStore : IModelProfileStore, IModelBreakStore
 {
     private const string DayFormat = "yyyy-MM-dd";
 
-    // The one definition of a break, shared by both queries. A break is one (model, rule_id, file, content_hash)
-    // group of warn and block rows with a known model in the window (DECISIONS W4-f T5.2-2). A false-alarm mark on any warn or block row of
-    // the (rule_id, file, content_hash) group in the window, whatever its model (unknown included), excludes the break
-    // from every model's profile, as in rule health (T4.10-2; owner, 2026-12-18, T5.2-13). Row 1 of each group is its
+    // The one definition of a break, shared by both queries. A break is one (model, rule_id, file, content_hash) group of
+    // warn and block rows with a known model in the window (DECISIONS W4-f T5.2-2); $source null takes the rows of every
+    // source, else only that source's (T5.6-b1). A false-alarm mark on any warn or block row of the (rule_id, file,
+    // content_hash) group in the window, whatever its model (unknown included) and source, excludes the break from every
+    // model's profile, as in rule health (T4.10-2; owner, 2026-12-18, T5.2-13). Row 1 of each group is its
     // newest row: a fix is a group whose row 1 is fixed, and the newest row 1 of a (model, rule) is its last seen time.
     // The groups are partitioned in the order of the index violations_health_groups (migration 011), which holds the
     // rule, file and content hash; model is read from the table row. The mark is looked up in the same covering index,
@@ -29,6 +29,7 @@ public sealed class SqliteModelProfileStore : IModelProfileStore, IModelBreakSto
                        PARTITION BY v.rule_id, v.file, v.content_hash, v.model ORDER BY v.ts DESC, v.id DESC) AS rank
             FROM violations AS v
             WHERE v.mode IN ('warn', 'block') AND v.ts >= $since AND v.model <> $unknown
+              AND ($source IS NULL OR v.source = $source)
         )
 
         """;
@@ -73,7 +74,7 @@ public sealed class SqliteModelProfileStore : IModelProfileStore, IModelBreakSto
         var read = await SqliteStatements.ReadAsync(
             connections,
             ProfileQuery,
-            [("$since", StoredTime.ToText(now.AddDays(-windowDays))), ("$unknown", ModelName.Unknown)],
+            Parameters(now, windowDays, null),
             reader => new ModelRuleProfile(
                 reader.GetString(0),
                 reader.GetString(1),
@@ -100,7 +101,7 @@ public sealed class SqliteModelProfileStore : IModelProfileStore, IModelBreakSto
         var read = await SqliteStatements.ReadAsync(
             connections,
             BreaksByDayQuery,
-            [("$since", StoredTime.ToText(now.AddDays(-windowDays))), ("$unknown", ModelName.Unknown)],
+            Parameters(now, windowDays, ViolationSource.Hook),
             reader => new ModelRuleBreaks(
                 reader.GetString(0),
                 reader.GetString(1),
@@ -117,4 +118,11 @@ public sealed class SqliteModelProfileStore : IModelProfileStore, IModelBreakSto
             ])
             : read;
     }
+
+    private static (string, object?)[] Parameters(DateTimeOffset now, int windowDays, ViolationSource? source) =>
+    [
+        ("$since", StoredTime.ToText(now.AddDays(-windowDays))),
+        ("$unknown", ModelName.Unknown),
+        ("$source", source is { } only ? ColumnValues.ViolationSource.ToText(only) : null),
+    ];
 }

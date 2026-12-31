@@ -1,4 +1,5 @@
 using Tenet.Core.Checks;
+using Tenet.Core.Domain;
 using Tenet.Core.Profiles;
 using Tenet.Core.Results;
 using Tenet.Core.Storage;
@@ -7,8 +8,8 @@ using Tenet.Core.Time;
 namespace Tenet.Profiles.Scorecards;
 
 /// <summary>
-/// The report of <c>tenet profiles --scorecard</c> (SPEC.md §7.21; FR-26): reads the live AI edits and the breaks of the
-/// last <c>rules.health_window_days</c> days and the rules that load now, and has <see cref="IModelScorecard"/> compute.
+/// The report of <c>tenet profiles --scorecard</c> (SPEC.md §7.21; FR-26): reads the live AI edits and the breaks a
+/// hook recorded of the last <c>rules.health_window_days</c> days and the rules that load now, and has <see cref="IModelScorecard"/> compute.
 /// Fails with a store's error, DatabaseBusy among them; a rule file that does not load is reported, never a failure.
 /// </summary>
 public sealed class ModelScorecardService
@@ -55,9 +56,22 @@ public sealed class ModelScorecardService
         }
 
         var breaks = await stores.Breaks.ListByDayAsync(now, windowDays, cancellationToken).ConfigureAwait(false);
-        return breaks.IsSuccess
-            ? Report(new ScorecardInput(windowDays, edits.Value, breaks.Value, rules.Rules), rules)
-            : Result<ScorecardReport>.Failure(breaks.Error);
+        if (!breaks.IsSuccess)
+        {
+            return Result<ScorecardReport>.Failure(breaks.Error);
+        }
+
+        var demotions = await stores.Health.ListDemotionsAsync(cancellationToken).ConfigureAwait(false);
+        return demotions.IsSuccess
+            ? Report(new ScorecardInput(windowDays, edits.Value, breaks.Value, InForce(rules.Rules, demotions.Value)), rules)
+            : Result<ScorecardReport>.Failure(demotions.Error);
+    }
+
+    // SPEC.md §7.12: a local demotion lowers a rule's mode and never raises it (R-SEC-7).
+    private static List<RuleFile> InForce(IReadOnlyList<RuleFile> rules, IReadOnlyList<RuleLocalDemotion> demotions)
+    {
+        var demotedTo = demotions.ToDictionary(demotion => demotion.RuleId, demotion => demotion.DemotedTo, StringComparer.Ordinal);
+        return [.. rules.Select(rule => demotedTo.TryGetValue(rule.Id, out var mode) && mode < rule.Mode ? rule with { Mode = mode } : rule)];
     }
 
     private Result<ScorecardReport> Report(ScorecardInput input, RuleFileSet rules) =>
