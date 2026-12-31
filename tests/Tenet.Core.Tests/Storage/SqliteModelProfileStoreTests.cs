@@ -186,11 +186,28 @@ public sealed class SqliteModelProfileStoreTests : IAsyncLifetime
 
         Assert.Equal(
             [
-                new ModelRuleBreaks("Opus", "no-db", new DateOnly(2026, 12, 10), 1),
-                new ModelRuleBreaks("opus", "no-db", new DateOnly(2026, 12, 9), 2),
-                new ModelRuleBreaks("opus", "no-db", new DateOnly(2026, 12, 10), 1),
+                new ModelRuleBreaks("Opus", "no-db", "src/a.ts", new DateOnly(2026, 12, 10), 1),
+                new ModelRuleBreaks("opus", "no-db", "src/a.ts", new DateOnly(2026, 12, 9), 2),
+                new ModelRuleBreaks("opus", "no-db", "src/a.ts", new DateOnly(2026, 12, 10), 1),
             ],
             byDay.Value);
+    }
+
+    // T5.6-c1: the comparison needs each break's file, to tell whether its rule still covers it.
+    [Fact]
+    public async Task FR26_BreaksByDay_AreCountedPerFile_InOrdinalOrder()
+    {
+        var day = new DateTimeOffset(2026, 12, 10, 8, 0, 0, TimeSpan.Zero);
+        await AddAsync("opus", "no-db", RuleMode.Warn, ViolationStatus.Open, day, source: ViolationSource.Hook, file: "src/b.ts");
+        await AddAsync("opus", "no-db", RuleMode.Warn, ViolationStatus.Open, day.AddDays(1), source: ViolationSource.Hook, file: "src/B.ts");
+        await AddAsync("opus", "no-db", RuleMode.Warn, ViolationStatus.Open, day, source: ViolationSource.Hook, file: "src/b.ts");
+
+        Assert.Equal(
+            [
+                new ModelRuleBreaks("opus", "no-db", "src/B.ts", new DateOnly(2026, 12, 11), 1),
+                new ModelRuleBreaks("opus", "no-db", "src/b.ts", new DateOnly(2026, 12, 10), 2),
+            ],
+            (await store.ListByDayAsync(Now, WindowDays, Token)).Value);
     }
 
     // T5.6-b1: only the scorecard leaves out what no hook recorded; the profile keeps counting every source.

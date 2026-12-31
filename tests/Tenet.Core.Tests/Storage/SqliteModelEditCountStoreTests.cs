@@ -4,7 +4,8 @@ using Tenet.Core.Storage;
 namespace Tenet.Core.Tests.Storage;
 
 // FR-26, SPEC.md §7.21: the scorecard counts AI edits captured live (`ai_edits.source = live`) in the window, of models
-// with a known name, made since Tenet first saw their session; edits read by `--history` are not counted. Against a real temp-file database.
+// with a known name, made since Tenet first saw their session; edits read by `--history` are not counted. Against a
+// real temp-file database.
 public sealed class SqliteModelEditCountStoreTests : IAsyncLifetime
 {
     private const int WindowDays = 30;

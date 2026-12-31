@@ -399,13 +399,15 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   counts only AI edits captured live since Tenet first saw their session (not those read by `--history`) and only
   violations a hook recorded right after an AI edit (not those only pre-commit or `tenet check` saw), so its breaks can
   be fewer than those of plain `tenet profiles`. A rule in `off` or `shadow` mode has no row; its past breaks stay in
-  the totals. Under a rule, only AI edits to files its globs match count, and only AI edits and breaks since its `approved_at`. A row with fewer than 50 AI edits says `not enough
-  data`. Two models are compared only when both have at least 50 AI edits: one breaks rules less often only when the
-  intervals do not overlap, otherwise the difference is not clear. Models are never ranked overall. `--format json` prints
-  JSON version 1: `{"version":1,"window_days":n,"models":[<row>],"rules":[{"rule_id","models":[<row>]}],
+  the totals. Under a rule, only AI edits to files its globs match count, and only AI edits and breaks since its
+  `approved_at`. A row with fewer than 50 AI edits says `not enough data`.
+  Two models are compared only on AI edits that a `warn` or `block` rule covers since its approval, and only when
+  both have at least 50 of them: it says fewer breaks were recorded for one than for the other only when the intervals
+  do not overlap, otherwise the difference is not clear, and it names what can distort this. Models are
+  never ranked overall. `--format json` prints JSON version 1: `{"version":1,"window_days":n,"models":[<row>],"rules":[{"rule_id","models":[<row>]}],
   "comparisons":[{"first","second","result"}]}`, where a row is `{"model","edits","breaks","enough_data","rate",
-  "interval_low","interval_high"}` and `result` is `first_breaks_less_often` or `not_clear`. A rule file that does not load
-  is a notice on stderr. `--model` with `--scorecard` is refused (exit 2); the other exit codes are those of
+  "interval_low","interval_high"}` and `result` is `first_has_fewer_recorded_breaks` or `not_clear`.
+  A rule file that does not load is a notice on stderr. `--model` with `--scorecard` is refused (exit 2); the other exit codes are those of
   `tenet profiles`. No data prints `tenet: no scorecard data.`
 
 ### Changed

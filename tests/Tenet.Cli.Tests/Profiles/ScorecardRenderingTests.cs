@@ -8,6 +8,9 @@ namespace Tenet.Cli.Tests.Profiles;
 // `tenet profiles --scorecard`.
 public sealed class ScorecardRenderingTests
 {
+    private const string Basis =
+        "Compared only on AI edits that a warn or block rule covers; sub-agent edits and edits no rule could check can distort this.";
+
     private const string NoRanking = "Models are often used for different tasks, so no overall ranking is given.";
 
     private static readonly Scorecard Sample = new(
@@ -34,8 +37,9 @@ public sealed class ScorecardRenderingTests
                 "  opus  edits 40  breaks 2  not enough data",
                 "  sonnet  edits 50  breaks 0  rate 0.00  95 % interval 0.00 to 7.38",
                 "",
-                "opus breaks rules less often than sonnet (intervals do not overlap)",
+                "fewer breaks recorded per 100 AI edits for opus than for sonnet (intervals do not overlap)",
                 "difference between opus and gpt is not clear",
+                Basis,
                 "",
                 NoRanking,
             ],
@@ -78,7 +82,7 @@ public sealed class ScorecardRenderingTests
                {"model":"opus","edits":40,"breaks":2,"enough_data":false,"rate":null,"interval_low":null,"interval_high":null},
                {"model":"sonnet","edits":50,"breaks":0,"enough_data":true,"rate":0,"interval_low":0,"interval_high":7.3778}]}],
              "comparisons":[
-               {"first":"opus","second":"sonnet","result":"first_breaks_less_often"},
+               {"first":"opus","second":"sonnet","result":"first_has_fewer_recorded_breaks"},
                {"first":"opus","second":"gpt","result":"not_clear"}]}
             """;
 

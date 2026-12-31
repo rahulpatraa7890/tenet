@@ -43,7 +43,7 @@ public sealed class ModelScorecardTests
     [InlineData(50, true)]
     public void FR26_AModelUnder50Edits_HasNoRate_AndIsInNoComparison(int edits, bool enough)
     {
-        var scorecard = Compute([Edits("opus", edits), Edits("sonnet", 100)], [Breaks("sonnet", "no-db", 90)]);
+        var scorecard = Compute([Edits("opus", edits), Edits("sonnet", 100)], [Breaks("sonnet", "no-db", 90)], Rule("no-db"));
 
         Assert.Equal(enough, scorecard.Models[0].Rate is not null);
         Assert.Equal(edits, scorecard.Models[0].Edits);
@@ -64,7 +64,8 @@ public sealed class ModelScorecardTests
     {
         var scorecard = Compute(
             [Edits("a", 100), Edits("b", 100), Edits("c", 100)],
-            [Breaks("a", "no-db", 50), Breaks("b", "no-db", 10), Breaks("c", "no-db", 20)]);
+            [Breaks("a", "no-db", 50), Breaks("b", "no-db", 10), Breaks("c", "no-db", 20)],
+            Rule("no-db"));
 
         Assert.Equal([new("b", "a", true), new("c", "a", true), new("b", "c", false)], scorecard.Comparisons);
     }
@@ -142,24 +143,111 @@ public sealed class ModelScorecardTests
         Assert.Equal([false, true, false], scorecard.Rules[1].Models.Select(row => row.Rate is not null));
     }
 
+    // T5.6-c1, the review's first case: a rule approved recently and a change of model. Both break it at 10 per 100.
+    [Fact]
+    public void FR26_ANewRule_AndAChangeOfModel_GiveNoClaim()
+    {
+        var scorecard = Compute(
+            [Edits("old-model", 300, day: Approved.AddDays(-1)), Edits("old-model", 50), Edits("new-model", 100)],
+            [Breaks("old-model", "no-db", 5), Breaks("new-model", "no-db", 10)],
+            Rule("no-db"));
+
+        Assert.Equal([new ScorecardComparison("new-model", "old-model", false)], scorecard.Comparisons);
+        Assert.Equal([100, 350], scorecard.Models.Select(row => row.Edits));
+    }
+
+    // The review's second case: one model writes the documentation, which no rule covers.
+    [Fact]
+    public void FR26_EditsToFilesNoRuleCovers_GiveNoClaim()
+    {
+        var scorecard = Compute(
+            [Edits("opus", 400, "docs/guide.md"), Edits("opus", 50), Edits("sonnet", 100)],
+            [Breaks("opus", "no-db", 5), Breaks("sonnet", "no-db", 10)],
+            Rule("no-db"));
+
+        Assert.Equal([new ScorecardComparison("opus", "sonnet", false)], scorecard.Comparisons);
+    }
+
+    [Theory]
+    [InlineData(49, 0)]
+    [InlineData(50, 1)]
+    public void FR26_AComparison_Needs50CoveredEdits_NotJust50Edits(int covered, int comparisons)
+    {
+        var scorecard = Compute([Edits("opus", covered), Edits("opus", 500, "docs/a.md"), Edits("sonnet", 100)], [], Rule("no-db"));
+
+        Assert.Equal(comparisons, scorecard.Comparisons.Count);
+        Assert.NotNull(scorecard.Models[0].Rate);
+    }
+
+    // Counted twice, opus would have 100 covered edits and an interval of 4.80-18.39, clear of sonnet's 21.06-44.00;
+    // one rule covers sonnet's edits.
+    [Fact]
+    public void FR26_AnEditSeveralRulesCover_CountsOnceInTheComparison()
+    {
+        var scorecard = Compute(
+            [Edits("opus", 50), Edits("sonnet", 100, "lib/a.ts")],
+            [Breaks("opus", "a-rule", 10), Breaks("sonnet", "c-rule", 31, file: "lib/a.ts")],
+            Rule("a-rule"),
+            Rule("b-rule"),
+            Rule("c-rule", "lib/**"));
+
+        Assert.Equal([new ScorecardComparison("opus", "sonnet", false)], scorecard.Comparisons);
+    }
+
+    // Each rule covers by its own approval day: the older one covers the edits from before the newer one's.
+    [Fact]
+    public void FR26_AnEditIsCovered_WhenAnyRuleCoversItsFileOnItsDay()
+    {
+        var before = Approved.AddDays(-5);
+        var scorecard = Compute(
+            [Edits("opus", 60, day: before), Edits("sonnet", 60, day: before)], [], Rule("a-rule"), Rule("b-rule", approved: before));
+
+        Assert.Single(scorecard.Comparisons);
+    }
+
+    // None of opus' 40 breaks is one its rule covers now, so none may weigh against its covered edits.
+    [Fact]
+    public void FR26_BreaksTheirRuleDoesNotCover_AreNotCompared()
+    {
+        var scorecard = Compute(
+            [Edits("opus", 100), Edits("sonnet", 100)],
+            [
+                Breaks("opus", "no-db", 10, Approved.AddDays(-1)),
+                Breaks("opus", "no-db", 10, file: "old/a.ts"),
+                Breaks("opus", "off-rule", 10),
+                Breaks("opus", "deleted", 10),
+            ],
+            Rule("no-db"),
+            Rule("off-rule", mode: RuleMode.Shadow));
+
+        Assert.Equal([new ScorecardComparison("opus", "sonnet", false)], scorecard.Comparisons);
+        Assert.Equal(40, scorecard.Models[0].Breaks);
+    }
+
+    [Theory]
+    [InlineData(RuleMode.Off)]
+    [InlineData(RuleMode.Shadow)]
+    public void FR26_WithNoRuleInWarnOrBlock_ThereIsNothingToCompare(RuleMode mode) =>
+        Assert.Empty(Compute([Edits("opus", 100), Edits("sonnet", 100)], [], Rule("no-db", mode: mode)).Comparisons);
+
     private static Scorecard Compute(IReadOnlyList<ModelEditCount> edits, IReadOnlyList<ModelRuleBreaks> breaks, params RuleFile[] rules) =>
         new ModelScorecard().Compute(new ScorecardInput(WindowDays, edits, breaks, rules));
 
     private static ModelEditCount Edits(string model, int count, string file = "src/a.ts", DateOnly? day = null) =>
         new(model, file, day ?? Approved, count);
 
-    private static ModelRuleBreaks Breaks(string model, string ruleId, int count, DateOnly? day = null) =>
-        new(model, ruleId, day ?? Approved, count);
+    private static ModelRuleBreaks Breaks(string model, string ruleId, int count, DateOnly? day = null, string file = "src/a.ts") =>
+        new(model, ruleId, file, day ?? Approved, count);
 
-    private static RuleFile Rule(string id, string glob = "src/**") => new(
+    private static RuleFile Rule(string id, string glob = "src/**", RuleMode mode = RuleMode.Warn, DateOnly? approved = null) => new(
         id,
         "summary",
         "rationale",
-        RuleMode.Warn,
+        mode,
         [],
         new RuleBacktest(1, 0),
         "Dev",
-        Approved,
+        approved ?? Approved,
         new RuleCheck(id, AstGrepLanguages.ForFile("a.ts")!, [glob], JsonElement.Parse("""{"pattern":"x"}""")),
         null,
         "message");

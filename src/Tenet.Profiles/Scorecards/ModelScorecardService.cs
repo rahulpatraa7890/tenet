@@ -9,8 +9,9 @@ namespace Tenet.Profiles.Scorecards;
 
 /// <summary>
 /// The report of <c>tenet profiles --scorecard</c> (SPEC.md §7.21; FR-26): reads the live AI edits and the breaks a
-/// hook recorded of the last <c>rules.health_window_days</c> days and the rules that load now, and has <see cref="IModelScorecard"/> compute.
-/// Fails with a store's error, DatabaseBusy among them; a rule file that does not load is reported, never a failure.
+/// hook recorded of the last <c>rules.health_window_days</c> days and the rules that load now, and has
+/// <see cref="IModelScorecard"/> compute. Fails with a store's error, DatabaseBusy among them; a rule file that does
+/// not load is reported, never a failure.
 /// </summary>
 public sealed class ModelScorecardService
 {

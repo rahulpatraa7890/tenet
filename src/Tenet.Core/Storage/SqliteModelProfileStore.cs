@@ -6,7 +6,8 @@ namespace Tenet.Core.Storage;
 
 /// <summary>
 /// The model profile query over <c>violations</c> behind <see cref="IModelProfileStore"/> and
-/// <see cref="IModelBreakStore"/> (R-PAT-4; ARCHITECTURE.md §5; DECISIONS W4-f T5.2-1). Stored times are UTC "O" text, so text order is time order.
+/// <see cref="IModelBreakStore"/> (R-PAT-4; ARCHITECTURE.md §5; DECISIONS W4-f T5.2-1). Stored times are UTC "O" text,
+/// so text order is time order.
 /// </summary>
 public sealed class SqliteModelProfileStore : IModelProfileStore, IModelBreakStore
 {
@@ -52,7 +53,8 @@ public sealed class SqliteModelProfileStore : IModelProfileStore, IModelBreakSto
 
     // Row 1 is a break's newest row, so its day is on or after a rule's approval day exactly when any row of it is.
     internal const string BreaksByDayQuery =
-        GroupedRows + "SELECT g.model, g.rule_id, substr(g.ts, 1, 10) AS day, COUNT(*)" + FromBreaks + "GROUP BY g.model, g.rule_id, day;";
+        GroupedRows + "SELECT g.model, g.rule_id, g.file, substr(g.ts, 1, 10) AS day, COUNT(*)" + FromBreaks
+        + "GROUP BY g.model, g.rule_id, g.file, day;";
 
     private static readonly Comparison<ModelRuleProfile> Ordinal = (left, right) =>
         string.CompareOrdinal(left.Model, right.Model) is var byModel and not 0 ? byModel : string.CompareOrdinal(left.RuleId, right.RuleId);
@@ -105,8 +107,9 @@ public sealed class SqliteModelProfileStore : IModelProfileStore, IModelBreakSto
             reader => new ModelRuleBreaks(
                 reader.GetString(0),
                 reader.GetString(1),
-                DateOnly.ParseExact(reader.GetString(2), DayFormat, CultureInfo.InvariantCulture),
-                reader.GetInt32(3)),
+                reader.GetString(2),
+                DateOnly.ParseExact(reader.GetString(3), DayFormat, CultureInfo.InvariantCulture),
+                reader.GetInt32(4)),
             cancellationToken).ConfigureAwait(false);
         return read.IsSuccess
             ? Result<IReadOnlyList<ModelRuleBreaks>>.Success(
@@ -114,6 +117,7 @@ public sealed class SqliteModelProfileStore : IModelProfileStore, IModelBreakSto
                 .. read.Value
                     .OrderBy(entry => entry.Model, StringComparer.Ordinal)
                     .ThenBy(entry => entry.RuleId, StringComparer.Ordinal)
+                    .ThenBy(entry => entry.File, StringComparer.Ordinal)
                     .ThenBy(entry => entry.Day),
             ])
             : read;

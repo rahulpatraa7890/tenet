@@ -6,8 +6,8 @@ namespace Tenet.Cli.Profiles;
 
 /// <summary>
 /// The text of <c>tenet profiles --scorecard</c> (SPEC.md §7.21 Details; DECISIONS W4-f T5.6-1): the header, the rows of
-/// all rules, a block per rule, the comparisons and the fixed line that there is no overall ranking; or the no-data
-/// sentence. Every name is escaped as in <c>doctor</c> (§7.14).
+/// all rules, a block per rule, the comparisons with the line on what can distort them, and the fixed line that there
+/// is no overall ranking; or the no-data sentence. Every name is escaped as in <c>doctor</c> (§7.14).
 /// </summary>
 internal static class ScorecardText
 {
@@ -37,6 +37,8 @@ internal static class ScorecardText
         {
             lines.Add(string.Empty);
             lines.AddRange(scorecard.Comparisons.Select(Sentence));
+            lines.Add(
+                "Compared only on AI edits that a warn or block rule covers; sub-agent edits and edits no rule could check can distort this.");
         }
 
         lines.Add(string.Empty);
@@ -57,7 +59,7 @@ internal static class ScorecardText
         var first = TerminalText.Escape(comparison.First);
         var second = TerminalText.Escape(comparison.Second);
         return comparison.IsClear
-            ? $"{first} breaks rules less often than {second} (intervals do not overlap)"
+            ? $"fewer breaks recorded per 100 AI edits for {first} than for {second} (intervals do not overlap)"
             : $"difference between {first} and {second} is not clear";
     }
 }

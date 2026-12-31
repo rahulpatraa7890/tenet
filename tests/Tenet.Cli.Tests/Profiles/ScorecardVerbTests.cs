@@ -22,6 +22,9 @@ namespace Tenet.Cli.Tests.Profiles;
 [Trait("Category", "Integration")]
 public sealed class ScorecardVerbTests : IDisposable
 {
+    private const string Basis =
+        "Compared only on AI edits that a warn or block rule covers; sub-agent edits and edits no rule could check can distort this.\n";
+
     private const string NoRanking = "Models are often used for different tasks, so no overall ranking is given.\n";
     private static readonly DateTimeOffset Now = new(2026, 12, 18, 9, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset Approved = new(2026, 12, 10, 0, 0, 0, TimeSpan.Zero);
@@ -40,10 +43,10 @@ public sealed class ScorecardVerbTests : IDisposable
     }
 
     // SPEC.md §10 FR-26. opus has 100 live edits since the approval and 50 from before it; the 500 history edits count
-    // nowhere. Its breaks of no-db: one seen by a hook and later a check, one at the first instant of the approval day, one the
-    // tick before it (in the total only, T5.6-a5) one marked wrong (none) and two only pre-commit
-    // or a check saw (none, T5.6-b1). Intervals: 3 breaks 0.6187-8.7673,
-    // 2 breaks 0.2422-7.2247, 20 breaks 12.2165-30.8884, 0 breaks 0-3.6889.
+    // nowhere. Its breaks of no-db: one seen by a hook and later a check, one at the first instant of the approval day,
+    // one the tick before it (in the total only, T5.6-a5) one marked wrong (none) and two only pre-commit or a check
+    // saw (none, T5.6-b1). Intervals: 3 breaks 0.6187-8.7673, 2 breaks 0.2422-7.2247, 20 breaks 12.2165-30.8884.
+    // haiku's one break is of a rule that is deleted (in the total only).
     [Fact]
     public async Task FR26_Text_FromTheDatabase_HasTheExpectedNumbers()
     {
@@ -54,16 +57,17 @@ public sealed class ScorecardVerbTests : IDisposable
         Assert.Equal(
             "tenet: model scorecard over the last 30 days, breaks per 100 AI edits.\n"
             + "all rules\n"
-            + "  haiku  edits 49  breaks 0  not enough data\n"
+            + "  haiku  edits 49  breaks 1  not enough data\n"
             + "  opus  edits 150  breaks 3  rate 2.00  95 % interval 0.41 to 5.84\n"
             + "  sonnet  edits 100  breaks 20  rate 20.00  95 % interval 12.22 to 30.89\n"
             + "\n"
             + "rule no-db\n"
             + "  haiku  edits 49  breaks 0  not enough data\n"
             + "  opus  edits 100  breaks 2  rate 2.00  95 % interval 0.24 to 7.22\n"
-            + "  sonnet  edits 100  breaks 0  rate 0.00  95 % interval 0.00 to 3.69\n"
+            + "  sonnet  edits 100  breaks 20  rate 20.00  95 % interval 12.22 to 30.89\n"
             + "\n"
-            + "opus breaks rules less often than sonnet (intervals do not overlap)\n"
+            + "fewer breaks recorded per 100 AI edits for opus than for sonnet (intervals do not overlap)\n"
+            + Basis
             + "\n"
             + NoRanking,
             stdout);
@@ -81,11 +85,11 @@ public sealed class ScorecardVerbTests : IDisposable
         using var json = JsonDocument.Parse(stdout);
         var root = json.RootElement;
         Assert.Equal((1, 30), (root.GetProperty("version").GetInt32(), root.GetProperty("window_days").GetInt32()));
-        Assert.Equal([("haiku", 49, 0), ("opus", 150, 3), ("sonnet", 100, 20)], Rows(root));
+        Assert.Equal([("haiku", 49, 1), ("opus", 150, 3), ("sonnet", 100, 20)], Rows(root));
         var rule = Assert.Single(root.GetProperty("rules").EnumerateArray());
         Assert.Equal("no-db", rule.GetProperty("rule_id").GetString());
-        Assert.Equal([("haiku", 49, 0), ("opus", 100, 2), ("sonnet", 100, 0)], Rows(rule));
-        Assert.Equal("first_breaks_less_often", Assert.Single(root.GetProperty("comparisons").EnumerateArray()).GetProperty("result").GetString());
+        Assert.Equal([("haiku", 49, 0), ("opus", 100, 2), ("sonnet", 100, 20)], Rows(rule));
+        Assert.Equal("first_has_fewer_recorded_breaks", Assert.Single(root.GetProperty("comparisons").EnumerateArray()).GetProperty("result").GetString());
     }
 
     // The review's example (T5.6-b1): 60 clean live edits each, and a 200-day-old imported sonnet edit that wrote 40 lines
@@ -113,7 +117,7 @@ public sealed class ScorecardVerbTests : IDisposable
         Assert.Equal(0, exitCode);
         Assert.Contains("\n  sonnet  edits 60  breaks 0  rate 0.00  ", stdout, StringComparison.Ordinal);
         Assert.Contains("\ndifference between opus and sonnet is not clear\n", stdout, StringComparison.Ordinal);
-        Assert.DoesNotContain("less often", stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("fewer breaks", stdout, StringComparison.Ordinal);
     }
 
     // T5.6-b2: the mode in force counts, so a local demotion takes the row away as the rule file's own mode does. The
@@ -145,6 +149,7 @@ public sealed class ScorecardVerbTests : IDisposable
     [Fact]
     public async Task FR26_OverlappingIntervals_AreNotClear()
     {
+        WriteRule();
         await AddEditsAsync("opus", 60, Now.AddDays(-1));
         await AddEditsAsync("sonnet", 60, Now.AddDays(-1));
         await RecordAsync("opus", "no-db", Now.AddDays(-1));
@@ -152,6 +157,31 @@ public sealed class ScorecardVerbTests : IDisposable
         var (_, stdout, _) = await ScorecardAsync(null, ProfilesFormat.Text);
 
         Assert.Contains("\ndifference between opus and sonnet is not clear\n", stdout, StringComparison.Ordinal);
+    }
+
+    // The review's C1 cases (T5.6-c1): equal rates under the rule, so neither the edits from before its approval nor those
+    // to the documentation may make a claim, in the text or the JSON.
+    [Theory]
+    [InlineData(-10, "src/a.ts")]
+    [InlineData(-1, "docs/guide.md")]
+    public async Task FR26_EditsNoRuleCovered_GiveNoComparisonClaim(int days, string file)
+    {
+        WriteRule();
+        await AddEditsAsync("opus", 400, Now.AddDays(days), file: file);
+        await AddEditsAsync("opus", 50, Now.AddDays(-1));
+        await AddEditsAsync("sonnet", 100, Now.AddDays(-1));
+        for (var i = 0; i < 15; i++)
+        {
+            await RecordAsync(i < 5 ? "opus" : "sonnet", "no-db", Now.AddDays(-1));
+        }
+
+        var (_, text, _) = await ScorecardAsync(null, ProfilesFormat.Text);
+        var (_, json, _) = await ScorecardAsync(null, ProfilesFormat.Json);
+
+        Assert.Contains("  opus  edits 450  breaks 5  rate 1.11  95 % interval 0.36 to 2.59\n", text, StringComparison.Ordinal);
+        Assert.Contains("\ndifference between opus and sonnet is not clear\n" + Basis, text, StringComparison.Ordinal);
+        using var parsed = JsonDocument.Parse(json);
+        Assert.Equal("not_clear", Assert.Single(parsed.RootElement.GetProperty("comparisons").EnumerateArray()).GetProperty("result").GetString());
     }
 
     // T5.6-a8: a notice on stderr, escaped, and the rest is reported; its breaks stay in the total.
@@ -236,8 +266,10 @@ public sealed class ScorecardVerbTests : IDisposable
         await RecordAsync("opus", "no-db", Now.AddDays(-1), ViolationStatus.Wrong);
         for (var i = 0; i < 20; i++)
         {
-            await RecordAsync("sonnet", "deleted-rule", Now.AddDays(-2));
+            await RecordAsync("sonnet", "no-db", Now.AddDays(-2));
         }
+
+        await RecordAsync("haiku", "deleted-rule", Now.AddDays(-2));
     }
 
     private string RulePath(string id) => Path.Combine(repository.Root, ".tenet", "rules", id + ".yml");
@@ -298,7 +330,7 @@ public sealed class ScorecardVerbTests : IDisposable
     private async Task MigrateAsync() =>
         Assert.True((await new MigrationRunner(repository.Connections, new FixedClock(Now), TenetMigrations.CreateReader().Read()).MigrateAsync(Token)).IsSuccess);
 
-    private async Task AddEditsAsync(string model, int count, DateTimeOffset at, AiEditSource source = AiEditSource.Live)
+    private async Task AddEditsAsync(string model, int count, DateTimeOffset at, AiEditSource source = AiEditSource.Live, string file = "src/a.ts")
     {
         await MigrateAsync();
         await using var connection = await repository.Connections.OpenAsync(Token);
@@ -308,12 +340,13 @@ public sealed class ScorecardVerbTests : IDisposable
             INSERT OR IGNORE INTO sessions (id, tool, model, started_at) VALUES ($session, 'claude-code', 'm', '2026-01-01T00:00:00.0000000+00:00');
             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < $count)
             INSERT INTO ai_edits (session_id, line_offset, seq, model, file, after_text, ts, source)
-            SELECT $session, $line, i, $model, 'src/a.ts', 'x', $ts, $source FROM n;
+            SELECT $session, $line, i, $model, $file, 'x', $ts, $source FROM n;
             """;
         command.Parameters.AddWithValue("$session", CaptureRepository.SessionId);
         command.Parameters.AddWithValue("$line", ++line);
         command.Parameters.AddWithValue("$count", count);
         command.Parameters.AddWithValue("$model", model);
+        command.Parameters.AddWithValue("$file", file);
         command.Parameters.AddWithValue("$ts", at.ToString("O", CultureInfo.InvariantCulture));
         command.Parameters.AddWithValue("$source", source == AiEditSource.Live ? "live" : "history");
         await command.ExecuteNonQueryAsync(Token);

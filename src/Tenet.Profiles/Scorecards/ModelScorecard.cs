@@ -17,36 +17,53 @@ public sealed class ModelScorecard : IModelScorecard
     public Scorecard Compute(ScorecardInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
-        var models = Rows(input.Edits, input.Breaks);
-        return new Scorecard(input.WindowDays, models, RuleRows(input), Comparisons(models));
+        // A rule in off or shadow mode records no break, so a row of 0 breaks would mislead (T5.6-b2), and it covers nothing.
+        var active = input.Rules
+            .Where(rule => rule.Mode >= RuleMode.Warn)
+            .OrderBy(rule => rule.Id, StringComparer.Ordinal)
+            .Select(rule => (Rule: rule, Matcher: RuleFileMatcher.For(rule.Check)))
+            .ToList();
+        var editsByFile = input.Edits.ToLookup(edit => edit.File, StringComparer.Ordinal);
+        return new Scorecard(
+            input.WindowDays,
+            Rows(input.Edits, input.Breaks),
+            RuleRows(active, editsByFile, input.Breaks),
+            Comparisons(Rows(CoveredEdits(active, editsByFile), CoveredBreaks(active, input.Breaks))));
     }
 
-    // A rule in off or shadow mode records no break, so a row of 0 breaks would mislead (T5.6-b2).
-    private static List<RuleScorecard> RuleRows(ScorecardInput input)
+    private static List<RuleScorecard> RuleRows(
+        List<(RuleFile Rule, RuleFileMatcher Matcher)> active,
+        ILookup<string, ModelEditCount> editsByFile,
+        IReadOnlyList<ModelRuleBreaks> breaks)
     {
-        var editsByFile = input.Edits.ToLookup(edit => edit.File, StringComparer.Ordinal);
-        var breaksByRule = input.Breaks.ToLookup(entry => entry.RuleId, StringComparer.Ordinal);
+        var breaksByRule = breaks.ToLookup(entry => entry.RuleId, StringComparer.Ordinal);
         return
         [
-            .. input.Rules
-                .Where(rule => rule.Mode >= RuleMode.Warn)
-                .OrderBy(rule => rule.Id, StringComparer.Ordinal)
-                .Select(rule => new RuleScorecard(rule.Id, Rows(
-                    EditsUnder(rule, editsByFile),
-                    breaksByRule[rule.Id].Where(entry => entry.Day >= rule.ApprovedAt))))
+            .. active
+                .Select(entry => new RuleScorecard(entry.Rule.Id, Rows(
+                    CoveredEdits([entry], editsByFile),
+                    breaksByRule[entry.Rule.Id].Where(found => found.Day >= entry.Rule.ApprovedAt))))
                 .Where(rule => rule.Models.Count > 0),
         ];
     }
 
-    // The edits a rule could have been broken by: to files it applies to, on or after its approval day (T5.6-2); its
-    // breaks are limited to the same days (T5.6-a5). Each file is matched once per rule, however many edits it has.
-    private static IEnumerable<ModelEditCount> EditsUnder(RuleFile rule, ILookup<string, ModelEditCount> editsByFile)
+    // The edits one of the rules covers (T5.6-c1): to a file it applies to, on or after its approval day (T5.6-2). An edit
+    // counts once: the earliest approval among the rules that match its file decides. Each file is matched once per rule.
+    private static IEnumerable<ModelEditCount> CoveredEdits(
+        IReadOnlyList<(RuleFile Rule, RuleFileMatcher Matcher)> rules, ILookup<string, ModelEditCount> editsByFile) =>
+        editsByFile.SelectMany(file =>
+        {
+            var approved = rules.Where(entry => entry.Matcher.Matches(file.Key)).Select(entry => entry.Rule.ApprovedAt).ToList();
+            return approved.Count == 0 ? [] : file.Where(edit => edit.Day >= approved.Min());
+        });
+
+    // The breaks their own rule covers, so that they and the covered edits are of the same files and days (T5.6-c1).
+    private static IEnumerable<ModelRuleBreaks> CoveredBreaks(
+        List<(RuleFile Rule, RuleFileMatcher Matcher)> active, IReadOnlyList<ModelRuleBreaks> breaks)
     {
-        var matcher = RuleFileMatcher.For(rule.Check);
-        return editsByFile
-            .Where(file => matcher.Matches(file.Key))
-            .SelectMany(file => file)
-            .Where(edit => edit.Day >= rule.ApprovedAt);
+        var rules = active.ToDictionary(entry => entry.Rule.Id, StringComparer.Ordinal);
+        return breaks.Where(found =>
+            rules.TryGetValue(found.RuleId, out var entry) && found.Day >= entry.Rule.ApprovedAt && entry.Matcher.Matches(found.File));
     }
 
     private static List<ScorecardRow> Rows(IEnumerable<ModelEditCount> edits, IEnumerable<ModelRuleBreaks> breaks)

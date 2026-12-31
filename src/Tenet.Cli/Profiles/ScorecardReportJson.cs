@@ -47,14 +47,16 @@ internal sealed record ScorecardRowJson(
 /// <summary>One rule's rows in the JSON.</summary>
 internal sealed record ScorecardRuleJson(string RuleId, IReadOnlyList<ScorecardRowJson> Models);
 
-/// <summary>One pair of models in the JSON; <c>result</c> is <c>first_breaks_less_often</c> or <c>not_clear</c>.</summary>
+/// <summary>
+/// One pair of models in the JSON; <c>result</c> is <c>first_has_fewer_recorded_breaks</c> or <c>not_clear</c>.
+/// </summary>
 internal sealed record ScorecardComparisonJson(string First, string Second, string Result)
 {
-    private const string FirstBreaksLessOften = "first_breaks_less_often";
+    private const string FirstHasFewerRecordedBreaks = "first_has_fewer_recorded_breaks";
     private const string NotClear = "not_clear";
 
     public static ScorecardComparisonJson From(ScorecardComparison comparison) =>
-        new(comparison.First, comparison.Second, comparison.IsClear ? FirstBreaksLessOften : NotClear);
+        new(comparison.First, comparison.Second, comparison.IsClear ? FirstHasFewerRecordedBreaks : NotClear);
 }
 
 /// <summary>Source-generated serialisation of the scorecard (R-AOT-3).</summary>

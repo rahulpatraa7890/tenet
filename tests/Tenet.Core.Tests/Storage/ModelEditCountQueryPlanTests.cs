@@ -4,9 +4,10 @@ using Tenet.Core.Storage;
 namespace Tenet.Core.Tests.Storage;
 
 // Index note (SPEC.md §7.21): no index of ai_edits holds its time, source or model, so the scorecard's count reads the
-// table once, looks up each row's session by its primary key and groups in a temporary b-tree. Measured outside the suite on 100,000 rows of 2 KB text (one developer
-// machine): about 1.2 s, against 0.1 s with a covering index (source, ts, model, file). Such an index would need a new
-// migration and an owner decision (DECISIONS T5.6-a6). The plan is asserted, not a wall-clock limit, because CI machines are noisy.
+// table once, looks up each row's session by its primary key and groups in a temporary b-tree. Measured outside the
+// suite on 100,000 rows of 2 KB text (one developer machine): about 1.2 s, against 0.1 s with a covering index (source,
+// ts, model, file). Such an index would need a new migration and an owner decision (DECISIONS T5.6-a6). The plan is
+// asserted, not a wall-clock limit, because CI machines are noisy.
 public sealed class ModelEditCountQueryPlanTests
 {
     private const int Rows = 100_000;
