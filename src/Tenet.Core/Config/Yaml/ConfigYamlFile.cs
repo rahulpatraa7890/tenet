@@ -108,15 +108,16 @@ internal static class ConfigYamlFile
     }
 
     /// <summary>
-    /// Parses the text into a tree with exactly one document whose root is a mapping. The nesting depth is checked
-    /// first, because building the tree recurses once per level and deep input would overflow the stack, which
-    /// kills the process and cannot be caught.
+    /// Parses the text into a tree with exactly one document whose root is a mapping. Deep nesting, anchors and
+    /// aliases are refused first: building the tree recurses once per level, and deep input would overflow the stack,
+    /// which kills the process and cannot be caught; a few aliases of aliases can keep it busy without end (SPEC.md
+    /// §5.2, DECISIONS YAML-1).
     /// </summary>
     public static Result<YamlMappingNode> ParseRoot(string text, string label)
     {
-        if (CheckDepth(text, label) is { } tooDeep)
+        if (CheckEvents(text, label) is { } refused)
         {
-            return Result<YamlMappingNode>.Failure(tooDeep);
+            return Result<YamlMappingNode>.Failure(refused);
         }
 
         var stream = new YamlStream();
@@ -156,8 +157,8 @@ internal static class ConfigYamlFile
 
     public static Error Invalid(string label, string problem) => new(ErrorCode.ConfigInvalid, $"{label}: {problem}");
 
-    // One flat pass over the parser events (no recursion), stopping at the first level past the limit.
-    private static Error? CheckDepth(string text, string label)
+    // One flat pass over the parser events (no recursion), stopping at the first anchor, alias or level past the limit.
+    private static Error? CheckEvents(string text, string label)
     {
         var parser = new Parser(new StringReader(text));
         var depth = 0;
@@ -165,6 +166,16 @@ internal static class ConfigYamlFile
         {
             while (parser.MoveNext())
             {
+                if (parser.Current is AnchorAlias)
+                {
+                    return InvalidAt(label, parser.Current.Start, "an alias is not allowed in a config file.");
+                }
+
+                if (parser.Current is NodeEvent { Anchor.IsEmpty: false })
+                {
+                    return InvalidAt(label, parser.Current.Start, "an anchor is not allowed in a config file.");
+                }
+
                 if (parser.Current is MappingStart or SequenceStart)
                 {
                     depth++;

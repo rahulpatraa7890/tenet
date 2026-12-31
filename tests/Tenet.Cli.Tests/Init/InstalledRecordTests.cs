@@ -1,3 +1,5 @@
+using Tenet.Cli.Init;
+using Tenet.Core.Results;
 using YamlDotNet.RepresentationModel;
 
 namespace Tenet.Cli.Tests.Init;
@@ -144,6 +146,38 @@ public sealed class InstalledRecordTests : IAsyncLifetime
         Assert.Equal(1, run.ExitCode);
         Assert.Equal(record, repository.Read(RecordPath));
         Assert.Contains("installed.yml", run.Error, StringComparison.Ordinal);
+    }
+
+    // DECISIONS YAML-1: an anchor or alias is refused before the record is loaded, by position and without its name. The
+    // first case, an alias to the root, was an InvalidCastException from the deserializer.
+    [Theory]
+    [InlineData("&secret\nversion: *secret\n", "line 1, column 1: an anchor is not allowed")]
+    [InlineData("version: 1\ngit_pre_commit: &secret true\n", "line 2, column 17: an anchor is not allowed")]
+    [InlineData("version: 1\ngit_pre_commit: *secret\n", "line 2, column 17: an alias is not allowed")]
+    [InlineData("version: 1\n? *secret\n: x\n", "line 2, column 3: an alias is not allowed")]
+    public async Task FR16_RecordWithAnAnchorOrAlias_IsLeftAloneAndReported(string record, string problem)
+    {
+        repository.Write(RecordPath, record);
+
+        var read = new InstalledRecord(new GuardedFiles()).Read(repository.Root);
+        var run = await InitRun.RunAsync(repository);
+
+        Assert.Equal(ErrorCode.FileNotEditable, read.Error.Code);
+        Assert.Contains(problem, read.Error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret", read.Error.Message, StringComparison.Ordinal);
+        Assert.Equal(1, run.ExitCode);
+        Assert.Contains(problem, run.Error, StringComparison.Ordinal);
+        Assert.Equal(record, repository.Read(RecordPath));
+    }
+
+    [Fact]
+    public void FR16_AnchorAndAliasSignsInAComment_AreNoAnchorOrAlias()
+    {
+        repository.Write(RecordPath, "version: 1 # &x\ngit_pre_commit: true # *x\n");
+
+        var read = new InstalledRecord(new GuardedFiles()).Read(repository.Root);
+
+        Assert.True(read.IsSuccess, read.IsSuccess ? null : read.Error.Message);
     }
 
     private Dictionary<string, string> Flags()

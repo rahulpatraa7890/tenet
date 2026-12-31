@@ -174,7 +174,10 @@ public sealed class ClaudeCodeHookAdapter : IHookAdapter
         var transcriptPath = TextOf(root, "transcript_path");
         var model = modelField is null ? null : TextOf(root, modelField);
 
-        var request = new AgentHookRequest(hookEvent, cwd, AiTool.ClaudeCode, sessionId, transcriptPath, model);
+        // Only PostToolUse checks an edit, and only PreToolUse judges a shell command (SPEC.md §3.1); the other events carry
+        // neither.
+        var edit = hookEvent == HookEvent.PostToolUse ? ClaudeCodeEditReader.Read(root) : null;
+        var request = new AgentHookRequest(hookEvent, cwd, AiTool.ClaudeCode, sessionId, transcriptPath, model, edit);
         return Result<HookRequest>.Success(hookEvent == HookEvent.PreToolUse ? WithShellCommand(request, root) : request);
     }
 

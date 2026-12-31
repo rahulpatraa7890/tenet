@@ -1,6 +1,7 @@
 using Tenet.Core.Init;
 using Tenet.Core.Results;
 using YamlDotNet.Core;
+using YamlDotNet.Core.Events;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -10,8 +11,8 @@ namespace Tenet.Cli.Init;
 /// Keeps <c>.tenet/installed.yml</c> (SPEC.md §7.11, owner decision T1.15-j): yes/no flags for the fixed list of things
 /// <c>init</c> created, so <c>tenet uninstall</c> can tell what it may delete. Init sets flags and never clears one;
 /// uninstall clears the flag of each item it removes (SPEC.md §7.15). The file sits in a repository folder, so it is
-/// read as untrusted data: bounded, depth-checked, unknown keys refused; a file Tenet cannot read is reported and left as
-/// it is.
+/// read as untrusted data: bounded, depth-checked, anchors, aliases and unknown keys refused; a file Tenet cannot read
+/// is reported and left as it is.
 /// </summary>
 internal sealed class InstalledRecord(GuardedFiles files)
 {
@@ -21,6 +22,7 @@ internal sealed class InstalledRecord(GuardedFiles files)
     private const int SupportedVersion = 1;
     // SPEC.md §7.11 (owner decision 2026-12-08): 64 KiB in bytes, enforced while reading (R-SEC-16).
     private const int MaxBytes = 64 * 1024;
+    private static readonly string NotARecord = $"is not a record Tenet wrote (version {SupportedVersion}, yes/no flags only)";
 
     /// <summary>
     /// The items the record in <paramref name="repositoryRoot"/> lists: none when there is no record; a failure when it is
@@ -39,10 +41,10 @@ internal sealed class InstalledRecord(GuardedFiles files)
             return Result<IReadOnlySet<InstalledItem>>.Success(new HashSet<InstalledItem>());
         }
 
-        return Parse(text) is { } document
+        var (document, problem) = Parse(text);
+        return document is not null
             ? Result<IReadOnlySet<InstalledItem>>.Success(Enum.GetValues<InstalledItem>().Where(item => IsSet(document, item)).ToHashSet())
-            : Result<IReadOnlySet<InstalledItem>>.Failure(new Error(
-                ErrorCode.FileNotEditable, $"{Label} is not a record Tenet wrote (version {SupportedVersion}, yes/no flags only)."));
+            : Result<IReadOnlySet<InstalledItem>>.Failure(new Error(ErrorCode.FileNotEditable, $"{Label} {problem}."));
     }
 
     /// <summary>Adds <paramref name="created"/> to the record in <paramref name="repositoryRoot"/>, keeping every flag already set.</summary>
@@ -71,12 +73,12 @@ internal sealed class InstalledRecord(GuardedFiles files)
             return new InitMessage(InitOutcome.Unchanged, $"There is no {Label} to clear.");
         }
 
-        var document = read.Value is { } text ? Parse(text) : new InstalledDocument { Version = SupportedVersion };
+        var (document, problem) = read.Value is { } text ? Parse(text) : (new InstalledDocument { Version = SupportedVersion }, null);
         if (document is null)
         {
             return new InitMessage(
                 InitOutcome.Refused,
-                $"{Label} was not changed: it is not a record Tenet wrote (version {SupportedVersion}, yes/no flags only). "
+                $"{Label} was not changed: it {problem}. "
                 + "Delete it and run `tenet init` again; `tenet uninstall` then deletes only what this run creates.");
         }
 
@@ -97,26 +99,53 @@ internal sealed class InstalledRecord(GuardedFiles files)
             : new InitMessage(InitOutcome.Refused, written.Error.Message);
     }
 
-    // Null when the text is not a version-1 record of known yes/no flags.
-    private static InstalledDocument? Parse(string text)
+    // The record, or what is wrong when the text is not a version-1 record of known yes/no flags.
+    private static (InstalledDocument? Document, string? Problem) Parse(string text)
     {
-        if (YamlOutline.Parse(text, Label) is not { IsSuccess: true, Value: YamlOutlineMapping })
-        {
-            return null;
-        }
-
         try
         {
+            if (FindAnchorOrAlias(text) is { } found)
+            {
+                return (null, $"{NotARecord}: {found}");
+            }
+
+            if (YamlOutline.Parse(text, Label) is not { IsSuccess: true, Value: YamlOutlineMapping })
+            {
+                return (null, NotARecord);
+            }
+
             var document = new StaticDeserializerBuilder(new InstalledYamlContext())
                 .WithNamingConvention(UnderscoredNamingConvention.Instance)
                 .Build()
                 .Deserialize<InstalledDocument>(text);
-            return document.Version == SupportedVersion ? document : null;
+            return document.Version == SupportedVersion ? (document, null) : (null, NotARecord);
         }
         catch (YamlException)
         {
-            return null;
+            return (null, NotARecord);
         }
+    }
+
+    // One flat pass over the parser events, before anything is built from them: an alias to the root breaks the
+    // deserializer (SPEC.md §7.11, DECISIONS YAML-1). The position is given, never the name.
+    private static string? FindAnchorOrAlias(string text)
+    {
+        var parser = new Parser(new StringReader(text));
+        while (parser.MoveNext())
+        {
+            var problem = parser.Current switch
+            {
+                AnchorAlias => "an alias is not allowed",
+                NodeEvent { Anchor.IsEmpty: false } => "an anchor is not allowed",
+                _ => null,
+            };
+            if (problem is not null)
+            {
+                return $"line {parser.Current!.Start.Line}, column {parser.Current.Start.Column}: {problem}";
+            }
+        }
+
+        return null;
     }
 
     private static ISerializer Serializer() =>

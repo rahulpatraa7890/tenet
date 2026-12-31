@@ -206,6 +206,10 @@ public sealed class RuleTesterTests
             Fixes.Add(fix);
             return Task.FromResult(Failure is { } failure ? Result<string>.Failure(failure) : Result<string>.Success(fixedCode(snippet)));
         }
+
+        // Rule tests apply fixes to whole cases only.
+        public Task<Result<IReadOnlyList<FixReplacement>>> FindReplacementsAsync(RuleCheck rule, string fix, string snippet, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     private static RuleTestFile Tests(IReadOnlyList<string> valid, IReadOnlyList<string> invalid) => new("no-db", valid, invalid);

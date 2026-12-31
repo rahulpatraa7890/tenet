@@ -6,7 +6,7 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
-## Decided by the owner on 2026-12-24 and 2026-12-31 (T4.7 re-review and round 3, branch `task/T4.7`): T4.7-3 … T4.7-10
+## Decided by the owner on 2026-12-24 and 2026-12-31 (T4.7 re-review and round 3, branch `task/T4.7`): T4.7-3 … T4.7-11
 
 The T4.7 re-review of `0e55618` (2026-12-24) found that Windows' PowerShell tool was not guarded and that the word reader
 misread ordinary commands in both directions; the round 3 review of `f6bf1ab` (2026-12-31) approved the rework with
@@ -23,6 +23,7 @@ the queue, an independent review of that merge's resolution and a green CI (2026
 | T4.7-8 | (owner, 2026-12-31) bash's `$'…'` quoting is read (round 3, M1). Fixed with it, being one-line changes: `return` and `.` (PowerShell), `coproc` and `builtin` (bash) before a command, and a here-document that ends at `EOF )` inside `$(…)` (from L1 and L3) | A commit message with `\'` in it could be denied, and an option after one was missed | SPEC §7.16 |
 | T4.7-9 | (owner, 2026-12-31) The reading rules in SPEC §7.16 are approved, with the remaining rare misses and rare wrong denials of round 3 (L1, L2, L4) listed there | The guard is a speed bump; CI is the backstop | SPEC §7.16 |
 | T4.7-10 | (owner, 2026-12-31) No log of denials in v1 | The guard then keeps writing nothing, and opens no database or log | SPEC §7.16 |
+| T4.7-11 | (agent, 2026-12-31) The network harness of T4.14 also runs `tenet hook claude-code pre-tool-use`, with the recorded `git commit --no-verify` call; its checked effect is the denial | R-SEC-14 covers every hook, and T4.14 was built before this one existed | SPEC §7.23 |
 
 **Not built, for the owner to decide if wanted** (listed as known gaps in SPEC §7.16): `git pull --no-verify`, which
 passes the option on to the merge, and `git config --remove-section core` or `--rename-section`, which remove
@@ -38,6 +39,201 @@ guard did not find. The owner decided the points below; the exact matching rules
 |---|---|---|---|
 | T4.7-1 | (owner, 2026-12-18) The bypass guard also denies hook skipping without `--no-verify`: `bash -c` / `sh -c` and similar shell wrappers whose inner command would be denied, `git -c core.hooksPath=…` (and `--config-env`, and the `GIT_CONFIG_*` variables setting `core.hooksPath`), and `HUSKY=0`. A form that cannot be read reliably is denied (a wrapper nested more than 4 deep, PowerShell `-EncodedCommand`). The forms still not found are listed in SPEC §7.16; CI stays the backstop | These skip the same hooks as `--no-verify` and are cheap to find in the command text | SPEC §7.16, §12 (FR-21) |
 | T4.7-2 | (owner, 2026-12-18) The denial of `tenet wrong`, `tenet rule mode`, `tenet review` and `tenet fix` (W4-f T4.6-1) is built in T4.7 itself, not in a follow-up; with it, T4.7 writes the `Bash\|Edit\|Write` matcher (W4-f T4.16-2) | The agent-facing pre-commit output of T4.6 must not ship before the model is kept from marking its own violations | SPEC §7.16; PLAN T4.7 |
+
+## T4.14 after the merges of T4.6, T4.15, T3.13 and T5.2 (2026-12-31, agent's choices, branch `task/T4.14`): T4.14-6, T4.14-7
+
+T4.14-2, T4.14-5 and T4.15-a12 say what the merges must add to the harness; these are the details they leave open. Tests
+only. Still to come, each with its own task: `handoff` (T5.4) and `profiles --scorecard` (T5.6).
+
+| # | Choice | Reason | Recorded in |
+|---|---|---|---|
+| T4.14-6 | (agent, 2026-12-31) (a) pre-commit's effect is that its message names the broken warn rule, its file and line, with exit 0 (T4.14-5). (b) post-tool-use gets a payload with the edited file, as Claude Code sends it, and must exit 2 with the message; without the file the check cannot run and the hook fails open. (c) `fix` runs without options after `rule test`, when `src/app.ts` is committed, on a new file that breaks the rule: it must write the fixed code to that file. The harness's rule therefore has a fix, which `review` writes and `rule test` checks too | (c) At that point only the new file has changed lines, so `fix` runs git and ast-grep and leaves the hits that `backtest` and `wrong` use alone | SPEC §7.23; PLAN T4.14, T4.15 |
+| T4.14-7 | (agent, 2026-12-31) (a) `rule export` must write a pack file, outside the repository, that holds the rule; `rule import` of that pack must store a proposed `imported` candidate and leave the rules folder with the one rule file. (b) `profiles` runs before `wrong` (a false-alarm mark removes the break from the profile) and must print the rule's row under a model. (c) `post-tool-use` runs twice: first for an edit of a file no rule covers, where no ast-grep starts and the edit must be stored, then for the edit that breaks the rule, which must exit 2; `stop` must then hold both edits, each once | (c) Capture starts only when 300 ms of the hook's time are left (SPEC §3.3), so after an ast-grep run on a slow runner it may rightly be skipped, and `stop` takes the lines | SPEC §7.23; PLAN T3.13, T4.14, T5.4, T5.6 |
+
+## Decided by the owner on 2026-12-31 (the `tenet learn --rule` dialogue, branch `task/T3.11b`): T3.11b-a
+
+SPEC §7.17 and DECISIONS P3-11 decide the order, the outputs and exit codes, the terminal requirement and that the
+edit reuses T3.9's launcher, but were silent on the dialogue's keys, the edit document, what follows an edit, and the
+fix validation's API. The agent built the choices below (2026-12-14); the owner accepted all eight parts on 2026-12-31.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| T3.11b-a | (owner, 2026-12-31) (1) **Keys:** one line per answer, `c` confirm, `e` edit, `q` cancel; anything else asks again; the end of input is cancel (as `tenet review` treats it as quit). (2) **Shown:** the statement, language, globs, then each example whole (they are snippets within the §7.17 limits), numbered per kind with "yours" or "written by the model"; every line escaped as `doctor` does. (3) **Edit document:** YAML with exactly `language`, `files` (1–50), `invalid` and `valid` (lists of strings, any count), read data only with the rule-file YAML rules (`WordsExamplesDocument`, `Tenet.Checks/RuleFiles`; errors `ExampleInvalid`, never echoing a value); behind a new Core interface `IWordsExamplesDocument`, in the SPEC §6 table. Limits stay with the run (P3-11 p, t). (4) **After an edit:** a saved, readable edit shows the examples again and asks again (an edit is not a confirmation); an unchanged file, an editor failure, `$EDITOR` unset or a document that does not read prints one line and asks again with the examples as they were. (5) **Sources:** edited values are redacted; an example equal to one of the same kind before the edit keeps its source, any other is `developer` (P3-11 i). (6) **Terminal:** interactive means standard input and output are not redirected (`Console.IsInputRedirected`, `IsOutputRedirected`); message `tenet: learn --rule needs an interactive terminal, because you confirm the examples there; nothing was sent.` (exit 2). (7) A refused argument (blank statement, missing, linked or over-long example file) prints `tenet: learn --rule: <reason>` (exit 2). (8) **Fix validation (W4-e):** `FixValidator.ValidateWithValidCasesAsync`, the same additive member T3.13 adds for imported rules, so the two merge into one; its refusal names the example by its label: "The fix does not turn invalid_1 into a valid case."; C4.md gains one sentence saying how a words fix is checked (its prompt version changes) | SPEC §6, §7.17 |
+
+Still open for the owner:
+
+- **A bare-name `$EDITOR`.** G4-b and SPEC §7.13 say `$EDITOR` is looked up by `IExecutableLocator` in the `PATH` folders
+  only. `ExternalTextEditor` (T3.9) does not do that: it passes the value of `$EDITOR` to `Process.Start` as it is, so a
+  bare name such as `vim` can be found in the current folder, often the repository root, before `PATH`. T3.11b adds a
+  second caller (`tenet learn --rule`) and does not change that code. The owner decides how and when it is fixed.
+
+## Decided by the owner on 2026-12-31 (T3.13 review, branch `task/T3.13`): P3-13-r
+
+The owner approved `task/T3.13` for merging once its CI is green, and accepted three choices the agent had made where
+P3-13 and SPEC §7.20 were silent.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| P3-13-r | (owner, 2026-12-31) (1) `tenet rule import` opens the database (creating or migrating it) before it reads the pack, so a pack that cannot be read may leave a new, empty `.tenet/tenet.db`; still exit 2 with no candidate stored. (2) `tenet rule export` with an invalid repo config exits 2 and writes nothing. (3) `tenet rule export` redacts a rule's `fix` without a warning, even when that changes it; only a changed rule object is refused | SPEC §7.20 |
+
+T4.14's network-test harness runs `rule export` and `rule import` too (W4-f T4.14-2); T4.14, merged second, added them
+(T4.14-7).
+
+## Decided by the owner on 2026-12-31 (approval writes the fix, agent's choices, branch `fix/approval-writes-fix`): W4-e-a
+
+The T3.9 follow-up of W4-e needed the choices below, where the documents are silent. The owner approved the branch on
+2026-12-31 after its independent review and accepted them.
+
+| # | Choice | Recorded in |
+|---|---|---|
+| (a) | (owner, 2026-12-31) Reordering the globs of `files` alone counts as a change and drops the stored fix | SPEC §7.7 (Edit) |
+| (b) | (owner, 2026-12-31) A dropped fix is cleared and kept nowhere; getting one back needs a new `tenet learn` run | Code (`SqliteRuleCandidateStore`) |
+| (c) | (owner, 2026-12-31) The fix is checked together with the stored rule in the pre-check of P3-9 (q): after `approved_by` and the id check, before the conflict check | SPEC §7.7 (`check.fix`) |
+| (d) | (owner, 2026-12-31) The tests use a fake rule tester for a fix that fails; approval with a fix through the real `RuleTester` is not tested end to end in this change | Tests (`RuleApprovalTests`) |
+
+## Decided by the owner on 2026-12-24 (review of the T4.6 fix round, branch `task/T4.6`): T4.6-j
+
+Answer to finding M1 of the independent review of 75fddff..8e32e11 (APPROVE WITH COMMENTS).
+
+| # | Decision | Reason | Recorded in |
+|---|---|---|---|
+| T4.6-j | (owner, 2026-12-24; review M1) In `post-tool-use`, **capture is skipped on a block result too** (extends T4.6-i, which named only rule health and the handoff; amends T4.6-2 for a block). The skip is logged; the next hook of the session that captures, at the latest `stop`, ingests the skipped transcript lines. A warn result and a failed check still capture | Capture writes to SQLite, which does not observe cancellation, so a locked database could overrun the 1,800 ms stop and turn the block into a fail-open exit | SPEC §3.3; code (`HookCompositionRoot`, `SkippedOnBlock`) |
+
+## Decided by the owner on 2026-12-18 (T4.6 re-review, branch `task/T4.6`): T4.6-h, T4.6-i
+
+Answers to the independent re-review of 75fddff (APPROVE WITH COMMENTS, findings F1 … F5).
+
+| # | Decision | Reason | Recorded in |
+|---|---|---|---|
+| T4.6-h | (owner, 2026-12-18) **Approved**: rule health in `pre-commit` runs last, after the check and a recorded `TENET_BYPASS`, under the 200 ms rule of `post-tool-use` | As below (agent's choice) | SPEC §3.3, §7.12 |
+| T4.6-i | (owner, 2026-12-18; review F1, option a) When the hook's result is a block (exit 2: `pre-commit` with a block violation and no accepted `TENET_BYPASS`; `post-tool-use` with a block violation), rule health does **not start**; the skip is logged and health runs at the next check. Applies to both hooks. **The same rule applies to the handoff step of T5.4** (branch `task/T5.4`): its merge must mark that step skipped on a block too | SQLite does not observe cancellation (busy wait of about 1.5 s, synchronous statements), so a step after the check can overrun the 1,800 ms stop of `HookEntryPoint` and turn a block into a fail-open exit; skipping it means the block can never be lost | SPEC §3.3, §7.12; code (`HookFollowUp.SkippedOnBlock`, `HookStepRunner`) |
+| F2 | (owner, 2026-12-18) Pre-commit narrows the staged selection to the files some rule matches **before** any staged content (`git show :file`) is read; `tenet check --staged` is unchanged | Reading the index content of files no rule checks is wasted time in a 2 s budget | code (`CheckTargetSelector.SelectAsync` `include`) |
+| F3 | (owner, 2026-12-18) `RuleDemotionNotice.Message` is the notice without its `tenet: ` prefix; pre-commit uses it instead of cutting `Text` | No string surgery on a formatted line | code |
+| F4 | (owner, 2026-12-18) A `Tenet.Cli` test covers the post-tool-use rule-health wiring | The wiring had no end-to-end test | tests (`HookCheckTests`) |
+| F5 | (owner, 2026-12-18) One place decides whether a step after the check starts, and stops it: `HookStepRunner` (block skip, minimum time left, 50 ms margin), used by both hooks; `RuleHealthStep` has no timing of its own, so a skip is checked and logged once. Pre-commit reads the touched rules with `TouchedRules.FileModesOf` | The skip/stop logic was duplicated in `RuleHealthStep` and `PostToolUseWork` | code |
+
+## Decided by the owner on 2026-12-15 (T4.6 review, branch `task/T4.6`): T4.6-a … T4.6-g, T4.6-Q1 … Q4, T4.6-F3
+
+Answers to the independent review of 249ee65 (pack `reviews/T4.6.md`, APPROVE WITH COMMENTS).
+
+| # | Decision | Reason | Recorded in |
+|---|---|---|---|
+| T4.6-a | (owner) **Accepted**: the lines an edit wrote are its `+` lines | As below | SPEC §3.2, §7.8 |
+| T4.6-b | (owner) **Rejected** as written: comparing hunk ranges of the staged and working-tree diffs misses a staged line rewritten in place in the working tree, which would then be committed unchecked (review F1). Pre-commit uses T4.5's staged selection (`CheckTargetSelector`, `CheckMode.Staged`, the index blob) once T4.5 is on main; until then the interim skip stays on this branch only | Security: the committed content must be what is checked | SPEC §7.8 Details (replaced at the rebase on T4.5) |
+| T4.6-c, f, g | (owner) **Accepted** | As below | As below |
+| T4.6-d | (owner) **Accepted**, Decided once review F2 is fixed: a NUL character in the edited path is `Unreadable` too, so capture still runs | W4-d T4.6 (1) | code (`ClaudeCodeEditReader`) |
+| T4.6-e | (owner) **Changed**: when `CLAUDECODE=1`, pre-commit logs its `tenet:` notes (notices, rule files that do not load, the `TENET_BYPASS` notes) instead of printing them; the agent sees only the §4.3 message | A "has no reason" note invites the agent to add a reason, as T4.6-4 said for agent hooks | SPEC §4.2 |
+| T4.6-Q1 | (owner) When `CLAUDECODE=1`, pre-commit does not honour `TENET_BYPASS`: the block stands, nothing becomes `bypassed`, and the note `TENET_BYPASS is not honoured when an AI agent runs the commit` is logged | The pre-tool-use guard's string match (T4.7) can be avoided by a script; this is defence in depth (review F4) | SPEC §7.16 |
+| T4.6-Q2 | (owner) Known limit of v1: a violating line inserted directly below a developer's existing `tenet-ignore` for that rule is suppressed (the comment is a context line of the edit) | Closing it would also report AI edits of legitimately suppressed lines; decide a follow-up later | SPEC §7.8 Details |
+| T4.6-Q3 | (owner) Known limit of v1 (residual risk of W4-f T4.6-3): an agent can suppress across edits (comment in one edit, violation in a later one), and pre-commit honours every suppression | Closing it is new behaviour (for example attribution of the comment line via `ai_edits`); decide a follow-up later | SPEC §7.8 Details |
+| T4.6-F3 | (owner) Accepted residual: an exception thrown by a step after the check (or a cancellation of the whole hook) fails the hook open and loses that call's exit 2; R-CODE-6 forbids a catch-all; each later step maps its expected exceptions to a returned failure | Exit 2 still wins over every returned failure and the step's own time limit | SPEC §3.3 |
+
+## T4.6 checks in hooks (2026-12-15, agent's choices, branch `task/T4.6`): T4.6-a … T4.6-g
+
+Status: superseded by the owner's answers above (a, c, d, f, g accepted; b rejected; e changed). Kept for the reasons.
+
+| # | Choice | Reason | Recorded in |
+|---|---|---|---|
+| T4.6-a | The lines an edit wrote are the `+` lines of its `structuredPatch` hunks, not the `newStart`/`newLines` range of W4-d T4.6 (1) | The live capture shows each hunk includes up to three unchanged context lines; the range reading would not honour a `tenet-ignore` the AI did not write, against SPEC §7.8 Details (T4.6-3) | SPEC §3.2, §7.8; docs/spikes/hooks.md |
+| T4.6-b | Pre-commit does not check a partly staged file and prints a note naming `tenet check --staged`; it uses only the staged and working-tree diffs | The index-blob path of W4-d T4.5 (8) needs the `show :path` call T4.5 adds; pre-commit should move to T4.5's staged selection after T4.5 merges | SPEC §7.8 Details |
+| T4.6-c | At pre-commit an attribution database failure gives `unknown` and a logged warning (the suggestion of T5.1-b) | A busy database must not fail the check or block a commit by itself | SPEC §7.8 Details |
+| T4.6-d | A malformed or missing patch runs no check, is logged, and fails open (exit 1, a warning to the user, not the model) after capture has run | W4-d T4.6 (1) says fail open; T4.6-2 says later steps still run | code (`EditCheck`, `PostToolUseWork`) |
+| T4.6-e | Pre-commit prints its notices (rule files that do not load, suppression notices) also when `CLAUDECODE=1` | T4.6-4 says pre-commit prints notices for the developer and names no agent case; the owner may prefer to log them when an agent commits | SPEC §4.2 (unchanged) |
+| T4.6-f | A failed check (a rules-folder or database failure) still lets capture run, and the hook fails open | T4.6-2: later steps run after the check; the check's result decides the exit | code (`PostToolUseWork`) |
+| T4.6-g | Claude Code 2.1.347 sends `model` in PostToolUse; Tenet does not read it and keeps the stored session model | T4.6-2 names the stored model; using the field would be a new input | SPEC §3.2; docs/spikes/hooks.md |
+
+Seams left for later tasks: the handoff (T5.4) is added as a later step of `PostToolUseWork`, before rule health, marked `SkippedOnBlock` (T4.6-i, 2026-12-18).
+
+## T4.6 after the merge of T4.5 and T4.10 (2026-12-18, agent's choices, branch `task/T4.6`): T4.6-h
+
+Status: **Decided**: T4.6-h approved by the owner on 2026-12-18 (above).
+
+| # | Choice | Reason | Recorded in |
+|---|---|---|---|
+| T4.6-b (applied) | Pre-commit now uses T4.5's staged selection (`CheckTargetSelector`, `CheckMode.Staged`, the index content of a partly staged file); the interim skip and its note are gone | The owner's answer to T4.6-b (review F1) | SPEC §7.8 Details |
+| T4.6-h | Rule health in `pre-commit` runs last, after the check and a recorded `TENET_BYPASS`, only when at least 200 ms of work time remain (as in `post-tool-use`); a demotion is announced as a `tenet:` line after the other notes, and logged instead when `CLAUDECODE=1` (T4.6-e). In `post-tool-use` it is only logged | SPEC §7.12 asks for health after every non-CI check run and names pre-commit as a developer-facing output, but gives the 200 ms rule only for `post-tool-use`; pre-commit has the same 2 s budget (§3.3), and a health overrun must not cost the commit's block | SPEC §3.3, §7.12 |
+
+## Decided by the owner on 2026-12-18 (CRLF-checked-out hook scripts, branch `task/T4.13`): T4.13-a
+
+T4.13's tests found that a hook script the project commits (a `core.hooksPath` folder or `.husky`) and checks out
+again with CRLF (`core.autocrlf=true`) holds Tenet's line as `... # tenet` plus CR: `init` accepted it, `doctor`
+reported it as misplaced and `uninstall` kept it and exited 1. The owner chose option (a) of the review pack.
+
+| # | Choice | Reason | Recorded in |
+|---|---|---|---|
+| T4.13-a1 | (owner, 2026-12-18) A CR right before the LF counts as part of the line break when `init`, `doctor` and `uninstall` look for Tenet's exact line in a git hook script. Such a line is Tenet's: `doctor` checks it like the LF one (no longer "misplaced") and `uninstall` removes it with its CRLF (exit 0). A Tenet last line with no line break still takes only the LF before it, as before (a CR there may be the script's own: `#!/bin/sh` plus CR must come back byte for byte). Any other difference (indentation, a space before the CR, a CR elsewhere, a CR with no LF after it, other text) still makes the line differ: reported and kept. `UninstallHostileTests.FR20_LooseScriptLine_IsReportedAndKept` loses its exact-line-plus-CRLF case (uninstall now removes that line; tested on its own) and gets a CR case that still differs. A script `init` created that is only `#!/bin/sh` plus CRLF after uninstall is kept with a note, as before: the decision covers finding Tenet's line, not deleting files | Committed hook scripts are common (husky, `.githooks`) and CRLF checkouts are common on Windows; such a line is byte for byte what `init` wrote apart from git's line-end conversion | SPEC §7.11, §7.15 |
+
+## Decided by the owner on 2026-12-18 (T4.15 agent's choices and review, branch `task/T4.15`): T4.15-a
+
+Building fixes in failure messages and `tenet fix` on W4-f T4.15-1 … T4.15-5 needed the choices below, where the documents
+are silent. The owner accepted a1 … a12 on 2026-12-18 as the independent review of 9733c95 recommended, with two changes
+(a2: a notice for a left-out overlapping fix; a9: CRLF made LF in the `Fix:` line) and one merge requirement (a12). The
+`tenet fix` file writer is R-REV-4: the owner reviews the code after these changes.
+
+**Known limits, the owner informed (2026-12-18):** (1) between the second read of a file and its `File.Move` there is a
+small window (a few system calls); an edit made by another program in that window is lost (no OS file locking). (2) The
+`IGuardedFiles` whole-file replace (temp file + move, R-SEC-17) breaks hard links and, on Windows, resets the file's ACL,
+alternate data streams and creation time; a read-only file is rewritten on Unix (mode kept) but fails the move on Windows
+(reported, exit 1). (3) The `--dry-run` diff shows the old and new code escaped but not redacted, like `git diff`: it is
+the developer's own code on their own terminal (R-SEC-1's list does not cover it), unlike the redacted `Fix:` line.
+(4) Exit 2 for a rule file that does not load (a5) can come after other files were already written by the rules that
+did load; a script must not read exit 2 as "nothing happened".
+
+| # | Choice | Reason | Recorded in |
+|---|---|---|---|
+| T4.15-a1 | (owner, 2026-12-18) `IFixApplier` gains `FindReplacementsAsync(rule, fix, snippet)` → `Result<IReadOnlyList<FixReplacement>>` (Core record `FixReplacement(Start, End, Text)`, UTF-8 byte range): the same single ast-grep run and failures as `ApplyToSnippetAsync`, which now uses it. `tenet fix` keeps a replacement when it starts on the line of a selected hit (hits carry lines, not byte ranges) | SPEC §6 promised "a variant that applies a fix only to given hit ranges"; Tenet splices the text itself (§7.19 step 5) | SPEC §6 |
+| T4.15-a2 | (owner, 2026-12-18) "Rule-id order" is applied on the file as read: each rule's replacements are found on the original text; a later rule's replacement that overlaps one already kept (shares a byte, or inserts at the same place) is left out; **owner change:** each file and rule with such a left-out replacement is named on stderr, escaped, as `tenet: fix: <file>: a fix of rule <id> overlaps another fix and was left out; run tenet fix again`, and the exit code is not changed. A replacement equal to the code it replaces is no change. One pass, no second engine run on intermediate text | Line numbers of selected hits stay valid; one pass (T4.15-4) | SPEC §7.19 (Details) |
+| T4.15-a3 | (owner, 2026-12-18) Hits a developer marked `wrong` or `not_wanted` are not fixed, as `tenet check` hides them; effective modes include local demotions. The marks and effective-mode code moved out of `CheckRunner` into `MarkedHits` and `EffectiveRuleModes` (shared, unchanged behaviour) | A false alarm must not be "fixed"; "finds the hits like `tenet check --changed`" | SPEC §7.19 (Details) |
+| T4.15-a4 | (owner, 2026-12-18) A byte order mark is kept and not given to ast-grep; in a file whose first line end is CRLF, each line feed a replacement adds is written as CRLF | T4.15-4 says BOM and CRLF are kept; ast-grep's replacement uses LF | SPEC §7.19 (Details) |
+| T4.15-a5 | (owner, 2026-12-18) Exit codes: 3 git, engine or database failure (ast-grep missing is named, as in `check`); 2 no `.tenet/`, invalid repo config, unknown `--rule` (nothing done), or a rule file that does not load (the other rules still fix, as `check`); 1 when a file with a selected hit could not be fixed (link, not UTF-8, over 1 MiB, `changed while fixing`, fix rejected by ast-grep, failed write), others still written; precedence 3 > 2 > 1 > 0 | SPEC lists 0/1/2 only; §4's general table has 3; same precedence as `check` | SPEC §7.19 (Details) |
+| T4.15-a6 | (owner, 2026-12-18) A `--files` path outside the root or through a link is skipped with a warning on stderr (`tenet: fix: skipped --files <path>: <reason>`) and does not change the exit code; a named path that is not a file (missing, folder) is skipped with `tenet: fix: skipped <file>: not a file in the working tree`. Without `--files`, a changed link never reaches the engine (dropped by the `check` target selection, silently) | §7.19 step 5 says "skipped with a warning", unlike `check --files` (exit 2) | SPEC §7.19 (Details) |
+| T4.15-a7 | (owner, 2026-12-18) Output: `--dry-run` prints only the diffs (git style headers `--- a/<file>`, `+++ b/<file>`, `@@ -<l>[,<n>] +<l>[,<n>] @@`, count 1 left out, empty range at the line before; lines without line ends, escaped), and `tenet: fix: nothing to fix.` when there is none; rule ids joined with `, `; a real run where every file failed prints `tenet: fix: 0 file(s) changed.`; failures, skips, rule-file and filter notices on stderr | T4.15-5 gave the main lines only | SPEC §7.19 (Details) |
+| T4.15-a8 | (owner, 2026-12-18) `tenet fix` opens (creating and migrating) the database as `tenet check` does, without the git-tracked check (not CI), reads demotions and marks only, stores nothing and runs no rule health evaluation | Hits are not stored (§7.19); demotions live in the database | SPEC §7.19 (Details) |
+| T4.15-a9 | (owner, 2026-12-18) `ReportedViolation` loses its unredacted `Replacement`; `FailureMessageItem` gains an optional redacted `Fix`, set by the check runner. The renderer itself applies the T4.15-2 limits and escaping, whatever the caller passes (T4.4 review note). An empty first fix line renders as `  Fix:` and an empty further line stays empty (no line ends in a space, as for the message); **owner change:** each CRLF pair is first made one LF (a multi-line fix from a CRLF file keeps its line breaks), and only a lone carriage return is escaped as `\x0D`, as T4.15-2 keeps only LF and TAB | Redaction before any output (R-SEC-1); R-SEC-12 | SPEC §6 (`IFailureMessageRenderer`) |
+| T4.15-a10 | (owner, 2026-12-18) `--rule` naming a loaded rule that is `off`, `shadow` or has no `check.fix` is "nothing to fix", exit 0 | It is not unknown | SPEC §7.19 (Details) |
+| T4.15-a11 | (owner, 2026-12-18) The `json` and `github` formats of `tenet check` do not carry the fix (only the §4.3 text message does) | Not asked; a JSON field would be public contract (R-VER) | — |
+| T4.15-a12 | (owner, 2026-12-18) FR-24 "no hook and no CI run applies a fix" is proved two ways: a source scan (only `Tenet.Checks/Fixes`, `Tenet.Cli/Fix` and `CompositionRoot.cs` name `FileFixer`, `FixService` or `FixHitFinder`; `HookCompositionRoot.cs` never does), and an integration test that runs `check` (`--ci`, plain, `--staged`, `--all`) and every Claude Code and git hook event on a repository whose block rule has a fix and is broken, and compares every file's bytes. Adding `fix` to T4.14's network harness is left until T4.14 is on `main`. **Merge requirement (owner):** whichever of T4.14 and T4.15 merges into `main` second adds one `Expect(...)` step for `fix` in `OfflineVerbProcessTests` | T4.14 is not merged | PLAN T4.15 |
+
+## Decided by the owner on 2026-12-18 (T4.14 review, branch `task/T4.14`): T4.14-3 … T4.14-5
+
+The independent review of 72b81cf approved T4.14 with comments; the owner's rulings on them widen the network test. They
+extend T4.14-1 and T4.14-2 of W4-f below.
+
+| # | Choice | Reason | Recorded in |
+|---|---|---|---|
+| T4.14-3 | (owner, 2026-12-18) The runtime trace is `strace -f -e trace=connect,sendto,sendmsg,sendmmsg,io_uring_setup`. Any `connect`, `sendto`, `sendmsg` or `sendmmsg` whose line carries an `sa_family=AF_INET` or `AF_INET6` address counts (an unconnected UDP datagram and TCP Fast Open through `sendto` with `MSG_FASTOPEN` included); any `io_uring_setup` fails the test; `AF_UNIX` (and `AF_NETLINK`) stay excluded. Parser unit tests cover each call, and a positive control has a grandchild (bash, then `python3`, present on every Ubuntu runner) send an unconnected UDP datagram with `sendto` and with `sendmsg` | A connect-only trace misses sends that need no connect, and an io_uring could send with no traced call | SPEC §7.23 |
+| T4.14-4 | (owner, 2026-12-18) The static scan also names `ChatClient`, `EmbeddingClient`, `ResponsesClient` (corrected by the owner, 2026-12-24: the first text named `OpenAIResponseClient`, which OpenAI 2.14.0 does not have), `ClientPipeline`, `HttpListener` and `SslStream`, as whole words, so Tenet's `IChatClient`, `AnthropicChatClient` and `ChatClientFactory` do not match (checked against the real source); it scans inside the holes of interpolated strings (`$"…"`, `$@"…"`, `@$"…"`, raw `$"""…"""` and `$$"""…"""`), so `$"{new HttpClient()}"` is not hidden; a planted-line test case for each | An OpenAI sub-client or pipeline makes its own HttpClient; a hole is code | SPEC §7.23 |
+| T4.14-5 | (owner, 2026-12-18) Each traced step is checked by one real effect, not only its exit code: session-start registers the session (with the transcript's model), model-switch stores the new model, post-tool-use and stop store the transcript's lines and stop ends the session, post-commit records the commit, `doctor` prints its passing `rule-tests` line (and names it in JSON). pre-commit has no work until T4.6, so for now its effect is that it says nothing; T4.6 replaces that with its checks. The trace also runs `backtest`, `rule test`, `wrong`, `rule mode`, plain `sync` and, last, `uninstall`, each with a checked effect | A verb that stopped early would otherwise pass without having done the work the trace is meant to watch | SPEC §7.23; PLAN T4.14 |
+
+## Decided by the owner on 2026-12-18 (T5.2 `tenet profiles` output questions, branch `task/T5.2`): T5.2-5 … T5.2-13
+
+Building `tenet profiles` on W4-f T5.2-2 … T5.2-4 needed the answers below, where SPEC §7.9 was silent. The agent asked
+eight questions (Q1 … Q8), each with a recommendation; the owner accepted all eight recommendations on 2026-12-18.
+T5.2-13 answers finding F1 of the independent review of `task/T5.2`.
+
+| # | Decision | Reason | Recorded in |
+|---|---|---|---|
+| T5.2-5 | (owner, 2026-12-18) Text header `tenet: model profiles over the last <n> days.` on its own line; per model a line with the model name, its rows indented by 2 spaces, one blank line between blocks | T5.2-3 said "printed in the header" but gave no text; the `tenet:` prefix of the other verbs | SPEC §7.9 (Details) |
+| T5.2-6 | (owner, 2026-12-18) Text `last <date>` is `yyyy-MM-dd` in UTC; JSON `last_seen` is the full ISO 8601 UTC time (`O`, §5.7) | People read a date; scripts lose no detail, and JSON v1 is frozen | SPEC §7.9 (Details) |
+| T5.2-7 | (owner, 2026-12-18) Rule rows within a model in ordinal order of rule id | Stable from run to run; the sort by breaks belongs to the handoff (T5.5-1) | SPEC §7.9 (Details) |
+| T5.2-8 | (owner, 2026-12-18) Every rule id with a break in the window is shown, whatever its rule file says now (deleted, renamed, not loading, `off`); no rule file is read. Differs from the scorecard, whose per-rule rows are only for rules that load now (T5.6-2) | The profile is history; one fewer way to fail | SPEC §7.9 (Details) |
+| T5.2-9 | (owner, 2026-12-18) `--model <name>` with no data for that model prints `tenet: no profile data for model <escaped name>.`, exit 0; an empty or blank `--model` is a usage error, exit 2 | The user sees the filter applied, which helps with a mistyped name | SPEC §7.9 (Details) |
+| T5.2-10 | (owner, 2026-12-18) `--format json` with no data prints `{"version":1,"window_days":n,"models":[]}`, exit 0 | A script always gets valid JSON v1 | SPEC §7.9 (Details) |
+| T5.2-11 | (owner, 2026-12-18) The database as in `tenet rule mode` / `wrong`: never created, migrations applied on open, the §5.7 checks; a setup refusal (tracked, linked, nested, newer) is exit 2, busy or another database failure exit 1; a missing native SQLite library stays exit 3 | Matches the closest read verbs; busy is not an internal failure | SPEC §7.9 (Details) |
+| T5.2-12 | (owner, 2026-12-18) T5.2 does not accept `--scorecard`, so the parser refuses it (exit 2); T5.6 adds it | No placeholder (R-SCOPE, no dead code); as W4-f T4.14-2 | SPEC §7.9 (Details); PLAN T5.6 |
+| T5.2-13 | (owner, 2026-12-18) A false-alarm mark (`wrong`, `not_wanted`, `suppressed`, `bypassed`) on any warn or block row of a (rule, file, `content_hash`) group in the window excludes that break from **every** model's profile, whatever the marked row's model (`unknown` included): the same grouping rule health uses. Resolves the wording of W4-f T4.10-2 ("the same grouping for profiles") against T5.2-2 ("distinct (model, rule, file, `content_hash`)"): breaks are still counted per model, the false-alarm test is per (rule, file, `content_hash`) | A `tenet wrong` on a pre-commit or `check` row attributed `unknown` left the hook row of the same break counted against its model; one mark should clear the break everywhere, as it does for health | SPEC §7.9 (Details) |
+
+## Decided by the owner on 2026-12-31 (YAML anchors and aliases, branch `fix/config-yaml-aliases`): YAML-1, YAML-2
+
+The review of the YamlDotNet 18.1.2 update (9bddbc8) found two problems that the update does not fix. An 876-character
+`.tenet/config.yml` whose aliases double at each step, used as a key, keeps `tenet check` busy without end (hashing the
+key walks every shared alias again, 2^40 steps). An alias to the root, in `config.yml` or `installed.yml`, is an
+internal error (`InvalidCastException`, exit 3) instead of a config error.
+
+| # | Decision | Reason | Recorded in |
+|---|---|---|---|
+| YAML-1 | (owner, 2026-12-31) A YAML anchor or alias anywhere in `.tenet/config.yml` or `.tenet/installed.yml` is refused, as in rule files (P3-1), in the flat pass over the parser events before the tree is built. In `config.yml` it is a config error (exit 2); `installed.yml` is then not a record Tenet wrote. The message gives line and column, never the name or a value. Explicit tags are not part of the decision and are handled as before. This can reject a config accepted before, so it is a breaking change of the config format (R-VER-2), allowed before 1.0 in a minor version (R-VER-3); no version has been released yet, so there is no deprecation period (R-VER-4) | A repository is untrusted (hard rule 12a); no config needs aliases | SPEC §5.2, §7.11; CHANGELOG |
+| YAML-2 | (owner, 2026-12-31) The user config refuses anchors and aliases too. It is read by the same `ConfigYamlFile`, and SPEC §5.2 already gives both config files the same limits. The alternative, still accepting them in the user config, needs a separate switch in the shared reader and keeps the endless run and the internal error there | One rule for every config file is the simplest behaviour | SPEC §5.1 (by reference), §5.2; CHANGELOG |
 
 ## Decided by the owner on 2026-12-15 (T4.5 agent's choices and review, branch `task/T4.5`): T4.5-a
 
@@ -176,11 +372,11 @@ this entry. 63 decisions are recorded here.
 | T4.12-2 | (owner, 2026-12-15) Measure the AOT `tenet check --changed` end to end and `post-tool-use` on one file: 20 timed runs after 2 warm-ups, p95 < 2 s; hook start in the `HookProcess` style, p95 < 100 ms over 20 no-`.tenet` runs | Measures what R-PERF-1 and FR-10 promise | SPEC §7.23 |
 | T4.12-3 | (owner, 2026-12-15) (a) A `Category=Benchmark` job on `merge/queue` and `main` only, on all three OS, failing over target, numbers printed, no retry | A retry would weaken the test (R-TEST-8); every-push timing runs were flaky and costly | SPEC §7.23; PLAN T4.12 |
 | **T4.14** | **Network test** | | |
-| T4.14-1 | (owner, 2026-12-15) (a) Static architecture test (only `LlmHttpClientFactory` touches `HttpClient` or sockets; no tested composition root builds it) plus a Linux-only runtime test under `strace -f -e trace=connect` (or `unshare -n`), failing on any `AF_INET`/`AF_INET6` connect; scripted `$EDITOR` | Proxy variables miss direct sockets; `-f` covers git and ast-grep children | SPEC §7.23 |
-| T4.14-2 | (owner, 2026-12-15) (a) T4.14 builds the harness for the verbs that exist; T3.13, T4.15 and T5.6 each add their verb | Keeps plan order without testing verbs that do not exist yet | PLAN T3.13, T4.14, T4.15, T5.6 |
+| T4.14-1 | (owner, 2026-12-15; widened 2026-12-18 by T4.14-3, T4.14-4) (a) Static architecture test (only `LlmHttpClientFactory` touches `HttpClient` or sockets; no tested composition root builds it) plus a Linux-only runtime test under `strace -f -e trace=connect` (or `unshare -n`), failing on any `AF_INET`/`AF_INET6` connect; scripted `$EDITOR` | Proxy variables miss direct sockets; `-f` covers git and ast-grep children | SPEC §7.23 |
+| T4.14-2 | (owner, 2026-12-15) (a) T4.14 builds the harness for the verbs that exist; T3.13, T4.15 and T5.6 each add their verb. (owner, 2026-12-18, T4.14-5) "The verbs that exist" includes `backtest`, `rule test`, `wrong`, `rule mode`, plain `sync` and `uninstall` (run last), not only those PLAN T4.14 named | Keeps plan order without testing verbs that do not exist yet | PLAN T3.13, T4.14, T4.15, T5.6 |
 | **T4.15** | **Fixes in messages, `tenet fix`** | | |
 | T4.15-1 | (owner, 2026-12-15) (a) For a loaded rule with `check.fix`, Tenet adds `fix` to the inline JSON itself; `Hit` gains an optional `Replacement`; one run (R-PERF-3); §7.8 step 2 reworded (a rule file cannot set `fix` except through `check.fix`) | Gives each hit's concrete replacement within the hook budget; decided now so T4.3 builds the `Hit` shape once | SPEC §1, §6, §7.8 step 2 |
-| T4.15-2 | (owner, 2026-12-15) `Fix:` line: redact, escape like `doctor` (keep LF and TAB), first 5 lines, then first 300 UTF-16 units (no split surrogate pair), `…` when cut; first line `  Fix: <line>`, further lines indented 7 spaces | The replacement is repository code that reaches the terminal and the model | SPEC §4.3 |
+| T4.15-2 | (owner, 2026-12-15) `Fix:` line: redact, escape like `doctor` (keep LF and TAB; a CRLF pair is made LF first, owner 2026-12-18, T4.15-a9), first 5 lines, then first 300 UTF-16 units (no split surrogate pair), `…` when cut; first line `  Fix: <line>`, further lines indented 7 spaces | The replacement is repository code that reaches the terminal and the model | SPEC §4.3 |
 | T4.15-3 | (owner, 2026-12-15) Without `--files`: changed lines as `check --changed`; with `--files`: whole files; suppressed hits honoured; only `warn`/`block` effective mode with `check.fix`; `--rule` narrows, unknown id exit 2 | Naming files is the developer's explicit intent | SPEC §7.19 (Details) |
 | T4.15-4 | (owner, 2026-12-15) Per file: one guarded read (1 MiB; non-UTF-8 skipped with a warning; BOM and CRLF kept); fixes in rule-id order through the fix applier on the selected hit ranges only; re-read and compare before writing (`changed while fixing`); one whole-file write; one pass; exit 1 when any file failed, others still written; hits not stored | Safe, predictable writes to the working tree | SPEC §6 (`IFixApplier`), §7.19 (Details) |
 | T4.15-5 | (owner, 2026-12-15) `--dry-run` prints a unified `-U0` diff per file (escaped); a real run prints `fixed <file>: <n> change(s) (<rule ids>)` then `tenet: fix: <f> file(s) changed.`; nothing to fix: `tenet: fix: nothing to fix.`, exit 0 | The output was unspecified | SPEC §7.19 (Details) |
@@ -215,6 +411,9 @@ this entry. 63 decisions are recorded here.
 | T3.14-1 | (owner, 2026-12-15) (a) With stdin and stdout terminals, ask `Import this repository's existing Claude Code history now (no network)? [y/N]` (default No) and import in-process on `y`; otherwise print the command | "Offers" contrasts with "printing" in §2 | SPEC §7.18 step 4 (Details) |
 | T3.14-2 | (owner, 2026-12-15) init's exit code is unaffected; the import's result printed with `sync`'s messages; a failure prints `tenet: history import failed: <reason>; run tenet sync --history later`; Ctrl-C stops only the import | The import must not break `init` | SPEC §7.18 step 4 (Details) |
 | T3.14-3 | (owner, 2026-12-15) Offer again on every run; print the `learn` line only when the user config names a provider other than `none` | A second import stores nothing new | SPEC §7.18 step 4 (Details) |
+| T3.14-4 | (owner, 2026-12-18) When init itself fails (exit 1: something could not be written; exit 2: invalid repo config), no day-one offer is made and no `learn` line is printed; init returns its own exit code | Answering yes could create `tenet.db` in a repository where init failed | SPEC §7.18 step 4 (Details) |
+| T3.14-5 | (owner, 2026-12-18) Ctrl-C while the yes/no question waits counts as No: nothing is imported, the remaining notes are printed, and init keeps its exit code | Ctrl-C must not cut init short (as T3.14-2 for the import) | SPEC §7.18 step 4 (Details) |
+| T3.14-6 | (owner, 2026-12-18) An import that throws because of the database or a file (a SQLite error, a SQLite library that cannot be loaded, an I/O error) is a failed import: `tenet: history import failed: <exception kind>; run tenet sync --history later`, init keeps its exit code and the `learn` line is still printed. Caught by type, not broadly (R-CODE-6); only the exception kind is shown (R-ERR-5). `tenet sync` is unchanged | T3.14-2: the import must not break `init` | SPEC §7.18 step 4 (Details) |
 | **T6.1** | **Release archives** | | |
 | T6.1-1 | (owner, 2026-12-15) `tenet-<version>-<rid>.zip` (Windows) / `.tar.gz`, one top folder, contents `tenet`, native SQLite library, `ast-grep`, `sgconfig.yml`, `LICENSE`, `THIRD-PARTY-NOTICES.md`; exec bits; deterministic archives; musl archives hold the musl `e_sqlite3` | Reproducible checksums and a complete install | SPEC §7.23 |
 | T6.1-2 | (owner, 2026-12-15) (a) The expected ast-grep version is embedded at build time; `doctor` compares `ast-grep --version`; `check` and hooks compare only after an ast-grep failure; PLAN's "at start-up" reworded | Spawning `--version` at every start would cost the hook start budget | SPEC §7.14; PLAN T6.1 |
@@ -240,7 +439,7 @@ Document conflicts of the sweep, resolved in the direction of the recommendation
 
 Still open:
 
-- None. Pending a live check only: T4.6-1 (b) (`CLAUDECODE=1` in Claude Code's Bash environment) and T4.16-1 (`additionalContext` reaches the model).
+- None. Pending a live check only: T4.16-1 (`additionalContext` reaches the model). T4.6-1 (b) (`CLAUDECODE=1` in Claude Code's Bash environment) was confirmed by the T4.6 live capture (`docs/spikes/hooks.md`).
 ## Decided by the owner on 2026-12-15 (violations key without the line): T4.3-1
 
 A review for T4.3 found that the violations key of W4-d T4.1 (2) holds `line`. A line inserted above an unchanged
@@ -260,6 +459,20 @@ for `merge/queue`.
 | # | Decision | Recorded in |
 |---|---|---|
 | W-c | (owner, 2026-12-14) Before a commit, an agent runs `dotnet build` (zero warnings) and the tests of every test project the change touches, plus the architecture test; all must pass. The full `dotnet test` then runs in CI: on the pushed branch before review or merge, and on `merge/queue` before `main` moves. Nothing reaches `main` without a green full suite on all three operating systems. A failing or newly skipped test is never ignored wherever it shows, and R-TEST-8 is unchanged: no test is deleted, skipped or weakened to get a green build | RULES.md R-TEST-9; AGENTS.md rule 13 and §4; `tenet-verify` skill step 2 |
+
+## Decided by the owner on 2026-12-14 (T3.13, rule packs): P3-13
+
+T3.13 stopped before any code (S-11): SPEC §5.8 and §7.20 were silent on the pack name of an export, the exit codes of
+`tenet rule export`, where an unreadable pack ends and a refused rule begins, links, repeated ids, per-rule limits, the
+ids an imported rule must not take, the fix validation of an imported rule and the output of `tenet rule import`; and
+§5.4 (0 valid test cases allowed) conflicted with DECISIONS P3-4 e (an imported candidate needs a valid example). The
+owner accepted all ten recommendations.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| P3-13 | (owner, 2026-12-14) (1) **No valid test case.** Export writes such a rule, with a warning on stderr; import refuses that rule with a reason (P3-4 e stands). (2) **Pack name** = the `--out` file name without its extension; not a slug is exit 2. (3) **Export:** exit 0 written; 1, nothing written, for an unknown id, a rule file or test file that is missing or does not load, a pack over 1 MiB, an `--out` that is a link, or a failed write; 2 for usage (an id that is not a slug, no ids, no `--out`, a name that is not a slug); 3 internal. All or nothing; a repeated id counts once; rules in ordinal id order (R-CODE-12); every mode is exported, `off` included; `exported_at` is the `IClock` UTC date; every text, glob and test case is redacted again on export, and a rule object that would change under redaction is refused (exit 1). `--out` is resolved against the working folder and may be outside the repository; an existing file is replaced by a whole-file write (§5.7); its folder is not created. (4) **Exit 2 vs a refused rule.** Anything outside the items of `rules` makes the pack unreadable (exit 2, nothing stored): over 1 MiB, a reported length of 0, not UTF-8 (a leading byte order mark is dropped), not one YAML document whose root is a mapping, an anchor, alias or explicit tag, more than 32 nesting levels, a top-level key unknown or missing, `version` other than 1, `name` not a slug, `exported_at` not a `yyyy-MM-dd` date, `rules` not a list of 1–500 entries. Any problem inside one item, unknown keys and an item that is not a mapping included, refuses only that rule. (5) **A linked pack** (the file itself a symbolic link, junction or other reparse point) is refused, exit 2. (6) **A repeated id** in one pack refuses every rule with that id. (7) **Per rule:** exactly `id`, `summary`, `rationale`, `check`, `message`, `tests`; `check` needs `engine`, `language`, `files`, `rule`, and `fix` is optional (§5.3 rules); `tests` needs `valid` and `invalid` with the §5.4 case limits (0–100 valid and 1–100 invalid cases, each ≤ 64 KiB of UTF-8, only LF, CR and tab as control characters); at most 500 rules (more is exit 2). (8) **Ids taken here:** the loaded rule files, the valid `<id>.yml` names of rule files that do not load, every proposed candidate and the ids given earlier in the same import; `UniqueRuleId.Choose` picks the suffix. A rules folder that cannot be read (a link, more than 500 files) is exit 2, nothing stored. (9) **Fix validation of an imported rule:** each fixed invalid case must equal, after whitespace normalisation, any one of the rule's valid cases (an additive valid-set variant of `FixValidator`; learned rules are unchanged); reasons name cases `invalid case <n>` / `valid case <n>`. (10) **Failures and output:** a check engine, git or backtest failure, or a busy database, stops the import with exit 3; candidates already stored stay (each in its own transaction). One line per rule: a refused rule by its 1-based position, with its id only when the id is a slug, and the reason; a stored one with its candidate id and rule id; a dropped fix with its reason. Repository and pack text is escaped as in `doctor` (§7.14). Text output only. A linked or newer database is exit 2, as for the other verbs | SPEC §5.8, §7.20 |
+
+Still open: none.
 
 ## Decided by the owner on 2026-12-14 (merge-queue answers for G4-b, G3-b, T3.9, T3.11b, T4.1, T4.3): W4-e
 

@@ -152,6 +152,19 @@ public sealed class BypassGuardHookTests : IDisposable
         Assert.Single(stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries));
     }
 
+    // SPEC.md §3.3: checks.timeout_ms applies here as to every hook; with no work time left the call fails open.
+    [Fact]
+    public void FR21_WithNoTimeLeftUnderTheConfiguredBudget_FailsOpen()
+    {
+        using var hurried = CaptureRepository.Create("version: 1\nchecks:\n  timeout_ms: 100\n");
+
+        var (exitCode, stdout, stderr) = PreToolUse(Bash("git commit --no-verify -m test", hurried), hurried);
+
+        Assert.Equal(1, exitCode);
+        Assert.Equal("", stdout);
+        Assert.Contains("checks.timeout_ms (100 ms)", stderr, StringComparison.Ordinal);
+    }
+
     // SPEC.md §4.2: an unusable payload fails open too.
     [Fact]
     public void FR21_UnusablePayload_FailsOpen()

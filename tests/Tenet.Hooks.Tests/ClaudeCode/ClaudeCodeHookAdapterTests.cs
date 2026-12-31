@@ -58,9 +58,10 @@ public sealed class ClaudeCodeHookAdapterTests
 
         var result = await ReadAsync(hookEvent, payload);
 
+        // The edit a PostToolUse payload reports is read in ClaudeCodeEditTests.
         Assert.Equal(
             new AgentHookRequest(expected, ClaudeCodeHookFixtures.Cwd, AiTool.ClaudeCode, FixtureSessionId, FixtureTranscript, Model: null),
-            Assert.IsType<AgentHookRequest>(result.Value));
+            Assert.IsType<AgentHookRequest>(result.Value) with { Edit = null });
     }
 
     [Fact]
@@ -324,6 +325,21 @@ public sealed class ClaudeCodeHookAdapterTests
         Assert.Equal(expectedExitCode, output.ExitCode);
     }
 
+    // SPEC.md §4.2 (DECISIONS W4-f T4.6-4): notes for the developer are never shown to the model.
+    [Fact]
+    public async Task FR11_DeveloperNotes_AreNeverShownToTheModel()
+    {
+        using var payload = ClaudeCodePayloads.Minimal();
+        var adapter = new ClaudeCodeHookAdapter();
+        var request = (await adapter.ReadRequestAsync("post-tool-use", payload, ProcessFolder, Token)).Value;
+
+        var violations = adapter.WriteResponse(request, HookResponse.Violations("tenet: 1 rule broken\n", false).WithDeveloperNotes("tenet: a note\n"));
+        var notesOnly = adapter.WriteResponse(request, HookResponse.Nothing.WithDeveloperNotes("tenet: a note\n"));
+
+        Assert.Equal(new HookOutput(2, "", "tenet: 1 rule broken\n"), violations);
+        Assert.Equal(new HookOutput(0, "", ""), notesOnly);
+    }
+
     // The real PreToolUse payload of spike T0.8: a Bash call whose command skips hooks (SPEC.md §3.1, §7.16).
     [Fact]
     public async Task FR21_RealPreToolUsePayload_YieldsTheShellCommand()
@@ -399,6 +415,30 @@ public sealed class ClaudeCodeHookAdapterTests
             "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\","
             + "\"permissionDecisionReason\":\"tenet: do not skip hooks. Fix the reported violations, or ask the developer.\"}}\n",
             output.StandardOutput);
+    }
+
+    // A denial and notes for the developer are kept apart: the notes neither replace the denial nor reach the model.
+    [Fact]
+    public async Task FR21_Denial_WithDeveloperNotes_IsStillOnlyTheDenial()
+    {
+        var denial = HookResponse.Deny("tenet: do not skip hooks.");
+
+        var output = await WriteAsync("pre-tool-use", denial.WithDeveloperNotes("tenet: a note\n"));
+
+        Assert.Equal(await WriteAsync("pre-tool-use", denial), output);
+        Assert.Contains("\"deny\"", output.StandardOutput, StringComparison.Ordinal);
+    }
+
+    // Each event carries only what its work reads (SPEC.md §3.1): an edit about to run is not a checked edit.
+    [Fact]
+    public async Task PreToolUse_OfAnEdit_CarriesNoEditAndNoShellCommand()
+    {
+        using var payload = WithFields("\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"a.ts\",\"content\":\"x\"}");
+
+        var request = await ReadRequestAsync("pre-tool-use", payload);
+
+        Assert.Null(request.Edit);
+        Assert.Null(request.ShellCommand);
     }
 
     // The reason is JSON-escaped, so it can never end the string or add a member to the response.
