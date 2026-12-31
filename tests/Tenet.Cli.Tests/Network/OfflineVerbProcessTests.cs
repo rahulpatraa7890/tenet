@@ -11,7 +11,7 @@ using static Tenet.Cli.Tests.Capture.SyntheticTranscript;
 namespace Tenet.Cli.Tests.Network;
 
 /// <summary>
-/// The runtime half of the network test (SPEC.md §7.23; DECISIONS W4-f T4.14-1 … T4.14-6; FR-19, R-SEC-14): the native
+/// The runtime half of the network test (SPEC.md §7.23; DECISIONS W4-f T4.14-1 … T4.14-7; FR-19, R-SEC-14): the native
 /// AOT <c>tenet</c> (<see cref="HookProcessExecutable"/>) runs every offline verb that exists under <see cref="ConnectTrace"/>
 /// (strace on connect, sendto, sendmsg, sendmmsg and io_uring_setup), on one throw-away repository that has a transcript,
 /// a rule candidate, an approved rule and a file that breaks it, so each verb does its real work: git, the bundled
@@ -23,10 +23,10 @@ namespace Tenet.Cli.Tests.Network;
 /// <remarks>
 /// Covered: <c>init</c>, <c>sync --history</c>, <c>review</c> (with a scripted <c>$EDITOR</c>), <c>check</c> and
 /// <c>check --ci</c>, the Claude Code hooks (session-start, model-switch, post-tool-use, stop), the git hooks (pre-commit,
-/// post-commit), <c>doctor</c>, <c>backtest</c>, <c>rule test</c>, <c>fix</c>, <c>wrong</c>, <c>rule mode</c>, plain
-/// <c>sync</c> and, last, <c>uninstall</c>. <c>rule export</c>, <c>rule import</c> and <c>profiles --scorecard</c> are added by
-/// T3.13 and T5.6 (DECISIONS W4-f T4.14-2). <c>learning.auto</c> is off, so no hook starts <c>tenet learn</c>, the
-/// one verb allowed to use the network (R-SEC-14).
+/// post-commit), <c>doctor</c>, <c>backtest</c>, <c>rule test</c>, <c>fix</c>, <c>rule export</c>, <c>rule import</c>,
+/// <c>profiles</c>, <c>wrong</c>, <c>rule mode</c>, plain <c>sync</c> and, last, <c>uninstall</c>. T5.4 adds <c>handoff</c>
+/// and T5.6 adds <c>profiles --scorecard</c> (DECISIONS T4.14-7). <c>learning.auto</c> is off, so no hook starts
+/// <c>tenet learn</c>, the one verb allowed to use the network (R-SEC-14).
 /// </remarks>
 [Trait("Category", NetworkProcessCollection.Category)]
 [Collection(NetworkProcessCollection.Name)]
@@ -102,23 +102,21 @@ public sealed class OfflineVerbProcessTests : IDisposable
         var modelSwitch = Expect("hook model-switch", await Hook("model-switch", repository.Payload("PostModelSwitch", ",\"to_model\":\"claude-opus-5-5\"")), 0);
         Effect(Equals("claude-opus-5-5", await SessionModelAsync()), "model-switch stored the new model", modelSwitch);
 
-        File.AppendAllText(repository.TranscriptPath, Write(app, "console.log(1);\n", 3));
+        // Capture runs after the check, when enough of the hook's time is left (SPEC.md §3.3). No rule covers this file, so
+        // no check engine starts and the edit must be stored by this call.
+        var guide = Path.Combine(repository.Root, "guide.txt");
+        File.WriteAllText(guide, "guide\n");
+        File.AppendAllText(repository.TranscriptPath, Write(guide, "guide\n", 3));
+        var capture = Expect("hook post-tool-use (capture)", await Hook("post-tool-use", WritePayload(guide, "guide\n")), 0);
+        Effect(Equals(2L, await MessageAndEditCountAsync()), "post-tool-use stored the edit", capture);
 
-        // The check needs the edited file, so this is the recorded payload of a Write that created a file, moved to app.ts;
-        // the broken rule goes to the model with exit 2 (SPEC.md §4.2).
-        var written = repository.FixturePayload("PostToolUse.json", payload =>
-        {
-            payload["tool_input"]!["file_path"] = app;
-            payload["tool_input"]!["content"] = "console.log(1);\n";
-            payload["tool_response"]!["filePath"] = app;
-            payload["tool_response"]!["content"] = "console.log(1);\n";
-        });
-        var postToolUse = Expect("hook post-tool-use", await Hook("post-tool-use", written), 2);
+        // The broken rule goes to the model with exit 2 (SPEC.md §4.2); an edit this call had no time to store is for stop.
+        File.AppendAllText(repository.TranscriptPath, Write(app, "console.log(1);\n", 4));
+        var postToolUse = Expect("hook post-tool-use", await Hook("post-tool-use", WritePayload(app, "console.log(1);\n")), 2);
         Effect(postToolUse.Stderr.Contains(Violation, StringComparison.Ordinal), "post-tool-use named the broken rule", postToolUse);
-        Effect(Equals(2L, await MessageAndEditCountAsync()), "post-tool-use stored the edit", postToolUse);
-        File.AppendAllText(repository.TranscriptPath, Reply("Done.", 4));
+        File.AppendAllText(repository.TranscriptPath, Reply("Done.", 5));
         var stop = Expect("hook stop", await Hook("stop", repository.Payload("Stop", ",\"stop_hook_active\":false")), 0);
-        Effect(Equals(2L, await MessageAndEditCountAsync()), "stop kept the user message and the edit, each once", stop);
+        Effect(Equals(3L, await MessageAndEditCountAsync()), "stop left the user message and both edits stored, each once", stop);
         Effect(
             Equals("ended", await repository.ScalarAsync($"SELECT status FROM sessions WHERE id = '{CaptureRepository.SessionId}';")),
             "stop ended the session",
@@ -152,6 +150,23 @@ public sealed class OfflineVerbProcessTests : IDisposable
         Effect(Equals("logger.info(2);\n", File.ReadAllText(total)), "fix wrote the rule's fix to the changed file", fix);
         Effect(Equals("console.log(1);\n", File.ReadAllText(app)), "fix left the unchanged file alone", fix);
 
+        var pack = Path.Combine(scratch, "acme-rules.yml");
+        var export = Expect("rule export", await Tenet("", "rule", "export", RuleId, "--out", pack), 0);
+        Effect(File.Exists(pack) && File.ReadAllText(pack).Contains("id: " + RuleId, StringComparison.Ordinal), "rule export wrote the rule to the pack", export);
+        var import = Expect("rule import", await Tenet("", "rule", "import", pack), 0);
+        Effect(
+            Equals(1L, await repository.ScalarAsync("SELECT COUNT(*) FROM rule_candidates WHERE origin = 'imported' AND status = 'proposed' AND source_pack = 'acme-rules' AND source_rule = '" + RuleId + "';")),
+            "rule import stored a proposed candidate",
+            import);
+        Effect(
+            Directory.GetFiles(Path.GetDirectoryName(RuleFile)!, "*.yml").SequenceEqual([RuleFile]),
+            "rule import wrote no rule file",
+            import);
+
+        // Before wrong: a false-alarm mark takes the break out of the profile (SPEC.md §7.9).
+        var profiles = Expect("profiles", await Tenet("", "profiles"), 0);
+        Effect(Regex.IsMatch(profiles.Stdout, @"(?m)^claude-\S+\r?\n  " + RuleId + @"  breaks 1  fixes 0  last "), "profiles printed the rule's row under the model", profiles);
+
         // The violation plain `check` recorded above (the rule starts in warn mode), marked a false alarm.
         var violation = await repository.ScalarAsync($"SELECT id FROM violations WHERE rule_id = '{RuleId}' AND source = 'check' AND mode = 'warn' AND status = 'open';");
         var id = Convert.ToString(Assert.IsType<long>(violation), System.Globalization.CultureInfo.InvariantCulture);
@@ -179,6 +194,15 @@ public sealed class OfflineVerbProcessTests : IDisposable
     private string RuleFile => Path.Combine(repository.Root, ".tenet", "rules", RuleId + ".yml");
 
     private string GitHook(string name) => Path.Combine(repository.Root, ".git", "hooks", name);
+
+    // The recorded payload of a Write that created a file, moved to `file`: the check needs the edited file.
+    private byte[] WritePayload(string file, string content) => repository.FixturePayload("PostToolUse.json", payload =>
+    {
+        payload["tool_input"]!["file_path"] = file;
+        payload["tool_input"]!["content"] = content;
+        payload["tool_response"]!["filePath"] = file;
+        payload["tool_response"]!["content"] = content;
+    });
 
     private Task<object?> SessionModelAsync() =>
         repository.ScalarAsync($"SELECT model FROM sessions WHERE id = '{CaptureRepository.SessionId}';");

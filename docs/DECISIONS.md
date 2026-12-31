@@ -6,13 +6,44 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
-## T4.14 after the merge of T4.6 and T4.15 (2026-12-31, agent's choices, branch `task/T4.14`): T4.14-6
+## T4.14 after the merges of T4.6, T4.15, T3.13 and T5.2 (2026-12-31, agent's choices, branch `task/T4.14`): T4.14-6, T4.14-7
 
-T4.14-5 and T4.15-a12 say what the merge must add to the harness; these are the details they leave open. Tests only.
+T4.14-2, T4.14-5 and T4.15-a12 say what the merges must add to the harness; these are the details they leave open. Tests
+only. Still to come, each with its own task: `handoff` (T5.4) and `profiles --scorecard` (T5.6).
 
 | # | Choice | Reason | Recorded in |
 |---|---|---|---|
 | T4.14-6 | (agent, 2026-12-31) (a) pre-commit's effect is that its message names the broken warn rule, its file and line, with exit 0 (T4.14-5). (b) post-tool-use gets a payload with the edited file, as Claude Code sends it, and must exit 2 with the message; without the file the check cannot run and the hook fails open. (c) `fix` runs without options after `rule test`, when `src/app.ts` is committed, on a new file that breaks the rule: it must write the fixed code to that file. The harness's rule therefore has a fix, which `review` writes and `rule test` checks too | (c) At that point only the new file has changed lines, so `fix` runs git and ast-grep and leaves the hits that `backtest` and `wrong` use alone | SPEC §7.23; PLAN T4.14, T4.15 |
+| T4.14-7 | (agent, 2026-12-31) (a) `rule export` must write a pack file, outside the repository, that holds the rule; `rule import` of that pack must store a proposed `imported` candidate and leave the rules folder with the one rule file. (b) `profiles` runs before `wrong` (a false-alarm mark removes the break from the profile) and must print the rule's row under a model. (c) `post-tool-use` runs twice: first for an edit of a file no rule covers, where no ast-grep starts and the edit must be stored, then for the edit that breaks the rule, which must exit 2; `stop` must then hold both edits, each once | (c) Capture starts only when 300 ms of the hook's time are left (SPEC §3.3), so after an ast-grep run on a slow runner it may rightly be skipped, and `stop` takes the lines | SPEC §7.23; PLAN T3.13, T4.14, T5.4, T5.6 |
+
+## Decided by the owner on 2026-12-31 (the `tenet learn --rule` dialogue, branch `task/T3.11b`): T3.11b-a
+
+SPEC §7.17 and DECISIONS P3-11 decide the order, the outputs and exit codes, the terminal requirement and that the
+edit reuses T3.9's launcher, but were silent on the dialogue's keys, the edit document, what follows an edit, and the
+fix validation's API. The agent built the choices below (2026-12-14); the owner accepted all eight parts on 2026-12-31.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| T3.11b-a | (owner, 2026-12-31) (1) **Keys:** one line per answer, `c` confirm, `e` edit, `q` cancel; anything else asks again; the end of input is cancel (as `tenet review` treats it as quit). (2) **Shown:** the statement, language, globs, then each example whole (they are snippets within the §7.17 limits), numbered per kind with "yours" or "written by the model"; every line escaped as `doctor` does. (3) **Edit document:** YAML with exactly `language`, `files` (1–50), `invalid` and `valid` (lists of strings, any count), read data only with the rule-file YAML rules (`WordsExamplesDocument`, `Tenet.Checks/RuleFiles`; errors `ExampleInvalid`, never echoing a value); behind a new Core interface `IWordsExamplesDocument`, in the SPEC §6 table. Limits stay with the run (P3-11 p, t). (4) **After an edit:** a saved, readable edit shows the examples again and asks again (an edit is not a confirmation); an unchanged file, an editor failure, `$EDITOR` unset or a document that does not read prints one line and asks again with the examples as they were. (5) **Sources:** edited values are redacted; an example equal to one of the same kind before the edit keeps its source, any other is `developer` (P3-11 i). (6) **Terminal:** interactive means standard input and output are not redirected (`Console.IsInputRedirected`, `IsOutputRedirected`); message `tenet: learn --rule needs an interactive terminal, because you confirm the examples there; nothing was sent.` (exit 2). (7) A refused argument (blank statement, missing, linked or over-long example file) prints `tenet: learn --rule: <reason>` (exit 2). (8) **Fix validation (W4-e):** `FixValidator.ValidateWithValidCasesAsync`, the same additive member T3.13 adds for imported rules, so the two merge into one; its refusal names the example by its label: "The fix does not turn invalid_1 into a valid case."; C4.md gains one sentence saying how a words fix is checked (its prompt version changes) | SPEC §6, §7.17 |
+
+Still open for the owner:
+
+- **A bare-name `$EDITOR`.** G4-b and SPEC §7.13 say `$EDITOR` is looked up by `IExecutableLocator` in the `PATH` folders
+  only. `ExternalTextEditor` (T3.9) does not do that: it passes the value of `$EDITOR` to `Process.Start` as it is, so a
+  bare name such as `vim` can be found in the current folder, often the repository root, before `PATH`. T3.11b adds a
+  second caller (`tenet learn --rule`) and does not change that code. The owner decides how and when it is fixed.
+
+## Decided by the owner on 2026-12-31 (T3.13 review, branch `task/T3.13`): P3-13-r
+
+The owner approved `task/T3.13` for merging once its CI is green, and accepted three choices the agent had made where
+P3-13 and SPEC §7.20 were silent.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| P3-13-r | (owner, 2026-12-31) (1) `tenet rule import` opens the database (creating or migrating it) before it reads the pack, so a pack that cannot be read may leave a new, empty `.tenet/tenet.db`; still exit 2 with no candidate stored. (2) `tenet rule export` with an invalid repo config exits 2 and writes nothing. (3) `tenet rule export` redacts a rule's `fix` without a warning, even when that changes it; only a changed rule object is refused | SPEC §7.20 |
+
+T4.14's network-test harness runs `rule export` and `rule import` too (W4-f T4.14-2); T4.14, merged second, added them
+(T4.14-7).
 
 ## Decided by the owner on 2026-12-31 (approval writes the fix, agent's choices, branch `fix/approval-writes-fix`): W4-e-a
 
@@ -139,6 +170,36 @@ extend T4.14-1 and T4.14-2 of W4-f below.
 | T4.14-3 | (owner, 2026-12-18) The runtime trace is `strace -f -e trace=connect,sendto,sendmsg,sendmmsg,io_uring_setup`. Any `connect`, `sendto`, `sendmsg` or `sendmmsg` whose line carries an `sa_family=AF_INET` or `AF_INET6` address counts (an unconnected UDP datagram and TCP Fast Open through `sendto` with `MSG_FASTOPEN` included); any `io_uring_setup` fails the test; `AF_UNIX` (and `AF_NETLINK`) stay excluded. Parser unit tests cover each call, and a positive control has a grandchild (bash, then `python3`, present on every Ubuntu runner) send an unconnected UDP datagram with `sendto` and with `sendmsg` | A connect-only trace misses sends that need no connect, and an io_uring could send with no traced call | SPEC §7.23 |
 | T4.14-4 | (owner, 2026-12-18) The static scan also names `ChatClient`, `EmbeddingClient`, `ResponsesClient` (corrected by the owner, 2026-12-24: the first text named `OpenAIResponseClient`, which OpenAI 2.14.0 does not have), `ClientPipeline`, `HttpListener` and `SslStream`, as whole words, so Tenet's `IChatClient`, `AnthropicChatClient` and `ChatClientFactory` do not match (checked against the real source); it scans inside the holes of interpolated strings (`$"…"`, `$@"…"`, `@$"…"`, raw `$"""…"""` and `$$"""…"""`), so `$"{new HttpClient()}"` is not hidden; a planted-line test case for each | An OpenAI sub-client or pipeline makes its own HttpClient; a hole is code | SPEC §7.23 |
 | T4.14-5 | (owner, 2026-12-18) Each traced step is checked by one real effect, not only its exit code: session-start registers the session (with the transcript's model), model-switch stores the new model, post-tool-use and stop store the transcript's lines and stop ends the session, post-commit records the commit, `doctor` prints its passing `rule-tests` line (and names it in JSON). pre-commit has no work until T4.6, so for now its effect is that it says nothing; T4.6 replaces that with its checks. The trace also runs `backtest`, `rule test`, `wrong`, `rule mode`, plain `sync` and, last, `uninstall`, each with a checked effect | A verb that stopped early would otherwise pass without having done the work the trace is meant to watch | SPEC §7.23; PLAN T4.14 |
+
+## Decided by the owner on 2026-12-18 (T5.2 `tenet profiles` output questions, branch `task/T5.2`): T5.2-5 … T5.2-13
+
+Building `tenet profiles` on W4-f T5.2-2 … T5.2-4 needed the answers below, where SPEC §7.9 was silent. The agent asked
+eight questions (Q1 … Q8), each with a recommendation; the owner accepted all eight recommendations on 2026-12-18.
+T5.2-13 answers finding F1 of the independent review of `task/T5.2`.
+
+| # | Decision | Reason | Recorded in |
+|---|---|---|---|
+| T5.2-5 | (owner, 2026-12-18) Text header `tenet: model profiles over the last <n> days.` on its own line; per model a line with the model name, its rows indented by 2 spaces, one blank line between blocks | T5.2-3 said "printed in the header" but gave no text; the `tenet:` prefix of the other verbs | SPEC §7.9 (Details) |
+| T5.2-6 | (owner, 2026-12-18) Text `last <date>` is `yyyy-MM-dd` in UTC; JSON `last_seen` is the full ISO 8601 UTC time (`O`, §5.7) | People read a date; scripts lose no detail, and JSON v1 is frozen | SPEC §7.9 (Details) |
+| T5.2-7 | (owner, 2026-12-18) Rule rows within a model in ordinal order of rule id | Stable from run to run; the sort by breaks belongs to the handoff (T5.5-1) | SPEC §7.9 (Details) |
+| T5.2-8 | (owner, 2026-12-18) Every rule id with a break in the window is shown, whatever its rule file says now (deleted, renamed, not loading, `off`); no rule file is read. Differs from the scorecard, whose per-rule rows are only for rules that load now (T5.6-2) | The profile is history; one fewer way to fail | SPEC §7.9 (Details) |
+| T5.2-9 | (owner, 2026-12-18) `--model <name>` with no data for that model prints `tenet: no profile data for model <escaped name>.`, exit 0; an empty or blank `--model` is a usage error, exit 2 | The user sees the filter applied, which helps with a mistyped name | SPEC §7.9 (Details) |
+| T5.2-10 | (owner, 2026-12-18) `--format json` with no data prints `{"version":1,"window_days":n,"models":[]}`, exit 0 | A script always gets valid JSON v1 | SPEC §7.9 (Details) |
+| T5.2-11 | (owner, 2026-12-18) The database as in `tenet rule mode` / `wrong`: never created, migrations applied on open, the §5.7 checks; a setup refusal (tracked, linked, nested, newer) is exit 2, busy or another database failure exit 1; a missing native SQLite library stays exit 3 | Matches the closest read verbs; busy is not an internal failure | SPEC §7.9 (Details) |
+| T5.2-12 | (owner, 2026-12-18) T5.2 does not accept `--scorecard`, so the parser refuses it (exit 2); T5.6 adds it | No placeholder (R-SCOPE, no dead code); as W4-f T4.14-2 | SPEC §7.9 (Details); PLAN T5.6 |
+| T5.2-13 | (owner, 2026-12-18) A false-alarm mark (`wrong`, `not_wanted`, `suppressed`, `bypassed`) on any warn or block row of a (rule, file, `content_hash`) group in the window excludes that break from **every** model's profile, whatever the marked row's model (`unknown` included): the same grouping rule health uses. Resolves the wording of W4-f T4.10-2 ("the same grouping for profiles") against T5.2-2 ("distinct (model, rule, file, `content_hash`)"): breaks are still counted per model, the false-alarm test is per (rule, file, `content_hash`) | A `tenet wrong` on a pre-commit or `check` row attributed `unknown` left the hook row of the same break counted against its model; one mark should clear the break everywhere, as it does for health | SPEC §7.9 (Details) |
+
+## Decided by the owner on 2026-12-31 (YAML anchors and aliases, branch `fix/config-yaml-aliases`): YAML-1, YAML-2
+
+The review of the YamlDotNet 18.1.2 update (9bddbc8) found two problems that the update does not fix. An 876-character
+`.tenet/config.yml` whose aliases double at each step, used as a key, keeps `tenet check` busy without end (hashing the
+key walks every shared alias again, 2^40 steps). An alias to the root, in `config.yml` or `installed.yml`, is an
+internal error (`InvalidCastException`, exit 3) instead of a config error.
+
+| # | Decision | Reason | Recorded in |
+|---|---|---|---|
+| YAML-1 | (owner, 2026-12-31) A YAML anchor or alias anywhere in `.tenet/config.yml` or `.tenet/installed.yml` is refused, as in rule files (P3-1), in the flat pass over the parser events before the tree is built. In `config.yml` it is a config error (exit 2); `installed.yml` is then not a record Tenet wrote. The message gives line and column, never the name or a value. Explicit tags are not part of the decision and are handled as before. This can reject a config accepted before, so it is a breaking change of the config format (R-VER-2), allowed before 1.0 in a minor version (R-VER-3); no version has been released yet, so there is no deprecation period (R-VER-4) | A repository is untrusted (hard rule 12a); no config needs aliases | SPEC §5.2, §7.11; CHANGELOG |
+| YAML-2 | (owner, 2026-12-31) The user config refuses anchors and aliases too. It is read by the same `ConfigYamlFile`, and SPEC §5.2 already gives both config files the same limits. The alternative, still accepting them in the user config, needs a separate switch in the shared reader and keeps the endless run and the internal error there | One rule for every config file is the simplest behaviour | SPEC §5.1 (by reference), §5.2; CHANGELOG |
 
 ## Decided by the owner on 2026-12-15 (T4.5 agent's choices and review, branch `task/T4.5`): T4.5-a
 
@@ -364,6 +425,20 @@ for `merge/queue`.
 | # | Decision | Recorded in |
 |---|---|---|
 | W-c | (owner, 2026-12-14) Before a commit, an agent runs `dotnet build` (zero warnings) and the tests of every test project the change touches, plus the architecture test; all must pass. The full `dotnet test` then runs in CI: on the pushed branch before review or merge, and on `merge/queue` before `main` moves. Nothing reaches `main` without a green full suite on all three operating systems. A failing or newly skipped test is never ignored wherever it shows, and R-TEST-8 is unchanged: no test is deleted, skipped or weakened to get a green build | RULES.md R-TEST-9; AGENTS.md rule 13 and §4; `tenet-verify` skill step 2 |
+
+## Decided by the owner on 2026-12-14 (T3.13, rule packs): P3-13
+
+T3.13 stopped before any code (S-11): SPEC §5.8 and §7.20 were silent on the pack name of an export, the exit codes of
+`tenet rule export`, where an unreadable pack ends and a refused rule begins, links, repeated ids, per-rule limits, the
+ids an imported rule must not take, the fix validation of an imported rule and the output of `tenet rule import`; and
+§5.4 (0 valid test cases allowed) conflicted with DECISIONS P3-4 e (an imported candidate needs a valid example). The
+owner accepted all ten recommendations.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| P3-13 | (owner, 2026-12-14) (1) **No valid test case.** Export writes such a rule, with a warning on stderr; import refuses that rule with a reason (P3-4 e stands). (2) **Pack name** = the `--out` file name without its extension; not a slug is exit 2. (3) **Export:** exit 0 written; 1, nothing written, for an unknown id, a rule file or test file that is missing or does not load, a pack over 1 MiB, an `--out` that is a link, or a failed write; 2 for usage (an id that is not a slug, no ids, no `--out`, a name that is not a slug); 3 internal. All or nothing; a repeated id counts once; rules in ordinal id order (R-CODE-12); every mode is exported, `off` included; `exported_at` is the `IClock` UTC date; every text, glob and test case is redacted again on export, and a rule object that would change under redaction is refused (exit 1). `--out` is resolved against the working folder and may be outside the repository; an existing file is replaced by a whole-file write (§5.7); its folder is not created. (4) **Exit 2 vs a refused rule.** Anything outside the items of `rules` makes the pack unreadable (exit 2, nothing stored): over 1 MiB, a reported length of 0, not UTF-8 (a leading byte order mark is dropped), not one YAML document whose root is a mapping, an anchor, alias or explicit tag, more than 32 nesting levels, a top-level key unknown or missing, `version` other than 1, `name` not a slug, `exported_at` not a `yyyy-MM-dd` date, `rules` not a list of 1–500 entries. Any problem inside one item, unknown keys and an item that is not a mapping included, refuses only that rule. (5) **A linked pack** (the file itself a symbolic link, junction or other reparse point) is refused, exit 2. (6) **A repeated id** in one pack refuses every rule with that id. (7) **Per rule:** exactly `id`, `summary`, `rationale`, `check`, `message`, `tests`; `check` needs `engine`, `language`, `files`, `rule`, and `fix` is optional (§5.3 rules); `tests` needs `valid` and `invalid` with the §5.4 case limits (0–100 valid and 1–100 invalid cases, each ≤ 64 KiB of UTF-8, only LF, CR and tab as control characters); at most 500 rules (more is exit 2). (8) **Ids taken here:** the loaded rule files, the valid `<id>.yml` names of rule files that do not load, every proposed candidate and the ids given earlier in the same import; `UniqueRuleId.Choose` picks the suffix. A rules folder that cannot be read (a link, more than 500 files) is exit 2, nothing stored. (9) **Fix validation of an imported rule:** each fixed invalid case must equal, after whitespace normalisation, any one of the rule's valid cases (an additive valid-set variant of `FixValidator`; learned rules are unchanged); reasons name cases `invalid case <n>` / `valid case <n>`. (10) **Failures and output:** a check engine, git or backtest failure, or a busy database, stops the import with exit 3; candidates already stored stay (each in its own transaction). One line per rule: a refused rule by its 1-based position, with its id only when the id is a slug, and the reason; a stored one with its candidate id and rule id; a dropped fix with its reason. Repository and pack text is escaped as in `doctor` (§7.14). Text output only. A linked or newer database is exit 2, as for the other verbs | SPEC §5.8, §7.20 |
+
+Still open: none.
 
 ## Decided by the owner on 2026-12-14 (merge-queue answers for G4-b, G3-b, T3.9, T3.11b, T4.1, T4.3): W4-e
 
