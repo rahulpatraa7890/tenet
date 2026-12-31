@@ -1,0 +1,2 @@
+# Fixture bytes must be the same on every OS, so line and column numbers match (R-TEST-10).
+*.yml text eol=lf

@@ -23,6 +23,18 @@ Still open for the owner:
   bare name such as `vim` can be found in the current folder, often the repository root, before `PATH`. T3.11b adds a
   second caller (`tenet learn --rule`) and does not change that code. The owner decides how and when it is fixed.
 
+## Decided by the owner on 2026-12-31 (T3.13 review, branch `task/T3.13`): P3-13-r
+
+The owner approved `task/T3.13` for merging once its CI is green, and accepted three choices the agent had made where
+P3-13 and SPEC §7.20 were silent.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| P3-13-r | (owner, 2026-12-31) (1) `tenet rule import` opens the database (creating or migrating it) before it reads the pack, so a pack that cannot be read may leave a new, empty `.tenet/tenet.db`; still exit 2 with no candidate stored. (2) `tenet rule export` with an invalid repo config exits 2 and writes nothing. (3) `tenet rule export` redacts a rule's `fix` without a warning, even when that changes it; only a changed rule object is refused | SPEC §7.20 |
+
+Still owed: T4.14's network-test harness is not on `main` yet. Whichever of T3.13 and T4.14 merges second adds
+`rule export` and `rule import` to it (W4-f T4.14-2).
+
 ## Decided by the owner on 2026-12-31 (approval writes the fix, agent's choices, branch `fix/approval-writes-fix`): W4-e-a
 
 The T3.9 follow-up of W4-e needed the choices below, where the documents are silent. The owner approved the branch on
@@ -392,6 +404,20 @@ for `merge/queue`.
 | # | Decision | Recorded in |
 |---|---|---|
 | W-c | (owner, 2026-12-14) Before a commit, an agent runs `dotnet build` (zero warnings) and the tests of every test project the change touches, plus the architecture test; all must pass. The full `dotnet test` then runs in CI: on the pushed branch before review or merge, and on `merge/queue` before `main` moves. Nothing reaches `main` without a green full suite on all three operating systems. A failing or newly skipped test is never ignored wherever it shows, and R-TEST-8 is unchanged: no test is deleted, skipped or weakened to get a green build | RULES.md R-TEST-9; AGENTS.md rule 13 and §4; `tenet-verify` skill step 2 |
+
+## Decided by the owner on 2026-12-14 (T3.13, rule packs): P3-13
+
+T3.13 stopped before any code (S-11): SPEC §5.8 and §7.20 were silent on the pack name of an export, the exit codes of
+`tenet rule export`, where an unreadable pack ends and a refused rule begins, links, repeated ids, per-rule limits, the
+ids an imported rule must not take, the fix validation of an imported rule and the output of `tenet rule import`; and
+§5.4 (0 valid test cases allowed) conflicted with DECISIONS P3-4 e (an imported candidate needs a valid example). The
+owner accepted all ten recommendations.
+
+| # | Decision | Recorded in |
+|---|---|---|
+| P3-13 | (owner, 2026-12-14) (1) **No valid test case.** Export writes such a rule, with a warning on stderr; import refuses that rule with a reason (P3-4 e stands). (2) **Pack name** = the `--out` file name without its extension; not a slug is exit 2. (3) **Export:** exit 0 written; 1, nothing written, for an unknown id, a rule file or test file that is missing or does not load, a pack over 1 MiB, an `--out` that is a link, or a failed write; 2 for usage (an id that is not a slug, no ids, no `--out`, a name that is not a slug); 3 internal. All or nothing; a repeated id counts once; rules in ordinal id order (R-CODE-12); every mode is exported, `off` included; `exported_at` is the `IClock` UTC date; every text, glob and test case is redacted again on export, and a rule object that would change under redaction is refused (exit 1). `--out` is resolved against the working folder and may be outside the repository; an existing file is replaced by a whole-file write (§5.7); its folder is not created. (4) **Exit 2 vs a refused rule.** Anything outside the items of `rules` makes the pack unreadable (exit 2, nothing stored): over 1 MiB, a reported length of 0, not UTF-8 (a leading byte order mark is dropped), not one YAML document whose root is a mapping, an anchor, alias or explicit tag, more than 32 nesting levels, a top-level key unknown or missing, `version` other than 1, `name` not a slug, `exported_at` not a `yyyy-MM-dd` date, `rules` not a list of 1–500 entries. Any problem inside one item, unknown keys and an item that is not a mapping included, refuses only that rule. (5) **A linked pack** (the file itself a symbolic link, junction or other reparse point) is refused, exit 2. (6) **A repeated id** in one pack refuses every rule with that id. (7) **Per rule:** exactly `id`, `summary`, `rationale`, `check`, `message`, `tests`; `check` needs `engine`, `language`, `files`, `rule`, and `fix` is optional (§5.3 rules); `tests` needs `valid` and `invalid` with the §5.4 case limits (0–100 valid and 1–100 invalid cases, each ≤ 64 KiB of UTF-8, only LF, CR and tab as control characters); at most 500 rules (more is exit 2). (8) **Ids taken here:** the loaded rule files, the valid `<id>.yml` names of rule files that do not load, every proposed candidate and the ids given earlier in the same import; `UniqueRuleId.Choose` picks the suffix. A rules folder that cannot be read (a link, more than 500 files) is exit 2, nothing stored. (9) **Fix validation of an imported rule:** each fixed invalid case must equal, after whitespace normalisation, any one of the rule's valid cases (an additive valid-set variant of `FixValidator`; learned rules are unchanged); reasons name cases `invalid case <n>` / `valid case <n>`. (10) **Failures and output:** a check engine, git or backtest failure, or a busy database, stops the import with exit 3; candidates already stored stay (each in its own transaction). One line per rule: a refused rule by its 1-based position, with its id only when the id is a slug, and the reason; a stored one with its candidate id and rule id; a dropped fix with its reason. Repository and pack text is escaped as in `doctor` (§7.14). Text output only. A linked or newer database is exit 2, as for the other verbs | SPEC §5.8, §7.20 |
+
+Still open: none.
 
 ## Decided by the owner on 2026-12-14 (merge-queue answers for G4-b, G3-b, T3.9, T3.11b, T4.1, T4.3): W4-e
 

@@ -49,6 +49,17 @@ internal sealed class RuleFileLabel
         "the file",
         "a rule file");
 
+    /// <summary>
+    /// The label of a rule pack (SPEC.md §5.8): its errors are ConfigInvalid and name a line and a column of the pack,
+    /// never the path the developer gave or a value.
+    /// </summary>
+    public static RuleFileLabel ForPack() => new(
+        "the pack",
+        ErrorCode.ConfigInvalid,
+        "A rule pack holds only the fields of SPEC.md §5.8 (FR-25).",
+        "the pack",
+        "a rule pack");
+
     /// <summary>The label of a generated candidate: its errors are RuleInvalid (SPEC.md §6, <c>ICandidateRuleParser</c>).</summary>
     public static RuleFileLabel ForCandidate() =>
         new("the generated rule", ErrorCode.RuleInvalid, RuleFileFormat, "the generated rule", "the generated rule");
