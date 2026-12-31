@@ -3,7 +3,8 @@ using Tenet.Hooks.Bypass;
 namespace Tenet.Hooks.Tests.Bypass;
 
 /// <summary>
-/// A shell command that skips hooks through a variable (SPEC.md §7.16, DECISIONS T4.7-1): <c>HUSKY=0</c>, or the
+/// A shell command that skips hooks through a variable (SPEC.md §7.16, DECISIONS T4.7-1): <c>HUSKY=0</c>, <c>LEFTHOOK=0</c>
+/// or <c>LEFTHOOK=false</c>, or the
 /// <c>GIT_CONFIG_*</c> variables setting <c>core.hooksPath</c>. Matched in the text read as for <c>TENET_BYPASS</c>.
 /// </summary>
 public sealed class HookSkippingVariableTests
@@ -25,6 +26,10 @@ public sealed class HookSkippingVariableTests
     [InlineData("export LEFTHOOK=0; git commit -m test")]
     [InlineData("$env:LEFTHOOK = \"0\"; git commit -m test")]
     [InlineData("${env:LEFTHOOK}=0")]
+    // DECISIONS T4.7-7: lefthook takes false as it takes 0.
+    [InlineData("LEFTHOOK=false git commit -m test")]
+    [InlineData("export LEFTHOOK='false' && git commit -m test")]
+    [InlineData("$env:LEFTHOOK = \"false\"; git commit -m test")]
     [InlineData("bash -c 'HUSKY=0 git commit -m test'")]
     // GIT_CONFIG_COUNT / GIT_CONFIG_KEY_<n> and GIT_CONFIG_PARAMETERS set core.hooksPath without -c.
     [InlineData("GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m test")]
@@ -42,6 +47,10 @@ public sealed class HookSkippingVariableTests
     [InlineData("HUSKY=0x git commit -m test")]
     [InlineData("HUSKY_SKIP_HOOKS=0 git commit -m test")]
     [InlineData("LEFTHOOK=1 git commit -m test")]
+    [InlineData("LEFTHOOK=true git commit -m test")]
+    [InlineData("LEFTHOOK=falsey git commit -m test")]
+    // husky's only switch is 0.
+    [InlineData("HUSKY=false git commit -m test")]
     [InlineData("LEFTHOOK_QUIET=0 git commit -m test")]
     [InlineData("lefthook run pre-commit")]
     [InlineData("MY_HUSKY=0 git commit -m test")]

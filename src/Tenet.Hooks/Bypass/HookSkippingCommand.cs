@@ -16,10 +16,14 @@ internal static class HookSkippingCommand
     /// <summary>How many shell wrappers inside one another are read; one more is found as skipping hooks.</summary>
     public const int MaxWrapperDepth = 4;
 
-    // Words before a command that leave the command it runs unchanged; the options right after them are skipped too.
+    // Words before a command, in either shell, that leave the command it runs unchanged; the options right after them are
+    // skipped too. `return` and `.` run one in PowerShell only.
     private static readonly FrozenSet<string> PrefixWords =
-        new[] { "{", "!", "if", "then", "else", "elif", "do", "while", "until", "time", "command", "exec", "nohup", "env" }
-            .ToFrozenSet(StringComparer.Ordinal);
+        new[]
+        {
+            "{", "!", "if", "then", "else", "elif", "do", "while", "until", "time", "command", "builtin", "coproc", "exec",
+            "nohup", "env", "return", ".",
+        }.ToFrozenSet(StringComparer.Ordinal);
 
     private static readonly SearchValues<char> AssignmentNameCharacters =
         SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_");

@@ -4,17 +4,19 @@ namespace Tenet.Hooks.Bypass;
 
 /// <summary>
 /// Finds hook skipping in the arguments of one <c>git</c> command (SPEC.md §7.16, FR-21), read as git reads them:
-/// <c>-n</c> among other short options in one word (<c>-an</c>), an unambiguous abbreviation of <c>--no-verify</c>, git's
+/// <c>-n</c> where it is the short form of <c>--no-verify</c> (<c>commit</c> and <c>am</c>), also among other short options
+/// in one word (<c>-an</c>), an unambiguous abbreviation of <c>--no-verify</c>, git's
 /// own options before the subcommand, and values that only look like options (<c>-m -n</c>, <c>-mn</c>) or paths after
 /// <c>--</c> are not options. git's own option <c>-c</c> or <c>--config-env</c> setting <c>core.hooksPath</c> is found
-/// whatever the subcommand (DECISIONS T4.7-1), and so is <c>git config</c> writing it (T4.7-5).
+/// whatever the subcommand (DECISIONS T4.7-1), and so is <c>git config</c> writing or removing it (T4.7-5,
+/// T4.7-7).
 /// </summary>
 internal static class GitArguments
 {
     private const string ConfigEnvironmentPrefix = "--config-env=";
 
-    // git reads an unambiguous prefix of a long option as the option; `--no-ver` could also be `--no-verbose`, which both
-    // commit and push have, so git refuses it and nothing is committed or pushed.
+    // git reads an unambiguous prefix of a long option as the option; `--no-ver` could also be `--no-verbose`, which
+    // commit, push and rebase have, so git refuses it and nothing happens.
     private static readonly FrozenSet<string> NoVerify =
         new[] { "--no-veri", "--no-verif", "--no-verify" }.ToFrozenSet(StringComparer.Ordinal);
 
@@ -31,21 +33,54 @@ internal static class GitArguments
         {
             "--message", "--file", "--reuse-message", "--reedit-message", "--fixup", "--squash", "--author", "--date",
             "--template", "--cleanup", "--trailer", "--pathspec-from-file",
-        }.ToFrozenSet(StringComparer.Ordinal));
+        }.ToFrozenSet(StringComparer.Ordinal),
+        NoVerify);
 
     // At git push, -n is --dry-run, which skips no hook.
     private static readonly Subcommand Push = new(
         SkipsHooksShort: null,
         ShortWithValue: "o",
         ShortWithStuckValue: "",
-        LongWithValue: new[] { "--push-option", "--repo", "--receive-pack", "--exec" }.ToFrozenSet(StringComparer.Ordinal));
+        LongWithValue: new[] { "--push-option", "--repo", "--receive-pack", "--exec" }.ToFrozenSet(StringComparer.Ordinal),
+        NoVerify);
+
+    // At git merge and git rebase, -n is --no-stat. Merge also has --no-verify-signatures, so it takes no abbreviation.
+    private static readonly Subcommand Merge = new(
+        SkipsHooksShort: null,
+        ShortWithValue: "mFsX",
+        ShortWithStuckValue: "S",
+        LongWithValue: new[] { "--message", "--file", "--strategy", "--strategy-option", "--into-name", "--cleanup" }
+            .ToFrozenSet(StringComparer.Ordinal),
+        new[] { "--no-verify" }.ToFrozenSet(StringComparer.Ordinal));
+
+    private static readonly Subcommand Rebase = new(
+        SkipsHooksShort: null,
+        ShortWithValue: "CxsX",
+        ShortWithStuckValue: "Sr",
+        LongWithValue: new[] { "--onto", "--exec", "--strategy", "--strategy-option", "--whitespace", "--empty", "--trailer" }
+            .ToFrozenSet(StringComparer.Ordinal),
+        NoVerify);
+
+    // git am has no other option that starts with --no-v.
+    private static readonly Subcommand Am = new(
+        SkipsHooksShort: 'n',
+        ShortWithValue: "Cp",
+        ShortWithStuckValue: "S",
+        LongWithValue: new[]
+        {
+            "--directory", "--exclude", "--include", "--whitespace", "--patch-format", "--quoted-cr", "--empty", "--resolvemsg",
+        }.ToFrozenSet(StringComparer.Ordinal),
+        NoVerify.Concat(["--no-v", "--no-ve", "--no-ver"]).ToFrozenSet(StringComparer.Ordinal));
 
     private static readonly FrozenDictionary<string, Func<IReadOnlyList<string>, bool>> Subcommands =
         new Dictionary<string, Func<IReadOnlyList<string>, bool>>(StringComparer.Ordinal)
         {
             ["commit"] = Commit.SkipsHooks,
             ["push"] = Push.SkipsHooks,
-            ["config"] = GitConfigArguments.WriteHooksPath,
+            ["merge"] = Merge.SkipsHooks,
+            ["rebase"] = Rebase.SkipsHooks,
+            ["am"] = Am.SkipsHooks,
+            ["config"] = GitConfigArguments.ChangeHooksPath,
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
     /// <summary>True when git, called with <paramref name="arguments"/>, skips its hooks.</summary>
@@ -90,7 +125,9 @@ internal static class GitArguments
     /// <param name="ShortWithValue">Short options whose value is the rest of the word, or else the next word.</param>
     /// <param name="ShortWithStuckValue">Short options whose optional value is the rest of the word.</param>
     /// <param name="LongWithValue">Long options whose value, written without <c>=</c>, is the next word.</param>
-    private sealed record Subcommand(char? SkipsHooksShort, string ShortWithValue, string ShortWithStuckValue, FrozenSet<string> LongWithValue)
+    /// <param name="NoVerify"><c>--no-verify</c> and the abbreviations of it that git accepts.</param>
+    private sealed record Subcommand(
+        char? SkipsHooksShort, string ShortWithValue, string ShortWithStuckValue, FrozenSet<string> LongWithValue, FrozenSet<string> NoVerify)
     {
         /// <summary>True when one of <paramref name="arguments"/>, up to <c>--</c>, skips hooks.</summary>
         public bool SkipsHooks(IReadOnlyList<string> arguments)

@@ -41,6 +41,11 @@ public sealed class BypassGuardHookTests : IDisposable
     [InlineData("HUSKY=0 git commit -m test")]
     [InlineData("LEFTHOOK=0 git commit -m test")]
     [InlineData("git config core.hooksPath /dev/null")]
+    // DECISIONS T4.7-7, T4.7-8.
+    [InlineData("LEFTHOOK=false git commit -m test")]
+    [InlineData("git config --unset core.hooksPath")]
+    [InlineData("git merge --no-verify feature")]
+    [InlineData("git commit -m $'it\\'s' -n")]
     public void FR21_ACommandThatSkipsHooks_IsDenied(string command)
     {
         var (exitCode, stdout, stderr) = PreToolUse(Bash(command));
@@ -84,6 +89,8 @@ public sealed class BypassGuardHookTests : IDisposable
     [InlineData("git commit -m test")]
     [InlineData("git push")]
     [InlineData("git push -n")]
+    [InlineData("git merge -n feature")]
+    [InlineData("git commit -m $'it\\'s: use head -n 5'")]
     [InlineData("npm test")]
     public void FR21_ACommandThatKeepsHooks_IsAllowed_WithNoOutput(string command)
     {

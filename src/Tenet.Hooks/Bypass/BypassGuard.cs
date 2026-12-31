@@ -5,12 +5,13 @@ namespace Tenet.Hooks.Bypass;
 
 /// <summary>
 /// The bypass guard of the <c>pre-tool-use</c> hook (SPEC.md §7.16, FR-21): when <c>hooks.bypass_guard</c> is on, a shell
-/// command that skips git's hooks (a <c>git commit</c> or <c>git push</c> with <c>--no-verify</c>, <c>core.hooksPath</c>
-/// set through <c>git -c</c>, <c>git config</c> or <c>GIT_CONFIG_*</c>, <c>HUSKY=0</c>, <c>LEFTHOOK=0</c>, also inside a
-/// shell wrapper; DECISIONS T4.7-1, T4.7-5), that mentions <c>TENET_BYPASS</c> (the developer's escape hatch, never the
-/// model's; DECISIONS W4-d), or that runs a developer-only <c>tenet</c> verb (DECISIONS W4-f T4.6-1; its own message,
-/// T4.7-6) is denied with a fixed message. It only reads the command: it runs nothing, writes nothing and never answers "allow", so Claude Code's own permission handling
-/// still decides every other call.
+/// command that skips git's hooks (<c>git commit</c>, <c>push</c>, <c>merge</c>, <c>rebase</c> or <c>am</c> with
+/// <c>--no-verify</c>, <c>core.hooksPath</c> changed through <c>git -c</c>, <c>git config</c> or <c>GIT_CONFIG_*</c>, the
+/// switches of husky and lefthook, also inside a shell wrapper; DECISIONS T4.7-1, T4.7-5, T4.7-7), that mentions
+/// <c>TENET_BYPASS</c> (the developer's escape hatch, never the model's; DECISIONS W4-d), or that runs a developer-only
+/// <c>tenet</c> verb (DECISIONS W4-f T4.6-1; its own message, T4.7-6) is denied with a fixed message. It only reads the
+/// command: it runs nothing, writes nothing and never answers "allow", so Claude Code's own permission handling still
+/// decides every other call.
 /// </summary>
 public sealed class BypassGuard
 {

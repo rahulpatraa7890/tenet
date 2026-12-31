@@ -28,6 +28,12 @@ public sealed class BypassGuardTests
     [InlineData("HUSKY=0 git commit -m test")]
     [InlineData("LEFTHOOK=0 git commit -m test")]
     [InlineData("git config core.hooksPath /dev/null")]
+    // DECISIONS T4.7-7.
+    [InlineData("LEFTHOOK=false git commit -m test")]
+    [InlineData("git config --unset core.hooksPath")]
+    [InlineData("git merge --no-verify feature")]
+    [InlineData("git rebase --no-verify main")]
+    [InlineData("git am --no-verify fix.patch")]
     // Both reasons: skipping hooks is the one named.
     [InlineData("git commit -n -m test && tenet fix")]
     [InlineData("TENET_BYPASS=1 tenet fix")]

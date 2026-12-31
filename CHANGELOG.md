@@ -200,25 +200,26 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   git or ast-grep failure or a timeout (60 s per git call and per ast-grep run), 2 for no argument, an unknown rule
   id, a rule file that does not load, no `.tenet/`, an invalid config, or a candidate id (an argument of only digits;
   `tenet: backtest: candidate ids are not supported yet.`).
-- Bypass guard: `tenet hook claude-code pre-tool-use` denies a command of Claude Code's `Bash` or `PowerShell` tool
-  that runs `git commit --no-verify`, `git commit -n` (also among other short options, as in `-an`) or `git push
-  --no-verify`, anywhere in the command line, with `tenet: do not skip hooks. Fix the reported violations, or ask the
-  developer.` A command that mentions `TENET_BYPASS` (in any letter case, also through quotes or escapes) is denied
-  the same way, so the model cannot set your escape hatch itself; this also denies a command that only reads or
-  searches for that name. A command that runs (or mentions) `tenet wrong`, `tenet rule mode`, `tenet review` or `tenet
-  fix` is denied too: only you mark false alarms, change modes, review candidates and apply fixes; a commit message
-  naming one of them is denied as well. Its message is `tenet: only the developer runs this command. Ask them.` Hook
-  skipping without `--no-verify` is denied: `git -c core.hooksPath=…` or `--config-env` with that key, the
-  `GIT_CONFIG_*` variables naming `core.hooksPath`, `git config core.hooksPath <value>` (reading it stays allowed),
-  `HUSKY=0` and `LEFTHOOK=0`; the install form `HUSKY=0 npm ci` is denied too, so run that one yourself. Command
-  substitutions, redirections and here-documents are read as the shell reads them, so a commit message in a
-  here-document may say `-n`. Shell wrappers (`bash -c`, `sh -c`, `zsh`, `fish`, `cmd /c`, `pwsh -Command`, `eval` and
-  similar) are read again, up to 4 deep; a deeper wrapper and PowerShell's `-EncodedCommand` are denied. It answers
-  nothing for any other command, so Claude Code's own permission handling still decides. It reads only
-  `.tenet/config.yml`: no database, log or git process. Turn it off with `hooks.bypass_guard: false`. `tenet init` now
-  writes the Claude Code `PreToolUse` entry (matcher `Bash|PowerShell|Edit|Write`, `"timeout": 2`; an `Edit` or
-  `Write` call gets no answer until the pre-edit warnings come) and records `claude_pre_tool_use_list` in
-  `.tenet/installed.yml`; `tenet doctor` and `tenet uninstall` handle it like the other entries.
+- Bypass guard: `tenet hook claude-code pre-tool-use` denies a command of Claude Code's `Bash` or `PowerShell` tool that
+  runs `git commit --no-verify`, `git commit -n` (also among other short options, as in `-an`) or `--no-verify` at
+  `git push`, `git merge`, `git rebase` or `git am` (at `git am` also `-n`), anywhere in the command line, with
+  `tenet: do not skip hooks. Fix the reported violations, or ask the developer.` A command that mentions
+  `TENET_BYPASS` (in any letter case, also through quotes or escapes) is denied the same way, so the model cannot set
+  your escape hatch itself; this also denies a command that only reads or searches for that name. A command that runs
+  (or mentions) `tenet wrong`, `tenet rule mode`, `tenet review` or `tenet fix` is denied too: only you mark false
+  alarms, change modes, review candidates and apply fixes; a commit message naming one of them is denied as well. Its
+  message is `tenet: only the developer runs this command. Ask them.` Hook skipping without `--no-verify` is denied:
+  `git -c core.hooksPath=…` or `--config-env` with that key, the `GIT_CONFIG_*` variables naming `core.hooksPath`,
+  `git config core.hooksPath <value>` or `--unset` (reading it stays allowed), `HUSKY=0`, `LEFTHOOK=0` and
+  `LEFTHOOK=false`; the install form `HUSKY=0 npm ci` is denied too, so run that one yourself. Command substitutions,
+  redirections and here-documents are read as the shell reads them, so a commit message in a here-document may say
+  `-n`. Shell wrappers (`bash -c`, `sh -c`, `zsh`, `fish`, `cmd /c`, `pwsh -Command`, `eval` and similar) are read
+  again, up to 4 deep; a deeper wrapper and PowerShell's `-EncodedCommand` are denied. It answers nothing for any
+  other command, so Claude Code's own permission handling still decides. It reads only `.tenet/config.yml`: no
+  database, log or git process. Turn it off with `hooks.bypass_guard: false`. `tenet init` now writes the Claude Code
+  `PreToolUse` entry (matcher `Bash|PowerShell|Edit|Write`, `"timeout": 2`; an `Edit` or `Write` call gets no answer
+  until the pre-edit warnings come) and records `claude_pre_tool_use_list` in `.tenet/installed.yml`; `tenet doctor`
+  and `tenet uninstall` handle it like the other entries.
 - `tenet review` shows each rule candidate waiting for review, oldest first: its summary, rationale, check, message,
   origin, backtest numbers, the corrections or examples it came from (at most 20 lines each) and any conflict with an
   approved rule, every line escaped for the terminal. Answer `a` approve, `e` edit, `r` reject, `s` skip or `q` quit;

@@ -5,7 +5,8 @@ namespace Tenet.Hooks.Tests.Bypass;
 
 /// <summary>
 /// Which shell commands skip git's hooks (SPEC.md §7.16, FR-21): a <c>git commit</c> with <c>--no-verify</c> or
-/// <c>-n</c>, or a <c>git push</c> with <c>--no-verify</c>, wherever it stands in the command line.
+/// <c>-n</c>, or a <c>git push</c>, <c>merge</c>, <c>rebase</c> or <c>am</c> with <c>--no-verify</c>, wherever it stands in
+/// the command line.
 /// </summary>
 public sealed class HookSkippingCommandTests
 {
@@ -54,6 +55,8 @@ public sealed class HookSkippingCommandTests
     [InlineData("if true; then git commit -n -m test; fi")]
     [InlineData("{ git commit -n -m test; }")]
     [InlineData("! git commit -n -m test")]
+    [InlineData("coproc git commit -n -m test")]
+    [InlineData("builtin command git commit -n -m test")]
     // The git executable named by a path.
     [InlineData("/usr/bin/git commit -n -m test")]
     [InlineData("\"C:\\Program Files\\Git\\cmd\\git.exe\" commit --no-verify -m test")]
@@ -79,12 +82,9 @@ public sealed class HookSkippingCommandTests
     // At git push, -n is --dry-run: it skips no hook.
     [InlineData("git push -n")]
     [InlineData("git push --dry-run origin main")]
-    // Other subcommands have their own -n and --no-verify meanings.
+    // Other subcommands have their own meaning of -n.
     [InlineData("git add -n .")]
     [InlineData("git clean -n")]
-    [InlineData("git merge --no-verify feature")]
-    [InlineData("git rebase --no-verify main")]
-    [InlineData("git am --no-verify < patch")]
     [InlineData("git log -n 3")]
     [InlineData("git status")]
     [InlineData("git")]
@@ -127,6 +127,51 @@ public sealed class HookSkippingCommandTests
     [InlineData("git -C commit status -n")]
     [InlineData("git -c commit push -n")]
     public void FR21_ACommandThatKeepsHooks_IsNotFound(string command) => Assert.False(HookSkippingCommand.IsIn(command, ShellSyntax.Posix, Token));
+
+    // DECISIONS T4.7-7: --no-verify skips pre-merge-commit and commit-msg at merge, pre-rebase at rebase, and
+    // applypatch-msg and pre-applypatch at am, whose -n is its short form. Abbreviations as git 2.54 accepts them.
+    [Theory]
+    [InlineData("git merge --no-verify feature")]
+    [InlineData("git merge feature --no-verify")]
+    [InlineData("git merge -m \"a message\" --no-verify feature")]
+    [InlineData("git merge -n --no-verify feature")]
+    [InlineData("git rebase --no-verify main")]
+    [InlineData("git rebase --no-veri main")]
+    [InlineData("git rebase -i --onto main --no-verify topic")]
+    [InlineData("git am --no-verify < patch")]
+    [InlineData("git am -n fix.patch")]
+    [InlineData("git am -3n fix.patch")]
+    [InlineData("git am --no-v fix.patch")]
+    [InlineData("git am -p 1 --no-ver fix.patch")]
+    [InlineData("git -C repo merge --no-verify feature")]
+    [InlineData("bash -c 'git rebase --no-verify main'")]
+    public void FR21_AMergeRebaseOrAmThatSkipsHooks_IsFound(string command) =>
+        Assert.True(HookSkippingCommand.IsIn(command, ShellSyntax.Posix, Token));
+
+    [Theory]
+    [InlineData("git merge feature")]
+    [InlineData("git rebase main")]
+    [InlineData("git am fix.patch")]
+    // At merge and rebase, -n is --no-stat.
+    [InlineData("git merge -n feature")]
+    [InlineData("git rebase -n main")]
+    [InlineData("git merge --no-verify-signatures feature")]
+    [InlineData("git merge --verify feature")]
+    // git refuses these as ambiguous (--no-verbose, --no-verify-signatures), so nothing happens.
+    [InlineData("git merge --no-verif feature")]
+    [InlineData("git rebase --no-ver main")]
+    // The words are the value of another option, or come after --.
+    [InlineData("git merge -m --no-verify feature")]
+    [InlineData("git merge --into-name --no-verify feature")]
+    [InlineData("git rebase -x --no-verify main")]
+    [InlineData("git rebase --exec --no-verify main")]
+    [InlineData("git am --directory -n fix.patch")]
+    [InlineData("git am -Sn fix.patch")]
+    [InlineData("git am -- -n")]
+    [InlineData("git merge --abort")]
+    [InlineData("git rebase --continue")]
+    public void FR21_AMergeRebaseOrAmThatKeepsHooks_IsNotFound(string command) =>
+        Assert.False(HookSkippingCommand.IsIn(command, ShellSyntax.Posix, Token));
 
     // DECISIONS T4.7-1: git's own option -c or --config-env setting core.hooksPath skips the hooks, whatever the
     // subcommand.

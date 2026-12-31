@@ -112,6 +112,10 @@ internal sealed class PosixShellReader
             case '\'':
                 ReadSingleQuoted(line);
                 return true;
+            case '$' when IsAt(at + 1, '\''):
+                line.Quote();
+                line.Append(AnsiCQuotedText.Read(text, ref at));
+                return true;
             case '"':
                 at++;
                 line.Quote();

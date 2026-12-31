@@ -5,8 +5,8 @@ namespace Tenet.Hooks.Tests.Bypass;
 
 /// <summary>
 /// How the guard reads a POSIX command line (SPEC.md §7.16, DECISIONS T4.7-4, T4.7-5): command substitutions,
-/// redirections and here-documents neither hide an option nor turn text into one; and <c>git config</c> writing
-/// <c>core.hooksPath</c>.
+/// redirections, here-documents and <c>$'…'</c> neither hide an option nor turn text into one; and <c>git config</c>
+/// writing or removing <c>core.hooksPath</c>.
 /// </summary>
 public sealed class PosixCommandLineTests
 {
@@ -43,6 +43,29 @@ public sealed class PosixCommandLineTests
     [InlineData("git commit -m \"\\$(git commit -n)\"")]
     public void FR21_AnOptionInsideASubstitution_BelongsToItsOwnCommand(string command) => Assert.False(IsIn(command));
 
+    // DECISIONS T4.7-7: in $'…' a backslash escapes the quote, and the $ is not part of the word.
+    [Theory]
+    [InlineData("git commit -m $'it\\'s: use head -n 5'")]
+    [InlineData("git commit -m $'fix: it\\'s \"odd\\n\\nuse -n'")]
+    [InlineData("git commit -m $'a path C:\\\\' && head -n 5 a.txt")]
+    [InlineData("git commit -m $'open -n")]
+    [InlineData("git commit -m $'open -n\\")]
+    [InlineData("git commit -m x --author=$'O\\'Neil -n <o@x>'")]
+    // Not this quoting: inside double quotes, and after an escaped $.
+    [InlineData("git commit -m \"cost $'it\\' -n\"")]
+    [InlineData("echo \\$'a\\' && git commit -m 'b -n'")]
+    public void FR21_AnsiCQuotedText_IsOneWord(string command) => Assert.False(IsIn(command));
+
+    [Theory]
+    [InlineData("git commit -m $'it\\'s' -n")]
+    [InlineData("git commit -m $'a path C:\\\\' -n")]
+    [InlineData("git commit $'-n' -m x")]
+    [InlineData("git commit -m $'' -n")]
+    [InlineData("bash -c $'echo it\\\\\\'s\\ngit commit -n'")]
+    [InlineData("cat <<$'EOF'\nit's\nEOF\ngit commit -n")]
+    [InlineData("echo \"$(git commit -m $'it\\'s' -n)\"")]
+    public void FR21_AnsiCQuotedText_DoesNotHideAnOption(string command) => Assert.True(IsIn(command));
+
     [Theory]
     [InlineData("git commit -m x &>/dev/null --no-verify")]
     [InlineData("git commit -m x &>> log.txt --no-verify")]
@@ -73,6 +96,7 @@ public sealed class PosixCommandLineTests
     [InlineData("git commit -m \"$(cat <<EOF\nfix: read \"head -n 5\" output\nEOF\n)\"")]
     [InlineData("git commit -m \"$(cat <<'EOF'\r\nfix: read \"head -n 5\" output\r\nEOF\r\n)\"")]
     [InlineData("git commit -m \"$(cat <<'EOF'\nread \"head -n 5\"\nEOF)\"")]
+    [InlineData("git commit -m \"$(cat <<'EOF'\nEOF handling (docs)\nread \"head -n 5\"\nEOF\n)\"")]
     [InlineData("cat > docs/x.md <<'EOF'\ngit commit -n\nEOF")]
     [InlineData("cat <<EOF > docs/x.md\ngit commit -n\nEOF\ngit commit -m x")]
     [InlineData("cat <<-\\EOF\n\tgit commit -n\n\tEOF\ngit commit -m x")]
@@ -85,6 +109,8 @@ public sealed class PosixCommandLineTests
     [Theory]
     [InlineData("cat > n.txt <<'EOF'\nIt's done\nEOF\ngit add . && git commit -n -m x")]
     [InlineData("git commit -m \"$(cat <<'EOF'\nan odd \" here\nEOF\n)\" -n")]
+    // bash ends the body at a line of the delimiter and the ) that closes the substitution.
+    [InlineData("git commit -m \"$(cat <<'EOF'\nmessage\nEOF )\" -n")]
     [InlineData("git commit -n -F - <<'EOF'\nmessage\nEOF")]
     [InlineData("git commit -F - <<'EOF' -n\nmessage\nEOF")]
     [InlineData("cat <<'EOF' && git commit -n\ntext\nEOF")]
@@ -119,6 +145,27 @@ public sealed class PosixCommandLineTests
     [InlineData("npm test && git config core.hooksPath $(mktemp -d) && git commit -m x")]
     [InlineData("bash -c 'git config core.hooksPath x'")]
     public void FR21_GitConfigWritingHooksPath_IsFound(string command) => Assert.True(IsIn(command));
+
+    // DECISIONS T4.7-7: removing the value switches off the hooks a hook manager installed through it.
+    [Theory]
+    [InlineData("git config --unset core.hooksPath")]
+    [InlineData("git config --unset-all core.hooksPath")]
+    [InlineData("git config --local --unset CORE.HOOKSPATH")]
+    [InlineData("git config --unset core.hooksPath .husky")]
+    [InlineData("git config --unset -f .git/config core.hooksPath")]
+    [InlineData("git config unset core.hooksPath")]
+    [InlineData("git config unset --all core.hooksPath")]
+    [InlineData("git config unset --local --value .husky core.hooksPath")]
+    [InlineData("git -C repo config --unset core.hooksPath && git commit -m x")]
+    public void FR21_GitConfigRemovingHooksPath_IsFound(string command) => Assert.True(IsIn(command));
+
+    [Theory]
+    [InlineData("git config --unset core.editor")]
+    [InlineData("git config unset core.editor")]
+    [InlineData("git config --unset user.name core.hooksPath")]
+    [InlineData("git config --unset")]
+    [InlineData("git config unset")]
+    public void FR21_GitConfigRemovingAnotherKey_IsNotFound(string command) => Assert.False(IsIn(command));
 
     [Theory]
     [InlineData("git config core.hooksPath")]
@@ -159,6 +206,7 @@ public sealed class PosixCommandLineTests
     [InlineData("$((")]
     [InlineData("<(")]
     [InlineData("\\")]
+    [InlineData("$'\\'")]
     [InlineData("2>&1 ")]
     [InlineData("cat <<A\n$(echo b)\nA\n")]
     [InlineData("bash -c \"")]

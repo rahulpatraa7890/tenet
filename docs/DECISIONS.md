@@ -6,11 +6,12 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
-## Decided by the owner on 2026-12-24 and 2026-12-31 (T4.7 re-review, branch `task/T4.7`): T4.7-3 … T4.7-6
+## Decided by the owner on 2026-12-24 and 2026-12-31 (T4.7 re-review and round 3, branch `task/T4.7`): T4.7-3 … T4.7-10
 
 The T4.7 re-review of `0e55618` (2026-12-24) found that Windows' PowerShell tool was not guarded and that the word reader
-misread ordinary commands in both directions. The owner decided the points below; the exact reading rules the agent
-wrote for them are in SPEC §7.16 and wait for the owner's review of the branch (R-REV-4).
+misread ordinary commands in both directions; the round 3 review of `f6bf1ab` (2026-12-31) approved the rework with
+comments. The owner decided the points below. The owner also approved merging T4.7 after the `$'…'` fix, the merge of
+the queue, an independent review of that merge's resolution and a green CI (2026-12-31).
 
 | # | Decision | Reason | Recorded in |
 |---|---|---|---|
@@ -18,11 +19,14 @@ wrote for them are in SPEC §7.16 and wait for the owner's review of the branch 
 | T4.7-4 | (owner, 2026-12-31) A better but small reader: `$(…)` and backquotes, quoted and unquoted, redirections (also `&>` and leading ones) and here-documents; PowerShell's encoded-command test looks only at PowerShell's own options; `cmd /c` keeps its arguments apart | Normal commits with a here-document message were denied, and real bypasses passed | SPEC §7.16 |
 | T4.7-5 | (owner, 2026-12-31) Also denied: `LEFTHOOK=0`, and `git config` writing a value to `core.hooksPath`; reading the value or listing the config stays allowed | The same class as T4.7-1, and cheap to find | SPEC §7.16, §12 (FR-21) |
 | T4.7-6 | (owner, 2026-12-31) The developer-only `tenet` verbs get their own message: `tenet: only the developer runs this command. Ask them.` | "Do not skip hooks" named neither the cause nor a remedy | SPEC §7.16 |
+| T4.7-7 | (owner, 2026-12-31) Also denied: `LEFTHOOK=false`, `git config --unset core.hooksPath`, and `--no-verify` on `git merge`, `git rebase` and `git am`. Read by the agent as the same decision, because they are the same action in another spelling: `--unset-all` and the newer `git config unset`, git's short form `-n` at `git am`, and the abbreviations git accepts. `-n` at `merge` and `rebase` is `--no-stat` and stays allowed | They skip or switch off the same hooks as the forms already denied | SPEC §7.16, §12 (FR-21) |
+| T4.7-8 | (owner, 2026-12-31) bash's `$'…'` quoting is read (round 3, M1). Fixed with it, being one-line changes: `return` and `.` (PowerShell), `coproc` and `builtin` (bash) before a command, and a here-document that ends at `EOF )` inside `$(…)` (from L1 and L3) | A commit message with `\'` in it could be denied, and an option after one was missed | SPEC §7.16 |
+| T4.7-9 | (owner, 2026-12-31) The reading rules in SPEC §7.16 are approved, with the remaining rare misses and rare wrong denials of round 3 (L1, L2, L4) listed there | The guard is a speed bump; CI is the backstop | SPEC §7.16 |
+| T4.7-10 | (owner, 2026-12-31) No log of denials in v1 | The guard then keeps writing nothing, and opens no database or log | SPEC §7.16 |
 
-**Open, waiting for the owner:** whether a denial is logged. The re-review recommended no log for v1; the owner has not
-decided, so nothing is logged. **Proposed** (not built; listed as known gaps in SPEC §7.16): also deny
-`LEFTHOOK=false`, which switches lefthook off as `0` does, and `git config --unset core.hooksPath`, which switches off
-hooks that a hook manager installed through that key.
+**Not built, for the owner to decide if wanted** (listed as known gaps in SPEC §7.16): `git pull --no-verify`, which
+passes the option on to the merge, and `git config --remove-section core` or `--rename-section`, which remove
+`core.hooksPath` with its whole section.
 
 ## Decided by the owner on 2026-12-18 (T4.7 bypass guard rework, branch `task/T4.7`): T4.7-1, T4.7-2
 
