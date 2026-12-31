@@ -69,6 +69,10 @@ jobs:
 - **`fetch-depth: 2` is required.** The check compares the last commit with the one before it (on a pull request, the
   merge commit with the target branch). With the default depth of 1 the action stops at once and says so; it never
   fetches by itself.
+- **Use it on `pull_request`.** The check covers one commit, `HEAD^1..HEAD`. On a `push` of several commits
+  only the last one is checked, so a violation in an earlier one leaves the job green. On `pull_request_target`,
+  `actions/checkout` checks out the target branch, so the pull request's code is never checked and the job is green too.
+- A job that runs in a container, Alpine included, needs `bash`, `curl` and `git` in the image.
 - Pin the action to a full commit hash, not to a tag or a branch.
 - `version` is the release to run. The action downloads its archive for the runner from this repository's releases and
   runs it only when its SHA-256 matches the release's checksum file. The other input, `tenet-path`, runs a locally

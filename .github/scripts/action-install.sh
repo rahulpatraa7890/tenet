@@ -10,9 +10,12 @@ fail() {
   exit "$1"
 }
 
+# Exit 1 is the check's own result for a violation, so a command that fails unexpectedly never ends the step with it.
+trap 'fail 3 "installing Tenet stopped unexpectedly; see the message above"' ERR
+
 # Git Bash's tar reads the colon of D:\... as a host name, so Windows paths are converted first.
 unix_path() {
-  if command -v cygpath > /dev/null; then cygpath -u "$1"; else printf '%s\n' "$1"; fi
+  if command -v cygpath > /dev/null; then cygpath -u -- "$1"; else printf '%s\n' "$1"; fi
 }
 
 runner_rid() {
@@ -41,9 +44,10 @@ sha256_of() {
   if command -v sha256sum > /dev/null; then sha256sum < "$1"; else shasum -a 256 < "$1"; fi | cut -d ' ' -f 1
 }
 
-# Downloads the file $1 of the release into the work folder.
+# Downloads the file $1 of the release into the work folder. The time limits stop a stalled download (T4.11-a5).
 download() {
-  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 \
+  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+    --connect-timeout 30 --max-time 300 --retry 3 --retry-max-time 300 \
     --output "$work/$1" "https://github.com/rahulpatraa7890/tenet/releases/download/v$TENET_VERSION/$1" ||
     fail 3 "could not download $1 of Tenet $TENET_VERSION"
 }
@@ -63,7 +67,7 @@ work=$(mktemp -d "$(unix_path "$RUNNER_TEMP")/tenet-action-XXXXXX")
 
 if [ -n "$TENET_ARCHIVE" ]; then
   archive=$(unix_path "$TENET_ARCHIVE")
-  name=$(basename "$archive" "$extension")
+  name=$(basename -- "$archive" "$extension")
   if [ ! -f "$archive" ] || ! [[ "$name" =~ ^tenet-[0-9A-Za-z.-]+$ ]]; then
     fail 2 "the input tenet-path is not a tenet-<version>-<rid>$extension file"
   fi

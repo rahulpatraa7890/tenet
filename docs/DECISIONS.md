@@ -6,18 +6,21 @@ as the change it records (RULES.md R-WORK-4). "Recorded in" names the document t
 Status: **Decided** = approved by the owner. **Proposed** = written into the documents on a branch, waiting for the
 owner's approval before merge.
 
-## Branch `task/T4.11` (GitHub Action): T4.11-a1 … T4.11-a4
+## Decided by the owner on 2026-12-31 (GitHub Action, agent's choices and review, branch `task/T4.11`): T4.11-a1 … T4.11-a5
 
-Proposed on 2026-12-31, waiting for the owner. Building the action on T4.11-1 … T4.11-4 and T4.5-1 needed the choices
-below, where the documents are silent. T4.11 stays unticked: no release exists, so the download from GitHub Releases
-has run only against a fake release folder, and the test on a real pull request is the owner's (T4.11-4).
+Building the action on T4.11-1 … T4.11-4 and T4.5-1 needed the choices below, where the documents are silent. The owner
+accepted a1 … a4 and approved the merge on 2026-12-31, after the independent review of 61ac6dd; a5 answers that review's
+findings A5 and A6 and is the agent's choice. T4.11 stays unticked: PLAN gives it no "Done when", so SPEC §7.23 decides,
+and its test on a real pull request, which the owner runs or approves (T4.11-4), has not been run. No release exists, so
+the download has run only against a fake release folder.
 
-| # | Proposal | Reason | Would be recorded in |
+| # | Choice | Reason | Recorded in |
 |---|---|---|---|
-| T4.11-a1 | The published SHA-256 file is `SHA256SUMS` in the `sha256sum` format, as T6.3-a proposes on branch `task/T6.3` (also not decided yet). The action needs exactly one line for its archive; none, two or another format stops it. If the owner names the file differently, only `.github/scripts/action-install.sh`, its tests and README change | §7.23 says "the published SHA-256 file (T6.3)" without a name or format | SPEC §7.23 |
-| T4.11-a2 | The download address is fixed in the action: `https://github.com/rahulpatraa7890/tenet/releases/download/v<version>/`, the tag form of T6.1-3. A fork's copy of the action therefore still downloads this repository's releases | An address taken from the environment could be redirected | SPEC §7.23 |
-| T4.11-a3 | `tenet-path` names a release archive (`tenet-<version>-<rid>.tar.gz`, `.zip` on Windows) and is unpacked without a checksum. Neither input, or both, is an error. A wrong input exits 2; everything else that stops the action before the check exits 3, as `tenet check` would (SPEC §4). The value of an input that is refused is not printed | §7.23 gives the inputs, not their errors; printed text could add a workflow command to the log | SPEC §7.23 |
-| T4.11-a4 | CI also runs the action itself (`uses: ./`, with the job's own AOT build packed as an archive and passed as `tenet-path`) on the three `build and test` runners; `action.yml` is added to CODEOWNERS | Only a runner proves that GitHub accepts the action file; R-REV-4 | `.github/workflows/ci.yml`, `.github/CODEOWNERS` |
+| T4.11-a1 | (owner, 2026-12-31) The published SHA-256 file is `SHA256SUMS` in the `sha256sum` format; this also settles T6.3-a (branch `task/T6.3`). The action needs exactly one line for its archive; none, two or another format stops it | §7.23 says "the published SHA-256 file (T6.3)" without a name or format | SPEC §7.23 |
+| T4.11-a2 | (owner, 2026-12-31) The download address is fixed in the action: `https://github.com/rahulpatraa7890/tenet/releases/download/v<version>/`, the tag form of T6.1-3. A fork's copy of the action therefore still downloads this repository's releases | An address taken from the environment could be redirected | SPEC §7.23 |
+| T4.11-a3 | (owner, 2026-12-31) `tenet-path` names a release archive (`tenet-<version>-<rid>.tar.gz`, `.zip` on Windows) and is unpacked without a checksum. Neither input, or both, is an error. A wrong input exits 2; everything else that stops the action before the check exits 3, as `tenet check` would (SPEC §4). The value of an input that is refused is not printed | §7.23 gives the inputs, not their errors; printed text could add a workflow command to the log | SPEC §7.23 |
+| T4.11-a4 | (owner, 2026-12-31) CI also runs the action itself (`uses: ./`, with the job's own AOT build packed as an archive and passed as `tenet-path`) on the three `build and test` runners; `action.yml` is added to CODEOWNERS | Only a runner proves that GitHub accepts the action file; R-REV-4 | `.github/workflows/ci.yml`, `.github/CODEOWNERS` |
+| T4.11-a5 | (agent, 2026-12-31, review A5 and A6) Each try of a download may take 30 s to connect and 300 s in all; curl retries up to 3 times and starts no retry after 300 s; then exit 3. A `tenet-path` that starts with `-` is read as a path, so it gets the normal exit 2. A command that fails unexpectedly in the install step (such as no temporary folder) also gets an annotation and exit 3 | A stalled download would hold the job until GitHub's own limit (6 hours by default); §4 gives exit 1 to violations | SPEC §7.23 |
 
 ## T4.14 after the merges of T4.6, T4.15, T3.13 and T5.2 (2026-12-31, agent's choices, branch `task/T4.14`): T4.14-6, T4.14-7
 

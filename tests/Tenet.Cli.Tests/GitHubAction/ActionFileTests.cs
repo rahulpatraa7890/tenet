@@ -60,6 +60,17 @@ public sealed partial class ActionFileTests
         Assert.All(used, reference => Assert.Matches("^([0-9a-f]{40}|<commit sha>)$", reference));
     }
 
+    // Both would give a green job without checking what the reader expects.
+    [Fact]
+    public void TheReadme_SaysWhatOtherTriggersDoNotCheck_AndWhatAContainerNeeds()
+    {
+        var readme = File.ReadAllText(Path.Combine(RepositoryRoot.Find(), "README.md"));
+
+        Assert.Contains("only the last one is checked", readme, StringComparison.Ordinal);
+        Assert.Contains("`pull_request_target`", readme, StringComparison.Ordinal);
+        Assert.Contains("`bash`, `curl` and `git`", readme, StringComparison.Ordinal);
+    }
+
     [GeneratedRegex(@"uses: [^@\s]+@(?<ref><[^>]+>|\S+)")]
     private static partial Regex UsesLine();
 }

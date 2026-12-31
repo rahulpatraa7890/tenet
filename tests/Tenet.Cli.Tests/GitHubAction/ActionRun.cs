@@ -18,6 +18,7 @@ internal sealed class ActionRun : IDisposable
     private const string FakeCurl =
         """
         curl() {
+          printf '%s\n' "$*" >> "$FAKE_CALLS"
           local out= url=
           while [ $# -gt 0 ]; do
             case "$1" in
@@ -57,6 +58,9 @@ internal sealed class ActionRun : IDisposable
     /// <summary>The addresses asked for, in order.</summary>
     public IReadOnlyList<string> Downloads => File.ReadAllLines(Log);
 
+    /// <summary>The arguments of each <c>curl</c> call, in order.</summary>
+    public IReadOnlyList<string> CurlCalls => File.ReadAllLines(Calls);
+
     /// <summary>This machine's archive name without its extension, which is also its one top folder.</summary>
     public string ArchiveName => $"tenet-{Version}-{(RunnerOs == "Windows" ? "win" : RunnerOs == "macOS" ? "osx" : "linux")}-{RunnerArch.ToLowerInvariant()}";
 
@@ -65,6 +69,8 @@ internal sealed class ActionRun : IDisposable
     private string Staging => Path.Combine(folder, "staging", ArchiveName);
 
     private string Log => Path.Combine(folder, "downloads.log");
+
+    private string Calls => Path.Combine(folder, "curl-calls.log");
 
     public (int ExitCode, string Output) Run(string workingDirectory, string version = "", string tenetPath = "")
     {
@@ -169,6 +175,7 @@ internal sealed class ActionRun : IDisposable
         startInfo.Environment["RUNNER_ARCH"] = RunnerArch;
         startInfo.Environment["FAKE_RELEASE"] = Release;
         startInfo.Environment["FAKE_LOG"] = Log;
+        startInfo.Environment["FAKE_CALLS"] = Calls;
 
         using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("bash did not start.");
         var stdout = process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);

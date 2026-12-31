@@ -85,6 +85,17 @@ public sealed class ActionRunTests : IDisposable
         AssertFails(3, "could not download SHA256SUMS", run.Run(repository.Root, ActionRun.Version));
     }
 
+    // A stalled connection must not hold the job until GitHub's own limit of hours; curl then fails, which is exit 3.
+    [Fact]
+    public void EveryDownload_HasATimeLimit()
+    {
+        run.WriteChecksums((AnyHash, run.ArchiveFile));
+
+        AssertFails(3, "could not download " + run.ArchiveFile, run.Run(repository.Root, ActionRun.Version));
+        Assert.Equal(2, run.CurlCalls.Count);
+        Assert.All(run.CurlCalls, call => Assert.Contains(" --connect-timeout 30 --max-time 300 --retry 3 --retry-max-time 300 ", call, StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData("Linux", "X64", "ldd (GNU libc) 2.35", "linux-x64.tar.gz")]
     [InlineData("Linux", "ARM64", "ldd (GNU libc) 2.35", "linux-arm64.tar.gz")]
@@ -141,6 +152,22 @@ public sealed class ActionRunTests : IDisposable
     [Fact]
     public void ATenetPathThatIsNotAnArchive_ExitTwo() =>
         AssertFails(2, "tenet-path", run.Run(repository.Root, tenetPath: Path.Combine(run.RunnerTemp, run.ArchiveFile)));
+
+    // A path that looks like an option stays a path: the normal annotation, not a tool's own usage error.
+    [Theory]
+    [InlineData("-tenet-0.1.0-linux-x64.tar.gz")]
+    [InlineData("--help")]
+    public void ATenetPathThatStartsWithADash_ExitTwo(string path) =>
+        AssertFails(2, "tenet-path", run.Run(repository.Root, tenetPath: path));
+
+    // Exit 1 means a violation (SPEC.md §4), so a tool that fails unexpectedly must not end the step with it.
+    [Fact]
+    public void AnUnexpectedFailure_ExitThree()
+    {
+        Directory.Delete(run.RunnerTemp);
+
+        AssertFails(3, "stopped unexpectedly", run.Run(repository.Root, ActionRun.Version));
+    }
 
     [Fact]
     public void AnArchiveWithoutTenet_ExitThree() =>
