@@ -207,6 +207,17 @@ public sealed class YamlRepoConfigTests : IDisposable
         Assert.Contains("nested more than 32 levels", result.Error.Message, StringComparison.Ordinal);
     }
 
+    // GHSA-r5w3-c3gf-w53h: a node that holds itself, used as a key, overflowed the stack inside YamlStream.Load of
+    // YamlDotNet before 18.1.2, which kills the process. The other forms hold themselves in a value.
+    [Theory]
+    [InlineData("? &a [*a]\n: x\n")]
+    [InlineData("? &a {*a : x}\n: x\n")]
+    [InlineData("? &a {b: *a}\n: x\n")]
+    [InlineData("learning: &a [*a]\n")]
+    [InlineData("learning: &a {auto: *a}\n")]
+    [InlineData("learning: &a {? *a : x}\n")]
+    public void FR19_ConfigNodeThatHoldsItself_IsAConfigError(string yaml) => AssertConfigError(Load("version: 1\n" + yaml));
+
     // The root mapping is level 1, so 31 more sequences reach the limit of 32 exactly. Both inputs are still config
     // errors (a list is not a section); only the second is stopped by the depth guard.
     [Theory]

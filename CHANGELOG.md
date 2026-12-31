@@ -344,6 +344,8 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
 
 ### Security
 
+- YamlDotNet is updated to 18.1.2 (GHSA-r5w3-c3gf-w53h, high). Before, a small `.tenet/config.yml` with a YAML node
+  that contains itself could crash a command such as `tenet check` with a stack overflow; now it is a config error.
 - A `git.exe` (Windows) or executable `git` (Linux, macOS) committed at the root of a repository could run in place of
   git when a hook or verb started git, because the system looked in the current folder, the repository, before PATH.
   Tenet now looks for git only in the folders PATH lists (empty and relative entries are skipped; on Windows only
