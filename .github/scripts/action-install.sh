@@ -89,7 +89,9 @@ else
 fi
 
 if [ "$extension" = .zip ]; then
-  unzip -q "$archive" -d "$work" || fail 3 "could not unpack $name$extension"
+  # Windows' own tar reads zip archives; Git Bash's does not, and GitHub's runners have no unzip.
+  "$SYSTEMROOT/System32/tar.exe" -xf "$(cygpath -w "$archive")" -C "$(cygpath -w "$work")" ||
+    fail 3 "could not unpack $name$extension"
 else
   tar -xzf "$archive" -C "$work" || fail 3 "could not unpack $name$extension"
 fi
