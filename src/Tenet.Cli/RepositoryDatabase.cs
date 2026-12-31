@@ -43,4 +43,28 @@ internal static class RepositoryDatabase
             .MigrateAsync(cancellationToken).ConfigureAwait(false);
         return migrated.IsSuccess ? Result<ISqliteConnectionFactory>.Success(connections) : Result<ISqliteConnectionFactory>.Failure(migrated.Error);
     }
+
+    /// <summary>
+    /// As <see cref="OpenAsync"/> with the default busy timeout and the git-tracked check, but null when
+    /// <paramref name="repoRoot"/> has no database yet, which is then not created: for the verbs that only change what is
+    /// already stored (<c>tenet wrong</c>, <c>tenet rule mode</c>; DECISIONS W4-d T4.9).
+    /// </summary>
+    public static async Task<Result<ISqliteConnectionFactory?>> OpenExistingAsync(
+        string repoRoot, IProcessRunner gitRunner, IExecutableLocator executables, IClock clock, CancellationToken cancellationToken)
+    {
+        var database = TenetFolder.DatabasePath(repoRoot);
+        if (!database.IsSuccess)
+        {
+            return Result<ISqliteConnectionFactory?>.Failure(database.Error);
+        }
+
+        if (!File.Exists(database.Value))
+        {
+            return Result<ISqliteConnectionFactory?>.Success(null);
+        }
+
+        var opened = await OpenAsync(repoRoot, SqliteConnectionFactory.DefaultBusyTimeout, gitRunner, executables, checkTracked: true, clock, cancellationToken)
+            .ConfigureAwait(false);
+        return opened.IsSuccess ? Result<ISqliteConnectionFactory?>.Success(opened.Value) : Result<ISqliteConnectionFactory?>.Failure(opened.Error);
+    }
 }

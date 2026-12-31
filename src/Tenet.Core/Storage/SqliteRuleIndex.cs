@@ -22,12 +22,6 @@ public sealed partial class SqliteRuleIndex : IRuleIndex
 
     private const string DateFormat = "yyyy-MM-dd";
 
-    private static readonly EnumColumn<RuleMode> Modes = new(
-        (RuleMode.Off, RuleModes.ToText(RuleMode.Off)),
-        (RuleMode.Shadow, RuleModes.ToText(RuleMode.Shadow)),
-        (RuleMode.Warn, RuleModes.ToText(RuleMode.Warn)),
-        (RuleMode.Block, RuleModes.ToText(RuleMode.Block)));
-
     private readonly ISqliteConnectionFactory connections;
 
     /// <summary>Creates an index over the database that <paramref name="connections"/> opens.</summary>
@@ -76,7 +70,7 @@ public sealed partial class SqliteRuleIndex : IRuleIndex
                 reader.GetString(3),
                 reader.GetString(4),
                 DateOnly.ParseExact(reader.GetString(5), DateFormat, CultureInfo.InvariantCulture),
-                Modes.FromText(reader.GetString(6))),
+                ColumnValues.RuleMode.FromText(reader.GetString(6))),
             cancellationToken);
 
     // The rule file lives at a fixed place below the repository root, named by its id (SPEC.md §5.3).
@@ -97,7 +91,7 @@ public sealed partial class SqliteRuleIndex : IRuleIndex
         ("$created_from", rule.CreatedFrom),
         ("$approved_by", rule.ApprovedBy.Value),
         ("$approved_at", rule.ApprovedAt.ToString(DateFormat, CultureInfo.InvariantCulture)),
-        ("$mode", Modes.ToText(rule.Mode)),
+        ("$mode", ColumnValues.RuleMode.ToText(rule.Mode)),
     ];
 
     [GeneratedRegex(@"\A(silent_git|chat|words|imported)(,(silent_git|chat|words|imported))*\z", RegexOptions.CultureInvariant)]
