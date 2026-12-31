@@ -39,6 +39,47 @@ pinned [ast-grep](https://ast-grep.github.io/) binary beside it.
 | [`spikes/`](spikes) | Throw-away Phase 0 experiments |
 | [`AGENTS.md`](AGENTS.md) | Rules every AI agent working in this repository must follow |
 
+## Use in GitHub Actions
+
+> There is no Tenet release yet, so the action cannot install one: until the first release, a run stops with
+> "could not download SHA256SUMS".
+
+The action at the root of this repository runs `tenet check --changed --ci --format github` on the last commit and
+shows each violation as an annotation. A block-mode violation or a failing rule test fails the job, and so does
+anything that keeps the check from running.
+
+```yaml
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  tenet:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - uses: rahulpatraa7890/tenet@<commit sha>
+        with:
+          version: 0.1.0
+```
+
+- **`fetch-depth: 2` is required.** The check compares the last commit with the one before it (on a pull request, the
+  merge commit with the target branch). With the default depth of 1 the action stops at once and says so; it never
+  fetches by itself.
+- **Use it on `pull_request`.** The check covers one commit, `HEAD^1..HEAD`. On a `push` of several commits
+  only the last one is checked, so a violation in an earlier one leaves the job green. On `pull_request_target`,
+  `actions/checkout` checks out the target branch, so the pull request's code is never checked and the job is green too.
+- A job that runs in a container, Alpine included, needs `bash`, `curl` and `git` in the image.
+- Pin the action to a full commit hash, not to a tag or a branch.
+- `version` is the release to run. The action downloads its archive for the runner from this repository's releases and
+  runs it only when its SHA-256 matches the release's checksum file. The other input, `tenet-path`, runs a locally
+  built archive without a checksum; it is there for Tenet's own tests.
+- The action needs no permission beyond `contents: read`.
+- GitHub shows about 10 annotations of each kind per step; the step's log has all of them.
+
 ## Build and test
 
 Prerequisites: the .NET SDK pinned in [`global.json`](global.json), Git 2.45 or newer, and for Native AOT

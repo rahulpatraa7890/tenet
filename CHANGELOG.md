@@ -352,6 +352,12 @@ Each version lists its changes under Added, Changed, Deprecated, Removed, Fixed 
   error (also a rule file that does not load; the other rules are still checked), 1 for a block-mode violation or a
   failing rule test, else 0. After a check without `--ci`, rule health is evaluated for the rules that ran, and a local
   demotion is announced on stderr (`tenet: rule <id> demoted locally to <mode> …`); it never changes the exit code.
+- A GitHub Action, `action.yml` at the repository root, runs `tenet check --changed --ci --format github` on the last
+  commit. Its input `version` names the release to download; the archive runs only when its SHA-256 matches the
+  release's checksum file. The input `tenet-path` runs a locally built archive instead, for Tenet's own tests. It needs
+  `fetch-depth: 2` on `actions/checkout` and stops with a clear message without it, and it needs only
+  `permissions: contents: read`. Any failure to get, check or start Tenet fails the job. No release exists yet, so
+  `version` cannot be used until the first one (see README, "Use in GitHub Actions").
 - `tenet init` now ends by offering to import the repository's existing Claude Code history, so `tenet learn` can
   propose rules on the first day. When standard input and output are both terminals it asks `Import this repository's
   existing Claude Code history now (no network)? [y/N]` (default No) and on `y` runs `tenet sync --history` in-process,
