@@ -121,6 +121,24 @@ did load; a script must not read exit 2 as "nothing happened".
 | T4.15-a11 | (owner, 2026-12-18) The `json` and `github` formats of `tenet check` do not carry the fix (only the §4.3 text message does) | Not asked; a JSON field would be public contract (R-VER) | — |
 | T4.15-a12 | (owner, 2026-12-18) FR-24 "no hook and no CI run applies a fix" is proved two ways: a source scan (only `Tenet.Checks/Fixes`, `Tenet.Cli/Fix` and `CompositionRoot.cs` name `FileFixer`, `FixService` or `FixHitFinder`; `HookCompositionRoot.cs` never does), and an integration test that runs `check` (`--ci`, plain, `--staged`, `--all`) and every Claude Code and git hook event on a repository whose block rule has a fix and is broken, and compares every file's bytes. Adding `fix` to T4.14's network harness is left until T4.14 is on `main`. **Merge requirement (owner):** whichever of T4.14 and T4.15 merges into `main` second adds one `Expect(...)` step for `fix` in `OfflineVerbProcessTests` | T4.14 is not merged | PLAN T4.15 |
 
+## Decided by the owner on 2026-12-18 (T5.2 `tenet profiles` output questions, branch `task/T5.2`): T5.2-5 … T5.2-13
+
+Building `tenet profiles` on W4-f T5.2-2 … T5.2-4 needed the answers below, where SPEC §7.9 was silent. The agent asked
+eight questions (Q1 … Q8), each with a recommendation; the owner accepted all eight recommendations on 2026-12-18.
+T5.2-13 answers finding F1 of the independent review of `task/T5.2`.
+
+| # | Decision | Reason | Recorded in |
+|---|---|---|---|
+| T5.2-5 | (owner, 2026-12-18) Text header `tenet: model profiles over the last <n> days.` on its own line; per model a line with the model name, its rows indented by 2 spaces, one blank line between blocks | T5.2-3 said "printed in the header" but gave no text; the `tenet:` prefix of the other verbs | SPEC §7.9 (Details) |
+| T5.2-6 | (owner, 2026-12-18) Text `last <date>` is `yyyy-MM-dd` in UTC; JSON `last_seen` is the full ISO 8601 UTC time (`O`, §5.7) | People read a date; scripts lose no detail, and JSON v1 is frozen | SPEC §7.9 (Details) |
+| T5.2-7 | (owner, 2026-12-18) Rule rows within a model in ordinal order of rule id | Stable from run to run; the sort by breaks belongs to the handoff (T5.5-1) | SPEC §7.9 (Details) |
+| T5.2-8 | (owner, 2026-12-18) Every rule id with a break in the window is shown, whatever its rule file says now (deleted, renamed, not loading, `off`); no rule file is read. Differs from the scorecard, whose per-rule rows are only for rules that load now (T5.6-2) | The profile is history; one fewer way to fail | SPEC §7.9 (Details) |
+| T5.2-9 | (owner, 2026-12-18) `--model <name>` with no data for that model prints `tenet: no profile data for model <escaped name>.`, exit 0; an empty or blank `--model` is a usage error, exit 2 | The user sees the filter applied, which helps with a mistyped name | SPEC §7.9 (Details) |
+| T5.2-10 | (owner, 2026-12-18) `--format json` with no data prints `{"version":1,"window_days":n,"models":[]}`, exit 0 | A script always gets valid JSON v1 | SPEC §7.9 (Details) |
+| T5.2-11 | (owner, 2026-12-18) The database as in `tenet rule mode` / `wrong`: never created, migrations applied on open, the §5.7 checks; a setup refusal (tracked, linked, nested, newer) is exit 2, busy or another database failure exit 1; a missing native SQLite library stays exit 3 | Matches the closest read verbs; busy is not an internal failure | SPEC §7.9 (Details) |
+| T5.2-12 | (owner, 2026-12-18) T5.2 does not accept `--scorecard`, so the parser refuses it (exit 2); T5.6 adds it | No placeholder (R-SCOPE, no dead code); as W4-f T4.14-2 | SPEC §7.9 (Details); PLAN T5.6 |
+| T5.2-13 | (owner, 2026-12-18) A false-alarm mark (`wrong`, `not_wanted`, `suppressed`, `bypassed`) on any warn or block row of a (rule, file, `content_hash`) group in the window excludes that break from **every** model's profile, whatever the marked row's model (`unknown` included): the same grouping rule health uses. Resolves the wording of W4-f T4.10-2 ("the same grouping for profiles") against T5.2-2 ("distinct (model, rule, file, `content_hash`)"): breaks are still counted per model, the false-alarm test is per (rule, file, `content_hash`) | A `tenet wrong` on a pre-commit or `check` row attributed `unknown` left the hook row of the same break counted against its model; one mark should clear the break everywhere, as it does for health | SPEC §7.9 (Details) |
+
 ## Decided by the owner on 2026-12-15 (T4.5 agent's choices and review, branch `task/T4.5`): T4.5-a
 
 Building `tenet check` on W4-d T4.5 (1)-(9) and W4-f T4.5-1 … T4.5-3 needed the choices below, where the documents are
